@@ -1,23 +1,16 @@
 # TODO — as of 2026-11-27 (branch `main` at `73bffbc`, clean, equal to `origin/main`)
 
 ## Current Task
-- [ ] **Phase 16 in flight (2026-11-27):** P16-0 smoke script, P16-1 ModelClient seam,
-      P16-7 Brave web_search, P16-8 fetch_page — four subagents, server/ only. Blocked
-      inputs: `INFERENCE_COOP_API_KEY` and `BRAVE_SEARCH_API_KEY` are not in `server/.env`
-      yet (P16-0 cannot run; P16-7's fixture is from Brave's documented schema).
-- [ ] **UX density audit — pass 1 deployed (38d3426), pass 2a committed, pass 2 next** —
-      `specs/ux-audit-density-2026-11-27.md`. Pass 2a: one-line set rows, "Place report",
-      the strip rendered once by the shell, chat no longer overflows with the pane open.
-      Pass 2 = items 3–5: More-filters disclosure with Where it lives + Topic visible,
-      Group by to the result line, empty-value chips out, row diet with readiness/gap
-      lines behind an expansion (Nick: inspectable, never on page load).
-- [ ] **Confirm the production API is at phase 14.** Railway deploys only by hand
-      (`docs/DATA-AND-DEPLOY.md` §6) and this machine's CLI session has expired.
-      `railway login`, then from `server/`: `railway status --json` and read
-      `latestDeployment` (status, commit). 15 server files — the phase 14 chat
-      tools — changed after the last recorded API deploy (2026-10-20). If it is
-      behind: `LIBRARY_REMEDIATE=0` on Railway first, then
-      `cd server && railway up --service blo-map-api --detach`.
+- [ ] **Phase 16 in flight (2026-11-27):** wave 1 landed and green (P16-0 smoke run,
+      P16-1 seam, P16-7 Brave search, P16-8 fetch_page spliced into MCP_TOOLS; suite
+      2,876 passed / 14 skipped). Wave 2 running: P16-2 (loops onto ModelClient) and
+      P16-5 (OpenAI-compatible adapter). Both API keys are now in `server/.env`
+      (gitignored). Next: P16-4, P16-6, P16-9, P16-10 once P16-2 lands.
+- [ ] **UX density audit — passes 1, 2a deployed; pass 2 committed** —
+      `specs/ux-audit-density-2026-11-27.md`. Pass 2: two filter rows + "More filters",
+      result line with Grouped-by menu, details toggle and removable pills, gap chips
+      out, row diet. Remaining from the audit: landing order (finding 4), entry page
+      (finding 8), the small things in finding 9.
 
 ## Completed
 - [x] Phases 6–15 merged to `main` (last commit 2026-10-22).
@@ -36,6 +29,9 @@
       half a day, needs `INFERENCE_COOP_API_KEY`) and P16-1 (the `ModelClient` seam) in
       parallel; P16-7/P16-8 (Brave search, fetch_page) can run beside them. P16-14 is
       gated on the prod-at-phase-14 check above.
+- [ ] **[CHORE] ESLint has no config** — `npm run lint` has never had anything to run
+      against. Placeholder in `specs/refinements-backlog.md` (2026-11-27). Land between
+      phases, not mid-16.
 - [ ] Phase 14 follow-ups: see `specs/phase14-chat-drives-the-app.md`.
 - [ ] Open items carried from phase 7 (recorded decline for inferred fields;
       the nine P7-10 date readings) — status unknown since 2026-10-08, check

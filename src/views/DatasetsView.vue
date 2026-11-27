@@ -48,7 +48,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import GroupControl from '@/components/browse/GroupControl.vue'
+import GroupBy from '@/components/browse/GroupBy.vue'
 import GroupedList from '@/components/browse/GroupedList.vue'
 import FilterChips from '@/components/browse/FilterChips.vue'
 import { organizationLabel, organizationParent } from '@/config/organizations'
@@ -63,6 +63,8 @@ import {
   readStoredChoice,
   resolveChoice,
   writeStoredChoice,
+  NONE_VALUE,
+  type Facet,
   type GroupKey,
 } from '@/lib/browse'
 import {
@@ -105,7 +107,7 @@ import {
   PUBLIC_LAYER_SHAPE,
 } from '@/lib/publicLayers'
 import { topicForLayerCategory, topicLabel } from '@/config/taxonomy'
-import { MAP_BADGE, OUR_ARCHIVE_LABEL, PUBLIC_MAP_LABEL, ROW_LABELS, WHERE_CHOICES } from '@/config/browseLabels'
+import { MAP_BADGE, OUR_ARCHIVE_LABEL, PUBLIC_MAP_LABEL, ROW_LABELS, WHERE_CHOICES, whereLabel, type WhereId } from '@/config/browseLabels'
 import { friendlyError } from '@/lib/errors'
 
 /** How this browser remembers the grouping you last chose. */
@@ -146,6 +148,8 @@ interface DatasetRow {
    * keystroke, the same reason `attention` is carried rather than derived.
    */
   coverage: Coverage | null
+  /** Where it applies, for the meta line: "National", "Georgia", "Several states". */
+  coverageLabel: string
   coverageKeys: string[]
   /**
    * P7-1: the working sets this row is in, and the ids its filter compares.
@@ -184,6 +188,17 @@ const READINESS_CHOICES = WHERE_CHOICES
 
 const route = useRoute()
 const router = useRouter()
+
+/**
+ * UX audit 2026-11-27, structural change 1. Two filter rows are on the page;
+ * four are behind one control. Per visit, not in the URL — but a link that
+ * arrives with a hidden row's filter set opens the fold (see `applyRoute`),
+ * so what narrowed the list is never out of sight.
+ */
+const moreOpen = ref(false)
+/** Readiness and gap lines are inspectable, never on page load (Nick,
+ *  2026-11-27). A queue (`?attention=`) is the one place they are the point. */
+const detailsOn = ref(false)
 
 const entries = ref<CatalogEntry[]>([])
 /** P7-1. Loaded beside the catalog and allowed to fail on its own: a bucket
@@ -233,6 +248,7 @@ function rowForEntry(entry: CatalogEntry): DatasetRow {
     shape,
     shapeLabel: shapeLabelOf(entry),
     coverage: coverageOf(entry),
+    coverageLabel: coverageGroupOf(entry).id ? coverageGroupOf(entry).label : '',
     coverageKeys: coverageKeysOf(entry),
     workingSets: workingSetKeysOf(entry.slug, workingSets.value),
     workingSetIds: workingSetIdsOf(entry.slug, workingSets.value),
@@ -281,6 +297,7 @@ function rowForLayer(layer: ReturnType<typeof publicLayers>[number]): DatasetRow
     shapeLabel,
     // P6-19 rule 5: a county value for every county in the country.
     coverage: PUBLIC_LAYER_COVERAGE,
+    coverageLabel: PUBLIC_LAYER_COVERAGE.label,
     coverageKeys: coverageKeysOf({ coverage: PUBLIC_LAYER_COVERAGE }),
     // A registry layer has no catalog slug, so it is in no set — and it is
     // found by the "In no working set" chip, like any uncurated dataset.
@@ -440,6 +457,33 @@ const elsewhere = computed(() => {
  *  to decide things. */
 const showNeedsALook = computed(() => isNeedsALookKey(attention.value))
 
+const showDetails = computed(() => detailsOn.value || !!attention.value)
+
+/** How many rows the fold hides — the working-set row only exists with a set. */
+const hiddenRowCount = computed(() => 3 + (workingSets.value.length ? 1 : 0))
+
+/** The chosen value's own words, for the summary pill. */
+function labelFor(facets: Facet[], value: string): string {
+  return facets.find(facet => (facet.id || NONE_VALUE) === value)?.label ?? value
+}
+
+/** Every chip filter in force, as a removable pill on the result line — so a
+ *  filter behind the fold is never invisible. */
+const activePills = computed(() => {
+  const pills: { key: string; label: string; clear: () => void }[] = []
+  if (readiness.value) pills.push({ key: 'readiness', label: whereLabel(readiness.value as WhereId), clear: () => (readiness.value = '') })
+  if (organization.value) {
+    pills.push({ key: 'organization', label: labelFor(organizationFacets.value, organization.value), clear: () => (organization.value = '') })
+  }
+  if (topic.value) pills.push({ key: 'topic', label: labelFor(topicFacets.value, topic.value), clear: () => (topic.value = '') })
+  if (type.value) pills.push({ key: 'type', label: labelFor(typeFacets.value, type.value), clear: () => (type.value = '') })
+  if (coverage.value) pills.push({ key: 'coverage', label: labelFor(coverageFacets.value, coverage.value), clear: () => (coverage.value = '') })
+  if (workingSet.value) {
+    pills.push({ key: 'workingSet', label: labelFor(workingSetFacets.value, workingSet.value), clear: () => (workingSet.value = '') })
+  }
+  return pills
+})
+
 const hasFilters = computed(
   () =>
     !!(
@@ -481,6 +525,7 @@ function applyRoute(): void {
   coverage.value = queryValue(route.query, 'coverage') || queryValue(route.query, 'state')
   workingSet.value = queryValue(route.query, 'workingSet')
   attention.value = queryValue(route.query, 'attention')
+  if (organization.value || type.value || coverage.value || workingSet.value) moreOpen.value = true
   group.value = resolveChoice(
     queryValue(route.query, 'group'),
     readStoredChoice(GROUP_KEY, GROUP_IDS, DEFAULT_GROUP),
@@ -570,11 +615,10 @@ onMounted(load)
         data-testid="datasets-search"
       />
 
-      <GroupControl :model-value="group" :options="GROUPS" label="Group the datasets by" @update:model-value="pickGroup" />
-
       <!-- Every row says what it filters and resets with one word (UX audit
-           2026-11-27, rule A). The headings are the glossary's; the aria
-           labels say the same thing as a sentence. -->
+           2026-11-27, rule A). Two rows are on the page — the two with the
+           most discriminating power — and four are behind one control
+           (structural change 1): the block was a third of the first screen. -->
       <FilterChips
         v-model="readiness"
         :facets="readinessFacets"
@@ -582,32 +626,44 @@ onMounted(load)
         label="Filter by where it lives"
         data-testid="readiness-chips"
       />
-      <FilterChips
-        v-model="organization"
-        :facets="organizationFacets"
-        :heading="ROW_LABELS.publisher"
-        label="Filter by publisher"
-        data-testid="organization-chips"
-      />
       <FilterChips v-model="topic" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
-      <FilterChips v-model="type" :facets="typeFacets" :heading="ROW_LABELS.type" label="Filter by type" data-testid="type-chips" />
-      <FilterChips
-        v-model="coverage"
-        :facets="coverageFacets"
-        :heading="ROW_LABELS.geography"
-        label="Filter by geography"
-        data-testid="coverage-chips"
-      />
-      <!-- P7-1. Only drawn once there is a set to press: a chip row offering
-           nothing but "All" is a control that does nothing. -->
-      <FilterChips
-        v-if="workingSets.length"
-        v-model="workingSet"
-        :facets="workingSetFacets"
-        :heading="ROW_LABELS.workingSet"
-        label="Filter by working set"
-        data-testid="working-set-chips"
-      />
+      <button
+        type="button"
+        class="blo-act more-filters"
+        :aria-expanded="moreOpen"
+        aria-controls="datasets-more-filters"
+        data-testid="more-filters"
+        @click="moreOpen = !moreOpen"
+      >
+        {{ moreOpen ? 'Fewer filters' : `More filters (${hiddenRowCount})` }}
+      </button>
+      <div v-if="moreOpen" id="datasets-more-filters" class="more-filters-rows" data-testid="more-filters-rows">
+        <FilterChips
+          v-model="organization"
+          :facets="organizationFacets"
+          :heading="ROW_LABELS.publisher"
+          label="Filter by publisher"
+          data-testid="organization-chips"
+        />
+        <FilterChips v-model="type" :facets="typeFacets" :heading="ROW_LABELS.type" label="Filter by type" data-testid="type-chips" />
+        <FilterChips
+          v-model="coverage"
+          :facets="coverageFacets"
+          :heading="ROW_LABELS.geography"
+          label="Filter by geography"
+          data-testid="coverage-chips"
+        />
+        <!-- P7-1. Only drawn once there is a set to press: a chip row offering
+             nothing but "All" is a control that does nothing. -->
+        <FilterChips
+          v-if="workingSets.length"
+          v-model="workingSet"
+          :facets="workingSetFacets"
+          :heading="ROW_LABELS.workingSet"
+          label="Filter by working set"
+          data-testid="working-set-chips"
+        />
+      </div>
 
       <!-- P7-1: narrowed to one set, so this page is that project's sourcing
            checklist. The counts come off the set's own member list, which is
@@ -633,6 +689,33 @@ onMounted(load)
         <button type="button" class="link-btn" @click="attention = ''">Show everything</button>
       </p>
 
+      <!-- The result line: how many, how they are arranged, whether the
+           housekeeping shows, and every filter in force as something you can
+           take off (UX audit 2026-11-27). -->
+      <div v-if="!loading && !error" class="result-line" data-testid="result-line">
+        <span class="result-count blo-type-meta" data-testid="result-count">
+          {{ visibleRows.length }} {{ visibleRows.length === 1 ? 'dataset' : 'datasets' }}
+        </span>
+        <GroupBy :model-value="group" :options="GROUPS" label="Group the datasets by" @update:model-value="pickGroup" />
+        <button type="button" class="blo-act details-toggle" :aria-pressed="showDetails" data-testid="details-toggle" @click="detailsOn = !detailsOn">
+          {{ showDetails ? 'Hide details' : 'Show details' }}
+        </button>
+        <template v-if="activePills.length">
+          <button
+            v-for="pill in activePills"
+            :key="pill.key"
+            type="button"
+            class="pill"
+            :aria-label="`Remove the ${pill.label} filter`"
+            :data-testid="`active-filter-${pill.key}`"
+            @click="pill.clear()"
+          >
+            {{ pill.label }} <span aria-hidden="true">✕</span>
+          </button>
+          <button type="button" class="link-btn" data-testid="clear-filters" @click="clearFilters">Clear</button>
+        </template>
+      </div>
+
       <ul v-if="loading" class="row-list skeleton" aria-busy="true" aria-label="Loading datasets" data-testid="datasets-loading">
         <li v-for="n in 4" :key="n" class="dataset-row dataset-row--skeleton">
           <span class="sk sk-title"></span><span class="sk sk-meta"></span>
@@ -657,7 +740,7 @@ onMounted(load)
         <template #row="{ row }">
           <RouterLink :to="row.href" class="dataset-row" data-testid="dataset-row">
             <div class="row-title-line">
-              <span class="row-title">{{ row.title }}</span>
+              <span class="row-title blo-type-item">{{ row.title }}</span>
               <span class="badge readiness" :class="`readiness-${row.readiness}`" data-testid="row-badge">{{ row.badge }}</span>
               <!-- A held dataset that is also drawn. The row stays one row:
                    both names open the same entry. -->
@@ -665,15 +748,21 @@ onMounted(load)
                 {{ MAP_BADGE }}
               </span>
             </div>
-            <div class="row-meta-line">
-              <span v-if="row.shapeLabel" class="chip type-chip" data-testid="row-type">{{ row.shapeLabel }}</span>
-              <span v-if="row.topicLabel" class="chip topic-chip" data-testid="row-topic">{{ row.topicLabel }}</span>
-              <span v-if="row.organizationLabel" class="row-publisher" data-testid="row-organization">{{ row.organizationLabel }}</span>
-            </div>
-            <p v-if="row.line" class="row-line" data-testid="row-line">{{ row.line }}</p>
-            <!-- P6-33: which fields, and which case — what keeps one row in
-                 place of four from losing anything. -->
-            <p v-if="row.needsALook" class="row-gap-line" data-testid="row-needs-a-look">{{ row.needsALook }}</p>
+            <!-- One line, each fact once (UX audit 2026-11-27, finding 5):
+                 who, what shape, what it is about, where it applies. -->
+            <p class="row-meta-line blo-type-meta">
+              <span v-if="row.organizationLabel" data-testid="row-organization">{{ row.organizationLabel }}</span>
+              <span v-if="row.shapeLabel" data-testid="row-type">{{ row.shapeLabel }}</span>
+              <span v-if="row.topicLabel" data-testid="row-topic">{{ row.topicLabel }}</span>
+              <span v-if="row.coverageLabel" data-testid="row-coverage">{{ row.coverageLabel }}</span>
+            </p>
+            <!-- The housekeeping: what the library can do with it, and which
+                 fields nobody has filled. Behind "Show details", or on in a
+                 queue, where it is the point (P6-33). -->
+            <template v-if="showDetails">
+              <p v-if="row.line" class="row-line" data-testid="row-line">{{ row.line }}</p>
+              <p v-if="row.needsALook" class="row-gap-line" data-testid="row-needs-a-look">{{ row.needsALook }}</p>
+            </template>
           </RouterLink>
           <!-- Outside the link, deliberately: these are buttons, and a button
                inside a link navigates instead of acting. -->
@@ -806,7 +895,7 @@ onMounted(load)
 
 .dataset-row {
   display: block;
-  padding: 12px 14px;
+  padding: 10px 14px;
   background: #ffffff;
   border: 1px solid var(--blo-cream-divider);
   border-radius: var(--blo-radius-panel);
@@ -859,21 +948,53 @@ onMounted(load)
   gap: 8px;
 }
 
+/* `.blo-type-item` owns size, weight and colour (phase 12): the thing a row
+   is about, at the item size. */
 .row-title {
-  font-weight: 600;
-  font-size: 15px;
   color: var(--blo-ink);
 }
 
 .row-meta-line {
-  margin-top: 6px;
+  margin: 3px 0 0;
+}
+
+.row-meta-line > span + span::before {
+  content: '·';
+  margin: 0 6px;
+  color: var(--blo-stone-soft, #9a948e);
+}
+
+/* The fold and the result line (UX audit 2026-11-27). */
+.more-filters {
+  margin: 0 0 10px 118px;
+}
+
+.result-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--blo-stone);
+  gap: 8px 12px;
+  margin: 4px 0 12px;
 }
+
+.result-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: #ffffff;
+  background: var(--blo-ink);
+  border: 1px solid var(--blo-ink);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
 
 .badge {
   padding: 1px 8px;
@@ -907,20 +1028,7 @@ onMounted(load)
   font-weight: 600;
 }
 
-.chip {
-  padding: 1px 8px;
-  font-size: 12px;
-  color: var(--blo-stone);
-  background: #ffffff;
-  border: 1px solid var(--blo-cream-divider);
-  border-radius: 999px;
-}
 
-.row-publisher {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--blo-stone);
-}
 
 .row-line {
   margin: 6px 0 0;
@@ -933,6 +1041,10 @@ onMounted(load)
    box must not zoom iOS on focus, and card meta stays at 14 px with the
    badges alone at 13 px. */
 @media (max-width: 640px) {
+  .more-filters {
+    margin-left: 0;
+  }
+
   .datasets-view {
     padding: 20px 12px 40px;
   }
@@ -957,13 +1069,12 @@ onMounted(load)
   .lede,
   .state-note,
   .row-meta-line,
-  .row-line,
-  .row-publisher {
+  .row-line {
     font-size: 14px;
   }
 
   .badge,
-  .chip {
+  .pill {
     font-size: 13px;
   }
 }

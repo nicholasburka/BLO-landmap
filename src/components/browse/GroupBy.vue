@@ -1,0 +1,44 @@
+<script setup lang="ts">
+/**
+ * "Grouped by [Publisher ▾]" — one control on the result line (UX audit
+ * 2026-11-27, structural change 2).
+ *
+ * It replaces GroupControl's row of four buttons above the filters, which
+ * repeated four filter-row headings under other names (Organization for
+ * Publisher, Geography for Anywhere). P6-3 chose buttons so the words could
+ * be read without opening a menu; now the same words head the filter rows,
+ * so a menu repeats nothing — and a grouping is a presentation choice about
+ * the result list, which is where this sits.
+ */
+defineProps<{
+  modelValue: string
+  options: { id: string; label: string }[]
+  /** What is being grouped, for a screen reader: "Group the datasets by". */
+  label: string
+}>()
+
+const emit = defineEmits<{ 'update:modelValue': [string] }>()
+
+function pick(event: Event): void {
+  emit('update:modelValue', (event.target as HTMLSelectElement).value)
+}
+</script>
+
+<template>
+  <label class="group-by" data-testid="group-by">
+    <span class="group-by-label">Grouped by</span>
+    <select class="blo-select" :aria-label="label" :value="modelValue" data-testid="group-select" @change="pick">
+      <option v-for="option in options" :key="option.id" :value="option.id">{{ option.label }}</option>
+    </select>
+  </label>
+</template>
+
+<style scoped>
+.group-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--blo-stone, #6b6560);
+}
+</style>

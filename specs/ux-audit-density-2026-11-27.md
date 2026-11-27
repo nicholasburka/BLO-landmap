@@ -467,3 +467,71 @@ the shell's strip on eleven paths and absent on four, `holdsLine` /
 passed, 68 files, 10 canaries; entry bundle 550.73 kB (+3.5 kB: `KbNav` and
 its icon moved into the shell's chunk). Verified in Chrome at 1440, 1280,
 1100 and 414.
+
+## Done 2026-11-27 — pass 2 (sequencing items 3, 4 and 5)
+
+Pass 2a went to production (`4180638`; the live index bundle carries the
+shell's strip). Then the three items that change the first screen.
+
+- **Two rows and a fold (structural change 1).** `/datasets` shows *Where it
+  lives* and *Topic*; Publisher, Type, Geography and Working set are behind
+  one Show control, "More filters (4)". `/docs` shows Purpose and Topic with
+  Kind behind "More filters (1)". The fold is per visit, not in the URL, and a
+  link that arrives with a hidden row's filter set opens it, so what narrowed
+  the list is never out of sight.
+- **A result line (structural change 2).** "69 datasets · Grouped by
+  [Publisher ▾] · Show details", then every chip filter in force as a
+  removable pill and a Clear. `GroupBy` (a `.blo-select`) replaces
+  `GroupControl`'s four buttons, which repeated four row headings under other
+  names; P6-3's reason for buttons — the words should be readable without a
+  menu — is met by the row headings now. `GroupControl.vue` is deleted.
+- **Gaps are not navigation (finding 6).** `FilterChips` no longer offers the
+  empty-value bucket — No topic, No coverage, No organization, No purpose, In
+  no working set — unless it is the chosen value, in which case it is shown
+  pressed so a link to it can be seen and cleared. The group headings keep
+  their honest names ("No purpose · 11 items"); only the chips went. The
+  P6-22 "empty state has an exit" test, whose exit had been the gap chip, now
+  asserts the exits that remain: the empty state's Clear and the result
+  line's.
+- **The row diet (finding 5, Nick's decision 4).** Title at the item role;
+  one meta line, *Publisher · Type · Topic · Geography*, in plain meta type —
+  coverage is on the row for the first time; one kind badge, plus `Map` when
+  an archive dataset can be drawn. The readiness line and the gap line are
+  behind "Show details" (off on every page load; on automatically in a
+  `?attention=` queue, where they are the point). Docs keep their description
+  line, which is content, and put only the gap line behind the toggle.
+
+Deviations from the plan: the group headings for empty values were left as
+they are rather than renamed "Unfiled" — "No coverage" is accurate and the
+rename only ever fitted the docs case; and the `Map` badge stays as a second
+badge on a drawable archive dataset, because "can I put this on the map" is a
+question the row should answer without opening it.
+
+Re-measured (same viewport, same library, fold closed as a reader finds it):
+
+| | Audit | After pass 1 | After pass 2 |
+|---|---|---|---|
+| `/datasets` page height, desktop | 10,843px · 12 screens | 10,843px | **6,959px · 7.7 screens** |
+| `/datasets` chips on the page | 43 (+4 group) | 43 (+4 group) | **14** |
+| `/datasets` interactive elements above the fold | 64 | 64 | **37** |
+| `/datasets` first group heading, desktop | y = 678 | y = 678 | **y = 489** |
+| `/datasets` first row, desktop | ≈ y = 720 | ≈ 720 | **y = 522; five rows above the fold** |
+| `/datasets` row height | ≈ 130px | ≈ 130px | **69px** |
+| `/datasets` phone: first row | 1.62 screens down | 1.72 | **1.03** |
+| `/datasets` phone: page | 18.8 screens | 19.3 | **12.6** |
+| `/docs` page height | 5,662px | 5,662px | **5,163px** |
+| `/docs` chips on the page | 17 (+3 group) | 17 (+3 group) | **10** |
+| Empty-value chips offered | 5 | 5 | **0** (unless chosen) |
+
+Screenshots: `02e-datasets-after-pass2.png`, `02f-…-more.png` (fold open),
+`02g-…-filtered.png` (pills), `03c-docs-after-pass2.png`,
+`13c-datasets-phone-after-pass2.png`.
+
+### Gates, pass 2
+
+Client 2,526 / 2,526 across 120 files (`GroupBy.spec.ts` replaces
+`GroupControl.spec.ts`; new tests for the fold, the result line and pills, the
+details toggle, and the empty bucket offered only when chosen). Type-check,
+`build-only` and the bundle-leak gate clean; entry bundle 550.83 kB. Verified
+in Chrome at 1440 and 414: fold closed on arrival and open from a link,
+pills clear what they name, no horizontal overflow, no console errors.

@@ -65,7 +65,10 @@ const CATALOG: CatalogEntry[] = [
 ]
 
 let router: Router
-async function mountAt(url = '/docs') {
+/** Mounts the page with the filter fold open — Kind is behind "More filters"
+ *  (UX audit 2026-11-27) — unless told otherwise. */
+async function mountAt(url = '/docs', options: { fold?: 'open' | 'closed' } = {}) {
+  const { fold = 'open' } = options
   router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
@@ -74,6 +77,13 @@ async function mountAt(url = '/docs') {
   await router.isReady()
   const w = mount(DocsView, { global: { plugins: [router] } })
   await flushPromises()
+  if (fold === 'open') {
+    const more = w.find('[data-testid="more-filters"]')
+    if (more.exists() && more.attributes('aria-expanded') !== 'true') {
+      await more.trigger('click')
+      await flushPromises()
+    }
+  }
   return w
 }
 
@@ -128,7 +138,7 @@ describe('grouping (P6-4)', () => {
 
   it('remembers a pressed grouping and lets a link override it', async () => {
     const first = await mountAt('/docs')
-    await first.get('[data-group-by="kind"]').trigger('click')
+    await first.get('[data-testid="group-select"]').setValue('kind')
     await flushPromises()
     expect(localStorage.getItem(GROUP_KEY)).toBe('kind')
     expect(router.currentRoute.value.query.group).toBe('kind')
@@ -283,8 +293,10 @@ describe('the needs-a-look queue (P6-33, P6-34)', () => {
     // belong on the list the queue opens.
     const plain = await mountAt('/docs')
     expect(plain.find('[data-testid="needs-a-look-field"]').exists()).toBe(false)
-    // The per-row line is not a decision, so it stays: it is what the row says
-    // about itself, the same as its topic chip.
+    // The per-row line is not a decision, so it stays — behind "Show details"
+    // since 2026-11-27 (Nick: inspectable, never on page load).
+    expect(plain.findAll('[data-testid="row-needs-a-look"]').length).toBe(0)
+    await plain.get('[data-testid="details-toggle"]').trigger('click')
     expect(plain.findAll('[data-testid="row-needs-a-look"]').length).toBeGreaterThan(0)
     const other = await mountAt('/docs?attention=to-file')
     expect(other.find('[data-testid="needs-a-look-field"]').exists()).toBe(false)

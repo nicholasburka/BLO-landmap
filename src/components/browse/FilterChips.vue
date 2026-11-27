@@ -53,9 +53,18 @@ function valueOf(facet: Facet): string {
   return facet.id || NONE_VALUE
 }
 
-const collapsible = computed(() => props.facets.length > VISIBLE_LIMIT)
+/**
+ * The facets a row OFFERS (UX audit 2026-11-27, finding 6). The empty-value
+ * bucket — "No topic", "No coverage", "In no working set" — is a gap in the
+ * catalogue, not a value, and the landing's "Needs a look" queue is where gaps
+ * are worked. It stays in the row only while it is the chosen value, so a
+ * link that arrives filtered to it can still be seen and cleared.
+ */
+const offered = computed(() => props.facets.filter(facet => facet.id || valueOf(facet) === props.modelValue))
 
-const activeFacet = computed(() => props.facets.find(facet => valueOf(facet) === props.modelValue))
+const collapsible = computed(() => offered.value.length > VISIBLE_LIMIT)
+
+const activeFacet = computed(() => offered.value.find(facet => valueOf(facet) === props.modelValue))
 
 /**
  * What the row draws. Folded, that is the heaviest `VISIBLE_LIMIT` values —
@@ -64,13 +73,13 @@ const activeFacet = computed(() => props.facets.find(facet => valueOf(facet) ===
  * choosable as the first.
  */
 const visibleFacets = computed(() => {
-  if (expanded.value || !collapsible.value) return props.facets
-  const head = props.facets.slice(0, VISIBLE_LIMIT)
+  if (expanded.value || !collapsible.value) return offered.value
+  const head = offered.value.slice(0, VISIBLE_LIMIT)
   const active = activeFacet.value
   return active && !head.includes(active) ? [...head, active] : head
 })
 
-const hiddenCount = computed(() => props.facets.length - visibleFacets.value.length)
+const hiddenCount = computed(() => offered.value.length - visibleFacets.value.length)
 
 /** Pressing the chip you are already on clears it — a facet is a toggle, not
  *  a one-way door (the same rule the library list's topics follow). */
@@ -80,7 +89,7 @@ function pick(value: string): void {
 </script>
 
 <template>
-  <div v-if="facets.length" class="filter-chips" role="group" :aria-label="label" data-testid="filter-chips">
+  <div v-if="offered.length" class="filter-chips" role="group" :aria-label="label" data-testid="filter-chips">
     <span v-if="heading" class="chip-label" data-testid="chips-heading">{{ heading }}</span>
     <div class="chip-list">
       <button

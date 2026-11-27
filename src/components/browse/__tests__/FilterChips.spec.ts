@@ -18,12 +18,8 @@ function mountChips(modelValue = '') {
 describe('FilterChips (P6-3)', () => {
   it('shows an "all" chip and one per facet, with its count', () => {
     const w = mountChips()
-    expect(w.findAll('.chip').map(c => c.text())).toEqual([
-      'All publishers',
-      'US EPA 13',
-      'USGS 3',
-      'No organization 2',
-    ])
+    // The empty bucket ("No organization 2") is not offered — finding 6 below.
+    expect(w.findAll('.chip').map(c => c.text())).toEqual(['All publishers', 'US EPA 13', 'USGS 3'])
     expect(w.get('[data-chip=""]').attributes('aria-pressed')).toBe('true')
   })
 
@@ -33,10 +29,22 @@ describe('FilterChips (P6-3)', () => {
     expect(w.emitted('update:modelValue')).toEqual([['epa']])
   })
 
-  it('files the "nothing said" bucket under a word, not an empty string', async () => {
-    const w = mountChips()
-    await w.get(`[data-chip="${NONE_VALUE}"]`).trigger('click')
-    expect(w.emitted('update:modelValue')).toEqual([[NONE_VALUE]])
+  it('offers the "nothing said" bucket only while it is the chosen value, filed under a word, not an empty string (UX audit 2026-11-27, finding 6)', async () => {
+    // A gap in the catalogue is worked from the landing's queue, not offered
+    // as a value to browse by.
+    expect(mountChips().find(`[data-chip="${NONE_VALUE}"]`).exists()).toBe(false)
+    // But a link that arrives filtered to it can see it and clear it.
+    const w = mountChips(NONE_VALUE)
+    const none = w.get(`[data-chip="${NONE_VALUE}"]`)
+    expect(none.text()).toBe('No organization 2')
+    expect(none.attributes('aria-pressed')).toBe('true')
+    await none.trigger('click')
+    expect(w.emitted('update:modelValue')).toEqual([['']])
+  })
+
+  it('draws nothing when the only value is the empty bucket and it is not chosen', () => {
+    const w = mount(FilterChips, { props: { modelValue: '', facets: [{ id: '', label: 'No topic', count: 4 }], label: 'x' } })
+    expect(w.find('[data-testid="filter-chips"]').exists()).toBe(false)
   })
 
   it('pressing the chip you are on clears it', async () => {

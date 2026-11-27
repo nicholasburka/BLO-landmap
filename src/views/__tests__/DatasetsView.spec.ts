@@ -131,7 +131,11 @@ const CATALOG: CatalogEntry[] = [
 ]
 
 let router: Router
-async function mountAt(url = '/datasets') {
+/** Mounts the page and, unless told otherwise, opens the filter fold — four
+ *  of the six rows are behind "More filters" (UX audit 2026-11-27), and most
+ *  of these tests are about what the rows do. */
+async function mountAt(url = '/datasets', options: { fold?: 'open' | 'closed' } = {}) {
+  const { fold = 'open' } = options
   router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
@@ -140,7 +144,19 @@ async function mountAt(url = '/datasets') {
   await router.isReady()
   const w = mount(DatasetsView, { global: { plugins: [router] } })
   await flushPromises()
+  if (fold === 'open') {
+    const more = w.find('[data-testid="more-filters"]')
+    if (more.exists() && more.attributes('aria-expanded') !== 'true') {
+      await more.trigger('click')
+      await flushPromises()
+    }
+  }
   return w
+}
+
+const openDetails = async (w: Wrapper) => {
+  await w.get('[data-testid="details-toggle"]').trigger('click')
+  await flushPromises()
 }
 
 type Wrapper = Awaited<ReturnType<typeof mountAt>>
@@ -221,7 +237,7 @@ describe('grouping (P6-3)', () => {
 
   it('pressing a grouping changes the list and puts it in the URL', async () => {
     const w = await mountAt('/datasets?readiness=held')
-    await w.get('[data-group-by="type"]').trigger('click')
+    await w.get('[data-testid="group-select"]').setValue('type')
     await flushPromises()
     expect(router.currentRoute.value.query.group).toBe('type')
     expect(groupLines(w)[0]).toBe('Records without a location · 6 datasets')
@@ -231,7 +247,7 @@ describe('grouping (P6-3)', () => {
 describe('remembering the grouping (P6-3)', () => {
   it('remembers a grouping that was pressed, and opens that way next time', async () => {
     const first = await mountAt('/datasets')
-    await first.get('[data-group-by="topic"]').trigger('click')
+    await first.get('[data-testid="group-select"]').setValue('topic')
     await flushPromises()
     expect(localStorage.getItem(GROUP_KEY)).toBe('topic')
 
@@ -291,7 +307,7 @@ describe('the filters, each as a URL key (P6-3)', () => {
   it('every filter row says what it filters and resets with one word (audit 2026-11-27, rule A)', async () => {
     const w = await mountAt('/datasets')
     const headings = w.findAll('[data-testid="chips-heading"]').map(h => h.text())
-    expect(headings.slice(0, 5)).toEqual(['Where it lives', 'Publisher', 'Topic', 'Type', 'Geography'])
+    expect(headings.slice(0, 5)).toEqual(['Where it lives', 'Topic', 'Publisher', 'Type', 'Geography'])
     for (const row of w.findAll('[data-testid="filter-chips"]')) expect(row.get('[data-chip=""]').text()).toBe('All')
     expect(w.findAll('[data-testid="readiness-chips"] [data-chip]').map(c => c.text().replace(/\s*\d+$/, ''))).toEqual([
       'All',
@@ -299,8 +315,61 @@ describe('the filters, each as a URL key (P6-3)', () => {
       'External source',
       'Public map',
     ])
-    // The group buttons use the same words as the rows.
-    expect(w.get('[data-group-by="organization"]').text()).toBe('Publisher')
+    // The grouping menu uses the same words as the rows.
+    expect(w.get('[data-testid="group-select"] option[value="organization"]').text()).toBe('Publisher')
+  })
+
+  it('shows two rows and keeps four behind one control, which a link to a hidden row opens (structural change 1)', async () => {
+    const closed = await mountAt('/datasets', { fold: 'closed' })
+    expect(closed.findAll('[data-testid="chips-heading"]').map(h => h.text())).toEqual(['Where it lives', 'Topic'])
+    expect(closed.find('[data-testid="more-filters-rows"]').exists()).toBe(false)
+    const more = closed.get('[data-testid="more-filters"]')
+    expect(more.text()).toMatch(/^More filters \([34]\)$/)
+    expect(more.attributes('aria-expanded')).toBe('false')
+    await more.trigger('click')
+    expect(more.text()).toBe('Fewer filters')
+    expect(closed.find('[data-testid="organization-chips"]').exists()).toBe(true)
+
+    // Arriving with a publisher chosen: the row that holds it is on the page.
+    const arrived = await mountAt('/datasets?organization=tele', { fold: 'closed' })
+    expect(arrived.find('[data-testid="more-filters-rows"]').exists()).toBe(true)
+    expect(arrived.get('[data-testid="organization-chips"] [data-chip="tele"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('says how many, how they are grouped, and every filter in force as something you can take off', async () => {
+    const w = await mountAt('/datasets?topic=environment&readiness=held', { fold: 'closed' })
+    expect(w.get('[data-testid="result-count"]').text()).toBe(`${rowTitles(w).length} ${rowTitles(w).length === 1 ? 'dataset' : 'datasets'}`)
+    expect(w.findAll('[data-testid^="active-filter-"]').map(p => p.text().replace(/\s*✕$/, ''))).toEqual(['Our archive', 'Environment'])
+    await w.get('[data-testid="active-filter-topic"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.topic).toBeUndefined()
+    expect(w.find('[data-testid="active-filter-topic"]').exists()).toBe(false)
+    await w.get('[data-testid="clear-filters"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid^="active-filter-"]').exists()).toBe(false)
+  })
+
+  it('keeps readiness and gap lines behind "Show details", and on in a queue (Nick, 2026-11-27)', async () => {
+    const w = await mountAt('/datasets?q=delta')
+    expect(w.find('[data-testid="row-line"]').exists()).toBe(false)
+    expect(w.find('[data-testid="row-needs-a-look"]').exists()).toBe(false)
+    const toggle = w.get('[data-testid="details-toggle"]')
+    expect(toggle.text()).toBe('Show details')
+    await toggle.trigger('click')
+    expect(toggle.text()).toBe('Hide details')
+    expect(w.get('[data-testid="row-line"]').text()).toBe('Ready as: a table we hold · Place report: runs')
+    const queue = await mountAt('/datasets?attention=needs-a-look')
+    expect(queue.get('[data-testid="details-toggle"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('offers the empty bucket only while it is the chosen value (finding 6)', async () => {
+    const plain = await mountAt('/datasets')
+    expect(plain.find('[data-testid="organization-chips"] [data-chip="none"]').exists()).toBe(false)
+    expect(plain.find('[data-testid="coverage-chips"] [data-chip="none"]').exists()).toBe(false)
+    const chosen = await mountAt('/datasets?organization=none')
+    const none = chosen.get('[data-testid="organization-chips"] [data-chip="none"]')
+    expect(none.attributes('aria-pressed')).toBe('true')
+    expect(none.text()).toMatch(/^No organization \d+$/)
   })
 
   it('organization narrows to one publisher, and `none` to the ones with no publisher', async () => {
@@ -337,6 +406,7 @@ describe('the rows (P6-3)', () => {
     expect(row.get('[data-testid="row-type"]').text()).toBe('Sites and points')
     expect(row.get('[data-testid="row-topic"]').text()).toBe('Environment')
     expect(row.get('[data-testid="row-organization"]').text()).toBe('US EPA')
+    await openDetails(w)
     expect(row.get('[data-testid="row-line"]').text()).toBe('Ready as: a table we hold · Place report: runs')
     expect(row.attributes('href')).toBe('/library/epa-sites')
   })
@@ -346,6 +416,7 @@ describe('the rows (P6-3)', () => {
     const row = w.get('[data-testid="dataset-row"]')
     expect(row.get('[data-testid="row-badge"]').text()).toBe('External source')
     expect(row.find('[data-testid="row-layer-badge"]').exists()).toBe(false)
+    await openDetails(w)
     expect(row.get('[data-testid="row-line"]').text()).toContain('not copied here')
   })
 
@@ -576,7 +647,10 @@ describe('a chosen chip survives a combination that matches nothing (P6-22)', ()
     expect(rowTitles(w)).toHaveLength(0)
     const chips = w.get('[data-testid="organization-chips"]').findAll('[data-chip]:not([data-chip=""])')
     expect(chips.find(c => c.attributes('data-chip') === 'epa')!.text()).toBe('US EPA 0')
-    expect(chips.some(c => !c.text().endsWith(' 0')), 'at least one chip offers somewhere to go').toBe(true)
+    // The exits that remain now the gap chip is not offered (finding 6, UX
+    // audit 2026-11-27): the empty state's own Clear, and the result line's.
+    expect(w.get('[data-testid="datasets-empty"]').text()).toContain('Clear filters')
+    expect(w.find('[data-testid="clear-filters"]').exists()).toBe(true)
   })
 })
 
@@ -607,8 +681,7 @@ describe('coverage, as a chip row and a grouping (P6-19)', () => {
       { value: 'MS', text: 'Mississippi 2' },
       { value: 'AL', text: 'Alabama 1' },
       { value: 'TN', text: 'Tennessee 1' },
-      // Housekeeping, so pinned last however big it is.
-      { value: 'none', text: 'No coverage 3' },
+      // The gap ("No coverage 3") is not offered unless chosen — finding 6.
     ])
   })
 
@@ -660,7 +733,7 @@ describe('coverage, as a chip row and a grouping (P6-19)', () => {
 
   it('offers Geography as the fourth grouping, and remembers it when pressed', async () => {
     const w = await mountAt()
-    await w.get('[data-group-by="geography"]').trigger('click')
+    await w.get('[data-testid="group-select"]').setValue('geography')
     await flushPromises()
     expect(router.currentRoute.value.query.group).toBe('geography')
     expect(localStorage.getItem(GROUP_KEY)).toBe('geography')
@@ -729,8 +802,10 @@ describe('in a working set, as a chip row and a progress line (P7-1)', () => {
       // Counted by VALUE, so a dataset in two sets adds one to each.
       { value: 'memphis-redevelopment', text: 'Memphis redevelopment 2' },
       { value: 'transmission-corridors', text: 'Transmission corridors 1' },
-      { value: 'none', text: `${NO_WORKING_SET_LABEL} 23` },
+      // "In no working set 23" is a gap, offered only while chosen (finding 6).
     ])
+    const chosen = await mountAt('/datasets?workingSet=none')
+    expect(chosen.get('[data-testid="working-set-chips"] [data-chip="none"]').text()).toBe(`${NO_WORKING_SET_LABEL} 23`)
   })
 
   it('narrows to one set’s members', async () => {

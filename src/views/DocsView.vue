@@ -19,7 +19,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import NewPageForm from '@/components/NewPageForm.vue'
-import GroupControl from '@/components/browse/GroupControl.vue'
+import GroupBy from '@/components/browse/GroupBy.vue'
 import GroupedList from '@/components/browse/GroupedList.vue'
 import FilterChips from '@/components/browse/FilterChips.vue'
 import {
@@ -34,6 +34,8 @@ import {
   writeStoredChoice,
   type BrowseGroup,
   type GroupKey,
+  NONE_VALUE,
+  type Facet,
 } from '@/lib/browse'
 import {
   fetchCatalog,
@@ -114,6 +116,11 @@ const group = ref(DEFAULT_GROUP)
 /** P6-5: not a chip — a link. The attention panel's rows open this page
  *  narrowed to one queue, and the only way out of it is Clear. */
 const attention = ref('')
+/** UX audit 2026-11-27: Purpose and Topic are on the page; Kind is behind one
+ *  control. A link arriving with a kind set opens the fold (`applyRoute`). */
+const moreOpen = ref(false)
+/** Gap lines are inspectable, never on page load; a queue shows them. */
+const detailsOn = ref(false)
 
 // --- Who may see the queue ---------------------------------------------------
 
@@ -263,6 +270,21 @@ const elsewhere = computed(() => {
 
 const hasFilters = computed(() => !!(q.value || purpose.value || topic.value || kind.value || attention.value))
 
+const showDetails = computed(() => detailsOn.value || !!attention.value)
+
+function labelFor(facets: Facet[], value: string): string {
+  return facets.find(facet => (facet.id || NONE_VALUE) === value)?.label ?? value
+}
+
+/** Every chip filter in force, as a removable pill on the result line. */
+const activePills = computed(() => {
+  const pills: { key: string; label: string; clear: () => void }[] = []
+  if (purpose.value) pills.push({ key: 'purpose', label: labelFor(purposeFacets.value, purpose.value), clear: () => (purpose.value = '') })
+  if (topic.value) pills.push({ key: 'topic', label: labelFor(topicFacets.value, topic.value), clear: () => (topic.value = '') })
+  if (kind.value) pills.push({ key: 'kind', label: labelFor(kindFacets.value, kind.value), clear: () => (kind.value = '') })
+  return pills
+})
+
 function clearFilters(): void {
   q.value = ''
   purpose.value = ''
@@ -279,6 +301,7 @@ function applyRoute(): void {
   topic.value = queryValue(route.query, 'topic')
   kind.value = queryValue(route.query, 'kind')
   attention.value = queryValue(route.query, 'attention')
+  if (kind.value) moreOpen.value = true
   group.value = resolveChoice(
     queryValue(route.query, 'group'),
     readStoredChoice(GROUP_KEY, GROUP_IDS, DEFAULT_GROUP),
@@ -349,10 +372,8 @@ onMounted(load)
         data-testid="docs-search"
       />
 
-      <!-- The same order as /datasets (UX audit 2026-11-27): how the list is
-           arranged, then what narrows it, each row saying what it filters. -->
-      <GroupControl :model-value="group" :options="GROUPS" label="Group the documents by" @update:model-value="pickGroup" />
-
+      <!-- The same shape as /datasets (UX audit 2026-11-27): two rows on the
+           page, the rest behind one control, each row saying what it filters. -->
       <FilterChips
         v-model="purpose"
         :facets="purposeFacets"
@@ -361,7 +382,19 @@ onMounted(load)
         data-testid="purpose-chips"
       />
       <FilterChips v-model="topic" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
-      <FilterChips v-model="kind" :facets="kindFacets" :heading="ROW_LABELS.kind" label="Filter by kind" data-testid="kind-chips" />
+      <button
+        type="button"
+        class="blo-act more-filters"
+        :aria-expanded="moreOpen"
+        aria-controls="docs-more-filters"
+        data-testid="more-filters"
+        @click="moreOpen = !moreOpen"
+      >
+        {{ moreOpen ? 'Fewer filters' : 'More filters (1)' }}
+      </button>
+      <div v-if="moreOpen" id="docs-more-filters" class="more-filters-rows" data-testid="more-filters-rows">
+        <FilterChips v-model="kind" :facets="kindFacets" :heading="ROW_LABELS.kind" label="Filter by kind" data-testid="kind-chips" />
+      </div>
 
       <!-- P6-5: arrived from the attention panel. Say which queue this is, and
            offer the way out — the chips above cannot express it. -->
@@ -374,6 +407,30 @@ onMounted(load)
         </RouterLink>
         <button type="button" class="link-btn" @click="attention = ''">Show everything</button>
       </p>
+
+      <div v-if="!loading && !error" class="result-line" data-testid="result-line">
+        <span class="result-count blo-type-meta" data-testid="result-count">
+          {{ visibleRows.length }} {{ visibleRows.length === 1 ? 'item' : 'items' }}
+        </span>
+        <GroupBy :model-value="group" :options="GROUPS" label="Group the documents by" @update:model-value="pickGroup" />
+        <button type="button" class="blo-act details-toggle" :aria-pressed="showDetails" data-testid="details-toggle" @click="detailsOn = !detailsOn">
+          {{ showDetails ? 'Hide details' : 'Show details' }}
+        </button>
+        <template v-if="activePills.length">
+          <button
+            v-for="pill in activePills"
+            :key="pill.key"
+            type="button"
+            class="pill"
+            :aria-label="`Remove the ${pill.label} filter`"
+            :data-testid="`active-filter-${pill.key}`"
+            @click="pill.clear()"
+          >
+            {{ pill.label }} <span aria-hidden="true">✕</span>
+          </button>
+          <button type="button" class="link-btn" data-testid="clear-filters" @click="clearFilters">Clear</button>
+        </template>
+      </div>
 
       <ul v-if="loading" class="row-list skeleton" aria-busy="true" aria-label="Loading documents" data-testid="docs-loading">
         <li v-for="n in 4" :key="n" class="doc-row doc-row--skeleton">
@@ -393,19 +450,19 @@ onMounted(load)
         <template #row="{ row }">
           <RouterLink :to="row.href" class="doc-row" data-testid="doc-row">
             <div class="row-title-line">
-              <span class="row-title">{{ row.title }}</span>
+              <span class="row-title blo-type-item">{{ row.title }}</span>
               <span class="badge kind" :class="`kind-${row.kind}`" data-testid="row-kind">{{ row.kindLabel }}</span>
             </div>
-            <div class="row-meta-line">
-              <span v-if="row.purposeLabel" class="chip purpose-chip" data-testid="row-purpose">{{ row.purposeLabel }}</span>
-              <span v-if="row.topicLabel" class="chip topic-chip" data-testid="row-topic">{{ row.topicLabel }}</span>
-              <span v-if="row.when" class="row-when" data-testid="row-when">{{ row.when }}</span>
-            </div>
+            <p class="row-meta-line blo-type-meta">
+              <span v-if="row.purposeLabel" data-testid="row-purpose">{{ row.purposeLabel }}</span>
+              <span v-if="row.topicLabel" data-testid="row-topic">{{ row.topicLabel }}</span>
+              <span v-if="row.when" data-testid="row-when">{{ row.when }}</span>
+            </p>
             <p v-if="row.line" class="row-line" data-testid="row-line">{{ row.line }}</p>
             <!-- P6-33: which fields, and which case. Four rows reading
                  12 / 2 / 0 / 0 became one row of 14 entries; this is what
-                 keeps that lossless. -->
-            <p v-if="row.needsALook" class="row-gap-line" data-testid="row-needs-a-look">{{ row.needsALook }}</p>
+                 keeps that lossless. Behind "Show details", or on in a queue. -->
+            <p v-if="showDetails && row.needsALook" class="row-gap-line" data-testid="row-needs-a-look">{{ row.needsALook }}</p>
           </RouterLink>
           <!-- Outside the link, deliberately: these are buttons, and a button
                inside a link navigates instead of acting. -->
@@ -561,21 +618,52 @@ onMounted(load)
   gap: 8px;
 }
 
+/* `.blo-type-item` owns size, weight and colour (phase 12). */
 .row-title {
-  font-weight: 600;
-  font-size: 15px;
   color: var(--blo-ink);
 }
 
 .row-meta-line {
-  margin-top: 6px;
+  margin: 3px 0 0;
+}
+
+.row-meta-line > span + span::before {
+  content: '·';
+  margin: 0 6px;
+  color: var(--blo-stone-soft, #9a948e);
+}
+
+/* The fold and the result line (UX audit 2026-11-27). */
+.more-filters {
+  margin: 0 0 10px 118px;
+}
+
+.result-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--blo-stone);
+  gap: 8px 12px;
+  margin: 4px 0 12px;
 }
+
+.result-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: #ffffff;
+  background: var(--blo-ink);
+  border: 1px solid var(--blo-ink);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
 
 .badge {
   padding: 1px 8px;
@@ -601,19 +689,7 @@ onMounted(load)
   font-weight: 600;
 }
 
-.chip {
-  padding: 1px 8px;
-  font-size: 12px;
-  color: var(--blo-stone);
-  background: #ffffff;
-  border: 1px solid var(--blo-cream-divider);
-  border-radius: 999px;
-}
 
-.row-when {
-  font-size: 12px;
-  color: var(--blo-stone);
-}
 
 .row-line {
   margin: 6px 0 0;
@@ -623,6 +699,10 @@ onMounted(load)
 
 /* --- Phone (P5-60) -------------------------------------------------------- */
 @media (max-width: 640px) {
+  .more-filters {
+    margin-left: 0;
+  }
+
   .docs-view {
     padding: 20px 12px 40px;
   }
@@ -647,13 +727,12 @@ onMounted(load)
   .lede,
   .state-note,
   .row-meta-line,
-  .row-line,
-  .row-when {
+  .row-line {
     font-size: 14px;
   }
 
   .badge,
-  .chip {
+  .pill {
     font-size: 13px;
   }
 }
