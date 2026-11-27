@@ -60,6 +60,13 @@ const inKnowledgeBase = computed(() => !!internalUser.value && INTERNAL_PATHS.te
 const OWN_PAGES = /^\/(account)(\/|$)/
 const inLibrary = computed(() => inKnowledgeBase.value && !OWN_PAGES.test(route.path))
 const siteTitle = computed(() => (inKnowledgeBase.value ? 'BLO Knowledge base' : 'U.S. Livability Index'))
+// One <h1> per page (UX audit 2026-11-27, finding 9; open since the 2026-10-09
+// coherence review). Every page but two has a title of its own — About and
+// login included — so the site's name is a <p> there. The two without one
+// keep it as their h1: the public map, and /new, whose chooser is its heading
+// by design.
+const OWN_HEADING_FREE = /^\/(new)?(\/|$)/
+const siteTitleTag = computed(() => (OWN_HEADING_FREE.test(route.path) ? 'h1' : 'p'))
 
 // P5-43: the first-run checklist ticks itself off from the pages someone
 // visits, so the watching has to live here rather than on the landing — the
@@ -82,7 +89,7 @@ router.afterEach(to => {
         <a href="https://blacklandownership.com" target="_blank" rel="noopener noreferrer" class="logo-link">
           <img src="/BLO-FAVICON.png" alt="BLO Logo" class="logo" />
         </a>
-        <h1 class="site-title">{{ siteTitle }}</h1>
+        <component :is="siteTitleTag" class="site-title">{{ siteTitle }}</component>
         <RouterLink to="/">Map</RouterLink>
         <RouterLink to="/about">About</RouterLink>
         <template v-if="internalUser">

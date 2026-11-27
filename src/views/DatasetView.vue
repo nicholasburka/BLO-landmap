@@ -1034,7 +1034,11 @@ function recordHref(row: DatasetRow): string | null {
               </select>
             </label>
           </div>
+          <!-- Two groups, not eight peers (UX audit 2026-11-27, finding 9):
+               ways of LOOKING at the table on the left, ways of TAKING it with
+               you on the right. -->
           <div class="toolbar-actions strip" data-testid="toolbar-actions">
+            <span class="tool-group" data-testid="tool-group-look">
             <button type="button" class="tool-btn touch-target" :aria-expanded="summariesOpen" data-testid="summaries-toggle" @click="toggleSummaries">
               Summaries
             </button>
@@ -1054,6 +1058,8 @@ function recordHref(row: DatasetRow): string | null {
             >
               Add county context{{ contextIds.length ? ` (${contextIds.length})` : '' }}
             </button>
+            </span>
+            <span class="tool-group tool-group--take" data-testid="tool-group-take">
             <!-- A plain link: the session cookie rides along on the navigation
                  and the server answers with an attachment (as file downloads do). -->
             <a class="tool-btn touch-target download-link" :href="exportUrl" download data-testid="export-csv">Download filtered CSV</a>
@@ -1071,6 +1077,7 @@ function recordHref(row: DatasetRow): string | null {
             <!-- P5-54: keep this table — filters, sort, columns, chart and all. -->
             <button type="button" class="tool-btn touch-target" data-testid="save-view-btn" @click="openSave">Save view</button>
             <button v-if="hasQuery" type="button" class="tool-btn touch-target clear" @click="clearAll">Clear all</button>
+            </span>
           </div>
         </div>
 
@@ -1521,8 +1528,20 @@ function recordHref(row: DatasetRow): string | null {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 20px;
   min-width: 0;
+}
+
+.tool-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The outputs sit apart from the toggles, at the far end when there is room. */
+.tool-group--take {
+  margin-left: auto;
 }
 
 /* Sheet furniture: invisible until the media query turns a panel into a
@@ -2222,6 +2241,11 @@ td.type-number {
 
   .toolbar-actions .tool-btn {
     flex: 0 0 auto;
+  }
+
+  /* One scrolling row on a phone: the groups dissolve into it. */
+  .toolbar-actions .tool-group {
+    display: contents;
   }
 
   .tool-btn,

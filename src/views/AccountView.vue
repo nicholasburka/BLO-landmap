@@ -488,7 +488,8 @@ function lastUsedLabel(token: ApiTokenSummary): string {
 .account-card h1 {
   margin: 0 0 16px;
   font-family: var(--blo-font-display);
-  font-size: 1.5rem;
+  /* The page title is one size everywhere (phase 12). */
+  font-size: 1.7rem;
   font-weight: 500;
   color: var(--blo-ink);
 }
@@ -496,7 +497,7 @@ function lastUsedLabel(token: ApiTokenSummary): string {
 .account-card h2 {
   margin: 0 0 8px;
   font-family: var(--blo-font-display);
-  font-size: 1.15rem;
+  font-size: var(--blo-text-section, 20px);
   font-weight: 500;
   color: var(--blo-ink);
 }
@@ -772,7 +773,7 @@ function lastUsedLabel(token: ApiTokenSummary): string {
   }
 
   .account-card h1 {
-    font-size: clamp(20px, 6.5vw, 1.5rem);
+    font-size: clamp(20px, 6.5vw, 1.7rem);
   }
 
   .account-card dl {

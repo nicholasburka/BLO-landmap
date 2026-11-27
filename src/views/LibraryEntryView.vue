@@ -1754,15 +1754,19 @@ async function reloadEntry(): Promise<void> {
 }
 
 /* P6-34: an unverified value must never be indistinguishable from a curated
-   one, so the badge is the orange the attention panel uses for work waiting on
-   a person rather than another quiet grey chip. */
+   one. It used to be filled orange; orange is the Ask accent (base.css) and
+   warning colour is for a value that is WRONG, not one nobody has confirmed
+   (P9-8). So it takes the dashed outline the browsers use for a gap —
+   unmistakably not the green "published" or a grey kind chip, and quiet
+   (UX audit 2026-11-27, finding 9). */
 .badge.unverified {
-  background: var(--blo-orange-deep, #e65100);
-  border-color: var(--blo-orange-deep, #e65100);
-  color: #fff;
+  background: transparent;
+  border: 1px dashed var(--blo-ink, #111);
+  color: var(--blo-ink, #111);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-size: 10px;
+  font-weight: 600;
 }
 
 /* --- The readiness verdict and the model-pass gap (P5-82, P5-83) ---

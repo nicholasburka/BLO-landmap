@@ -68,7 +68,7 @@ function toggleTag(tag: string): void {
 
 <template>
   <select
-    class="taxonomy-select"
+    class="taxonomy-select blo-select"
     :value="category"
     :disabled="disabled"
     :aria-label="categoryLabel"
@@ -89,7 +89,22 @@ function toggleTag(tag: string): void {
     </optgroup>
   </select>
 
+  <!-- UX audit 2026-11-27, finding 9: the field first, in the same look as
+       the fields above it, and the suggestions under it saying what they are
+       — three control looks in 80px had become one job. -->
+  <input
+    :value="tags"
+    type="text"
+    class="taxonomy-tags"
+    placeholder="Tags (comma-separated)"
+    :aria-label="tagsLabel"
+    :disabled="disabled"
+    data-testid="taxonomy-tags"
+    @input="emit('update:tags', ($event.target as HTMLInputElement).value)"
+  />
+
   <div v-if="chips.length" class="tag-chips" data-testid="taxonomy-chips">
+    <span class="tag-chips-label blo-type-meta">Suggested</span>
     <button
       v-for="chip in chips"
       :key="chip"
@@ -104,23 +119,33 @@ function toggleTag(tag: string): void {
       {{ chip }}
     </button>
   </div>
-
-  <input
-    :value="tags"
-    type="text"
-    placeholder="Tags (comma-separated)"
-    :aria-label="tagsLabel"
-    :disabled="disabled"
-    data-testid="taxonomy-tags"
-    @input="emit('update:tags', ($event.target as HTMLInputElement).value)"
-  />
 </template>
 
 <style scoped>
+/* The same field as the form's own inputs (LinkDropForm / DocumentDropForm
+   cannot reach in here: this component renders a fragment, so the parent's
+   scoped rules never applied — which is why these two were native-looking). */
+.taxonomy-select,
+.taxonomy-tags {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 6px;
+  font: inherit;
+  background: #fff;
+  color: inherit;
+  box-sizing: border-box;
+}
+
 .tag-chips {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.tag-chips-label {
+  margin-right: 2px;
 }
 
 .tag-chip {

@@ -303,7 +303,9 @@ describe('LayerAboutView — phone layout (P5-60)', () => {
     const w = await mountAt('/layers/median_home_value')
     expect(w.get('[data-testid="layer-map-link"]').classes()).toContain('touch-target')
     expect(ruleFor(ABOUT_PHONE, '.layer-header h1')).toContain('clamp(')
-    expect(ruleFor(ABOUT_PHONE, '.primary-action')).toContain('min-height: 44px')
+    // The control is `.blo-act` now (fill means consequence), and base.css
+    // gives every `.blo-act` its 44px on a phone.
+    expect(w.get('[data-testid="layer-map-link"]').classes()).toContain('blo-act')
     expect(ruleFor(ABOUT_PHONE, '.description')).toContain('font-size: 14px')
   })
 })

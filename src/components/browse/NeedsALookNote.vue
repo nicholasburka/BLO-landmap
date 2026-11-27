@@ -208,10 +208,14 @@ const isBusy = (field: NeedsALookField, action: VerifyAction) => busy.value === 
 }
 
 /* An unverified value is never allowed to look like a curated one, which is
-   the load-bearing half of P6-34. */
+   the load-bearing half of P6-34 — said with weight and a dashed underline
+   rather than orange, which is the Ask accent and the colour of a value that
+   is wrong, not merely unconfirmed (UX audit 2026-11-27, finding 9). */
 .mechanism {
   font-weight: 600;
-  color: var(--blo-orange-deep, #e65100);
+  color: var(--blo-ink, #111);
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
 }
 
 .evidence {
@@ -247,7 +251,7 @@ const isBusy = (field: NeedsALookField, action: VerifyAction) => busy.value === 
 }
 
 .act.clear {
-  color: var(--blo-orange-deep, #e65100);
+  color: var(--blo-orange-deep, #e0530b);
 }
 
 .edit-input {
@@ -275,7 +279,7 @@ const isBusy = (field: NeedsALookField, action: VerifyAction) => busy.value === 
 .field-error {
   margin: 0;
   font-size: 12px;
-  color: var(--blo-orange-deep, #e65100);
+  color: var(--blo-orange-deep, #e0530b);
 }
 
 /* --- Phone (P5-60) -------------------------------------------------------- */

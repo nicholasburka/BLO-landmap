@@ -151,7 +151,7 @@ watch(
             <button
               v-if="map.canOpen.value"
               type="button"
-              class="primary-action touch-target"
+              class="blo-act blo-act--lg touch-target"
               data-testid="layer-map-open"
               :aria-expanded="map.isOpen.value"
               @click="map.toggle()"
@@ -159,7 +159,7 @@ watch(
             <RouterLink
               v-else
               :to="mapUrlForLayers([layer.id])"
-              class="primary-action touch-target"
+              class="blo-act blo-act--lg touch-target"
               data-testid="layer-map-link"
             >Show on map</RouterLink>
           </div>
@@ -328,19 +328,8 @@ watch(
   flex-wrap: wrap;
 }
 
-.primary-action {
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #fff;
-  background: var(--blo-green-deep);
-  border-radius: 8px;
-  text-decoration: none;
-}
-
-.primary-action:hover {
-  background: var(--blo-green);
-}
+/* "Show on map" is a Go or a Show, never a write, so it is `.blo-act`:
+   fill means consequence (P9-15; UX audit 2026-11-27, finding 9). */
 
 .facts {
   display: grid;
@@ -423,13 +412,6 @@ watch(
     font-size: 14px;
   }
 
-  .primary-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    font-size: 15px;
-  }
 
   .facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));

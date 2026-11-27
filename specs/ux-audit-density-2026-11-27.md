@@ -586,3 +586,54 @@ headings and category words, an empty tab not offered). Type-check,
 `build-only` and the bundle-leak gate clean; entry bundle 550.83 kB.
 Verified in Chrome at 1440: first and second visits to `/kb`, a dataset entry
 and a page entry.
+
+## Done 2026-11-27 — pass 4 (finding 9, the small things)
+
+Pass 3 went to production (`5c35c23`; the live landing chunk carries the
+compact hero). Then finding 9, item by item.
+
+- **`/new`: one field look.** `TaxonomyFields` renders a fragment, so the
+  drop forms' scoped field styles never reached its `<select>` and tags
+  input — which is why they were the two native-looking controls on a form
+  of styled ones. They take the same field now (and the select is a
+  `.blo-select`); the tags input comes first and the suggested chips follow
+  it under a "Suggested" label, so the three controls read as one job.
+- **Orange no longer collides with itself.** The "TOPIC UNVERIFIED" badge was
+  filled orange; orange is the Ask accent (`base.css`) and warning colour is
+  for a value that is wrong, not one nobody has confirmed (P9-8). It is a
+  dashed ink outline now — the same mark the browsers use for a gap —
+  which still cannot be mistaken for "published" (P6-34). The word
+  "unverified" in the Needs-a-look rows takes weight and a dashed underline
+  instead of orange, for the same reason. Where orange stays (Clear, an
+  error), the literal fallback is the token's value.
+- **`/layers/:id` "Show on map"** is `.blo-act .blo-act--lg`: it opens a pane
+  or navigates, and fill means consequence (P9-15). The `.primary-action`
+  rules are deleted.
+- **Account** headings sit on the phase 12 scale: the page title at 1.7rem
+  like every other, the card headings at the 20px section step (were 1.5rem
+  and 1.15rem).
+- **One `<h1>` per page.** Open since the 2026-10-09 coherence review and
+  declined twice. The site's name in the header is an `<h1>` only where the
+  page has no heading of its own — the public map and `/new`, whose chooser
+  is its heading by design — and a `<p>` with the same look everywhere else,
+  About and login included. The logged-out header on the map is
+  byte-identical to the P5-60 baseline, which is still asserted.
+- **The explorer toolbar** is two groups rather than eight peers: ways of
+  looking at the table (Summaries · Columns · Schema · Add county context)
+  and ways of taking it with you (the downloads · Save view · Clear all),
+  set apart; on a phone the groups dissolve back into the one scrolling row.
+
+Not done: the three test-save columns on the Livability set's Counties tab
+are data in the real library, not code, and whether they go is Nick's call.
+The public map's `CountyRail` stays as decided in October.
+
+Screenshots: `06b-new-after-pass4.png`, `15b-entry-document-after-pass4.png`,
+`12b-layer-page-after-pass4.png`, `09d-entry-data-tab-after-pass4.png`.
+
+### Gates, pass 4
+
+Client 2,546 / 2,546 across 121 files (new: one h1 per page across the
+shell's routes). Type-check, `build-only` and the bundle-leak gate clean;
+entry bundle 551.23 kB. Verified in Chrome at 1440: `/new`, a document
+entry's badge, `/layers/pct_Black`, `/account`, the Data tab's toolbar, and
+the h1 count on `/`, `/new`, `/login` and four library pages.

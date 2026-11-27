@@ -640,3 +640,34 @@ describe('the library strip, drawn once by the shell', () => {
     w.unmount()
   })
 })
+
+/** UX audit 2026-11-27, finding 9: every internal page carried two <h1>s. */
+describe('one h1 per page', () => {
+  it('steps the site title down to a <p> inside the library, where the page has its own h1', async () => {
+    userRef.value = { username: 'phd', role: 'internal' }
+    const w = await mountApp('/kb')
+    expect(w.get('.site-title').element.tagName).toBe('P')
+    for (const path of ['/datasets', '/library/organizations', '/account']) {
+      await router.push(path)
+      await flushPromises()
+      expect(w.get('.site-title').element.tagName, path).toBe('P')
+    }
+    // /new has no heading of its own by design, so the site's name stays its h1.
+    await router.push('/new')
+    await flushPromises()
+    expect(w.get('.site-title').element.tagName).toBe('H1')
+    w.unmount()
+  })
+
+  it('keeps it as the h1 on the map alone — About and login have headings of their own', async () => {
+    userRef.value = null
+    const w = await mountApp('/')
+    expect(w.get('.site-title').element.tagName).toBe('H1')
+    for (const path of ['/about', '/login']) {
+      await router.push(path)
+      await flushPromises()
+      expect(w.get('.site-title').element.tagName, path).toBe('P')
+    }
+    w.unmount()
+  })
+})
