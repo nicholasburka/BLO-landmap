@@ -34,6 +34,37 @@ import { publicLayers } from '@/lib/publicLayers'
 import { kbCounts, recentlyUpdated, attentionItems, entryHref, kindLabel, relativeTime } from '@/lib/kb'
 import { fetchRecentEdits, recentlyEdited, type EditRow, type RecentEdit } from '@/lib/recentlyEdited'
 import { firstRunVisible } from '@/lib/firstRun'
+import { categoryLabel } from '@/config/taxonomy'
+
+/**
+ * UX audit 2026-11-27, finding 4: the initiative hero and the checklist put
+ * "Recently edited" — the point of the page — at y = 882 of a 900px screen.
+ * On a first visit the hero is whole; from the second it is one line, with
+ * Details bringing it back for the visit. Per browser, like the checklist.
+ */
+const KB_SEEN_KEY = 'blo:kb-seen'
+function readSeen(): boolean {
+  try {
+    return localStorage.getItem(KB_SEEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const heroCompact = ref(readSeen())
+
+/** A category the vocabulary knows, in its own words — or nothing. A working
+ *  set's category is `working-sets` and a view's is `views`: the kind already
+ *  said so, and the raw id was what the landing printed until 2026-11-27. */
+function knownCategory(category: string | undefined): string {
+  if (!category) return ''
+  const label = categoryLabel(category)
+  return label === category ? '' : label
+}
+try {
+  localStorage.setItem(KB_SEEN_KEY, '1')
+} catch {
+  /* a browser that refuses storage shows the whole hero each time, which is fine */
+}
 import { useAuth } from '@/composables/useAuth'
 import { openHelpDrawer } from '@/lib/helpRecipes'
 import { friendlyError } from '@/lib/errors'
@@ -175,15 +206,12 @@ const recentNote = computed(() => {
 
       <!-- What this library is for. Content, not code: it comes from
            library/kb.json, and is simply absent when nothing is configured. -->
-      <InitiativePanel :initiative="config.initiative" :links="config.links" :loading="configLoading" />
-
-      <!-- Seen once, by one person, and never again (P5-43). -->
-      <FirstRunChecklist v-if="firstRunVisible" />
+      <InitiativePanel :initiative="config.initiative" :links="config.links" :loading="configLoading" :compact="heroCompact" />
 
       <div class="kb-blocks" data-testid="kb-blocks">
         <!-- 1. Recently edited: yours first, then the team's. One list. -->
         <section class="block" data-testid="kb-recent-edited">
-          <h2>Recently edited</h2>
+          <h2 class="blo-type-section">Recently edited</h2>
           <p v-if="editsLoading" class="state-note">Loading…</p>
           <p v-else-if="editsError" class="state-note error">{{ editsError }}</p>
           <ul v-else-if="recentEdits.length" class="row-list" data-testid="kb-edits">
@@ -201,11 +229,11 @@ const recentNote = computed(() => {
 
         <!-- 2. Pinned items: what the team decided is worth keeping at hand. -->
         <section v-if="config.pinned.length" class="block" data-testid="kb-pinned">
-          <h2>Pinned</h2>
+          <h2 class="blo-type-section">Pinned</h2>
           <ul class="row-list" data-testid="kb-pinned-list">
             <li v-for="item in config.pinned" :key="item.slug">
               <RouterLink :to="item.href" class="row-link">{{ item.title }}</RouterLink>
-              <span class="row-meta">{{ kindLabel(item.kind) }}<template v-if="item.category"> · {{ item.category }}</template></span>
+              <span class="row-meta">{{ kindLabel(item.kind) }}<template v-if="knownCategory(item.category)"> · {{ knownCategory(item.category) }}</template></span>
             </li>
           </ul>
         </section>
@@ -224,17 +252,22 @@ const recentNote = computed(() => {
 
         <!-- 4. The most recent items of any kind. -->
         <section class="block" data-testid="kb-recent-block">
-          <h2>Most recent items</h2>
+          <h2 class="blo-type-section">Most recent items</h2>
           <p v-if="loading" class="state-note">Loading…</p>
           <ul v-else-if="mostRecent.length" class="row-list" data-testid="kb-recent">
             <li v-for="e in mostRecent" :key="`${e.kind}:${e.slug}`">
               <RouterLink :to="entryHref(e)" class="row-link">{{ e.title }}</RouterLink>
-              <span class="row-meta">{{ kindLabel(e.kind) }}<template v-if="e.category"> · {{ e.category }}</template><template v-if="e.updatedAt"> · {{ relativeTime(e.updatedAt) }}</template></span>
+              <span class="row-meta">{{ kindLabel(e.kind) }}<template v-if="knownCategory(e.category)"> · {{ knownCategory(e.category) }}</template><template v-if="e.updatedAt"> · {{ relativeTime(e.updatedAt) }}</template></span>
             </li>
           </ul>
           <p v-else class="state-note">{{ recentNote }}</p>
         </section>
       </div>
+
+      <!-- Seen once, by one person, and never again (P5-43). Below what
+           changed, since 2026-11-27: a first day's checklist should not push
+           the team's last edits off the first screen for everyone else. -->
+      <FirstRunChecklist v-if="firstRunVisible" />
 
       <!-- 5. The admin's own view of the place, last and only for an admin. -->
       <section v-if="isAdmin" class="kb-admin" data-testid="kb-admin">
@@ -307,9 +340,10 @@ const recentNote = computed(() => {
   min-width: 0;
 }
 
+/* `.blo-type-section` owns the size: a section heading is a different kind
+   of type, not a bigger one (phase 12). */
 .block h2 {
-  font-size: 16px;
-  margin: 0 0 8px;
+  margin: 0 0 10px;
 }
 
 .row-list {

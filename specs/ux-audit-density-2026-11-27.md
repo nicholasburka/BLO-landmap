@@ -535,3 +535,54 @@ details toggle, and the empty bucket offered only when chosen). Type-check,
 `build-only` and the bundle-leak gate clean; entry bundle 550.83 kB. Verified
 in Chrome at 1440 and 414: fold closed on arrival and open from a link,
 pills clear what they name, no horizontal overflow, no console errors.
+
+## Done 2026-11-27 — pass 3 (sequencing items 6 and 7)
+
+Pass 2 went to production (`e4449c7`; the live Datasets chunk carries
+"More filters"). Then the landing and the entry page.
+
+- **The landing leads with what changed (finding 4).** On a first visit the
+  initiative hero is whole. From the second visit it is one line — the name,
+  "Read the initiative hub →", and a `Details` control that brings the whole
+  panel back for the visit — remembered per browser, like the checklist. The
+  getting-started checklist moved below "Most recent items": a first day's
+  list should not push the team's last edits off everyone else's first
+  screen. The three block headings take the section role (11px/700
+  uppercase) so the hierarchy reads top-down, and "Most recent items" names
+  a category in the vocabulary's words (`Strategy`, not `strategy`) and says
+  nothing for an id the vocabulary has no word for (`working-sets`, `views`)
+  — the kind beside it already said so.
+- **The entry page shows its actions first (finding 8).** Read · Browse data
+  · Show on map · Files (N) sit under the title and meta row, on every tab;
+  the "Quick actions" block at the foot of the Overview is gone. Lineage is a
+  `<details>` disclosure, closed by default. A tab with nothing behind it is
+  not offered: "Mentions 0" and "Files 0" no longer render, so a page entry
+  with one file shows Overview · Files 1.
+
+Not done from finding 8: rendering a page or single-file document inline on
+the Overview. The Docs browser already sends a page to `/wiki/<slug>`, where
+it renders, so the entry page is a provenance view that few readers reach;
+and inline PDF/RTF rendering is the Files tab's job. Left as it is.
+
+Re-measured (1440×900, return visit):
+
+| | Audit | After pass 3 |
+|---|---|---|
+| `/kb` "Recently edited" top | y = 882 | **y = 316** |
+| `/kb` page height | 2,316px | 2,081px |
+| `/kb` block headings | 16px/400 (lighter than the checklist's 15px/700) | 11px/700 section role |
+| `/kb` raw ids in "Most recent" | `strategy`, `working-sets`, `views` | `Strategy`; none for the rest |
+| Entry page: actions | y = 984, below the fold, after Lineage | **y = 268, under the title** |
+| Entry page: Lineage | open, with raw JSON | folded |
+| `/library/library-guide` tabs | Overview · Mentions 0 · Files 1 | Overview · Files 1 |
+
+Screenshots: `01d-kb-home-after-pass3.png`, `09c-entry-dataset-after-pass3.png`.
+
+### Gates, pass 3
+
+Client 2,530 / 2,530 across 120 files (new: the whole hero on a first visit
+and one line from the second, the checklist after the blocks, section-role
+headings and category words, an empty tab not offered). Type-check,
+`build-only` and the bundle-leak gate clean; entry bundle 550.83 kB.
+Verified in Chrome at 1440: first and second visits to `/kb`, a dataset entry
+and a page entry.

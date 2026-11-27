@@ -528,3 +528,61 @@ describe('keyboard hints are not shown to a reader who has no keyboard (P6-28)',
     expect(hints[1]).toContain('any time')
   })
 })
+
+/**
+ * UX audit 2026-11-27, finding 4: the hero and the checklist had pushed
+ * "Recently edited" to y = 882 of a 900px screen.
+ */
+describe('the landing leads with what changed', () => {
+  const INITIATIVE = {
+    name: 'Initiative',
+    tagline: 'One line.',
+    facts: [{ label: 'Acres', value: '5,000' }],
+    nextStep: { text: 'Read the initiative hub', href: '/wiki/hub' },
+  }
+
+  it('shows the whole initiative on a first visit, and one line from the second — with Details bringing it back', async () => {
+    mockedConfig.mockResolvedValue(config({ initiative: INITIATIVE }))
+    const first = await mountAt()
+    expect(first.find('[data-testid="initiative"]').exists()).toBe(true)
+    expect(first.find('[data-testid="initiative-compact"]').exists()).toBe(false)
+    first.unmount()
+
+    const second = await mountAt()
+    expect(second.find('[data-testid="initiative"]').exists()).toBe(false)
+    const compact = second.get('[data-testid="initiative-compact"]')
+    expect(compact.text()).toContain('Initiative')
+    expect(compact.get('[data-testid="initiative-next"]').attributes('href')).toBe('/wiki/hub')
+    await compact.get('[data-testid="initiative-more"]').trigger('click')
+    expect(second.get('[data-testid="initiative"]').text()).toContain('One line.')
+  })
+
+  it('puts the checklist after what changed, not before it', async () => {
+    localStorage.setItem(FIRST_RUN_KEY, JSON.stringify({ done: [], dismissed: false }))
+    loadFirstRun()
+    const w = await mountAt()
+    const order = w
+      .findAll('[data-testid="kb-blocks"], [data-testid="firstrun-progress"], [data-testid="kb-admin"]')
+      .map(el => el.attributes('data-testid'))
+    expect(order).toEqual(['kb-blocks', 'firstrun-progress', 'kb-admin'])
+  })
+
+  it('names a category the way the browsers do, and heads each block in the section role', async () => {
+    mockedConfig.mockResolvedValue(
+      config({ pinned: [{ slug: 'plan', kind: 'document', title: 'The 5-5-5 plan', category: 'strategy', description: '', href: '/library/plan' }] }),
+    )
+    const w = await mountAt()
+    expect(w.get('[data-testid="kb-pinned-list"]').text()).toContain('document · Strategy')
+    for (const h2 of w.findAll('[data-testid="kb-blocks"] h2')) expect(h2.classes()).toContain('blo-type-section')
+  })
+
+  it('says nothing for a category the vocabulary has no word for — the kind already said it', async () => {
+    mocked.mockResolvedValue([
+      e({ slug: 'rd', kind: 'working-set', title: 'Redevelopment dashboard', category: 'working-sets', updatedAt: '2026-10-13T00:00:00Z' }),
+    ])
+    const w = await mountAt()
+    const meta = w.get('[data-testid="kb-recent"] .row-meta').text().replace(/\s+/g, ' ')
+    expect(meta).toContain('working set')
+    expect(meta).not.toContain('working-sets')
+  })
+})

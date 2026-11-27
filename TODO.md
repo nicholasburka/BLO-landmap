@@ -6,11 +6,13 @@
       2,876 passed / 14 skipped). Wave 2 running: P16-2 (loops onto ModelClient) and
       P16-5 (OpenAI-compatible adapter). Both API keys are now in `server/.env`
       (gitignored). Next: P16-4, P16-6, P16-9, P16-10 once P16-2 lands.
-- [ ] **UX density audit — passes 1, 2a deployed; pass 2 committed** —
-      `specs/ux-audit-density-2026-11-27.md`. Pass 2: two filter rows + "More filters",
-      result line with Grouped-by menu, details toggle and removable pills, gap chips
-      out, row diet. Remaining from the audit: landing order (finding 4), entry page
-      (finding 8), the small things in finding 9.
+- [ ] **UX density audit — passes 1, 2a, 2 deployed; pass 3 committed** —
+      `specs/ux-audit-density-2026-11-27.md`. Pass 3: landing leads with Recently edited
+      (compact hero after the first visit, checklist below the blocks, section-role
+      headings, category words), entry page actions under the title, lineage folded,
+      empty tabs hidden. Left from the audit: finding 9's small things (/new controls,
+      orange rule, /layers filled Show on map, Account h2 sizes, two h1s) and the
+      inline document on an entry's Overview.
 
 ## Completed
 - [x] Phases 6–15 merged to `main` (last commit 2026-10-22).

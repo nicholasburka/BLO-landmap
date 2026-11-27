@@ -125,7 +125,10 @@ const availableTabs = computed<Tab[]>(() => {
   const tabs: Tab[] = ['overview']
   if (isTabular.value) tabs.push('data')
   if (layerId.value) tabs.push('map')
-  tabs.push('mentions', 'files')
+  // A tab with nothing behind it is not offered (UX audit 2026-11-27, finding
+  // 8): "Mentions 0" was a door to an empty room.
+  if (pages.value.length + views.value.length > 0) tabs.push('mentions')
+  if (visibleFiles.value.length > 0) tabs.push('files')
   return tabs
 })
 
@@ -1034,6 +1037,39 @@ async function reloadEntry(): Promise<void> {
           (archived)
         </p>
 
+        <!-- The entry's actions, under its name (UX audit 2026-11-27, finding
+             8): they were the last thing on the Overview, below the lineage. -->
+        <div v-if="primaryFile || isTabular || layerId || visibleFiles.length" class="entry-actions" data-testid="entry-actions">
+          <span class="files-actions">
+            <button
+              v-if="primaryFile"
+              type="button"
+              class="browse-link read-link"
+              data-testid="read-quick"
+              @click="openView(primaryFile)"
+            >
+              Read →
+            </button>
+            <RouterLink
+              v-if="isTabular"
+              :to="entryUrl(entry.slug, 'data')"
+              class="browse-link"
+              data-testid="browse-data"
+            >
+              Browse data →
+            </RouterLink>
+            <RouterLink
+              v-if="layerId"
+              :to="mapHref"
+              class="browse-link"
+              data-testid="show-on-map"
+            >
+              Show on map →
+            </RouterLink>
+            <RouterLink v-if="visibleFiles.length" :to="entryUrl(entry.slug, 'files')" class="browse-link">Files ({{ visibleFiles.length }}) →</RouterLink>
+          </span>
+        </div>
+
         <nav v-if="availableTabs.length > 1" class="tab-bar strip" role="tablist" aria-label="Entry sections" data-testid="entry-tabs">
           <button
             v-for="t in availableTabs"
@@ -1369,15 +1405,17 @@ async function reloadEntry(): Promise<void> {
           {{ filingNote }}
         </p>
 
-        <div v-if="lineageRows.length" class="lineage-block">
-          <h2>Lineage</h2>
+        <!-- Behind a disclosure (UX audit 2026-11-27, finding 8): provenance
+             is for the reader who asks, not the first thing under the summary. -->
+        <details v-if="lineageRows.length" class="lineage-block" data-testid="lineage">
+          <summary class="lineage-summary"><h2>Lineage</h2></summary>
           <dl class="meta-list">
             <template v-for="[key, value] in lineageRows" :key="key">
               <dt>{{ key }}</dt>
               <dd>{{ value }}</dd>
             </template>
           </dl>
-        </div>
+        </details>
 
         <!-- P9-8: everything the page has no words for, behind a disclosure.
              It used to print inline, so a manifest key this page did not know
@@ -1480,37 +1518,6 @@ async function reloadEntry(): Promise<void> {
           </p>
         </form>
 
-        <div class="files-head">
-          <h2>Quick actions</h2>
-          <span class="files-actions">
-            <button
-              v-if="primaryFile"
-              type="button"
-              class="browse-link read-link"
-              data-testid="read-quick"
-              @click="openView(primaryFile)"
-            >
-              Read →
-            </button>
-            <RouterLink
-              v-if="isTabular"
-              :to="entryUrl(entry.slug, 'data')"
-              class="browse-link"
-              data-testid="browse-data"
-            >
-              Browse data →
-            </RouterLink>
-            <RouterLink
-              v-if="layerId"
-              :to="mapHref"
-              class="browse-link"
-              data-testid="show-on-map"
-            >
-              Show on map →
-            </RouterLink>
-            <RouterLink :to="entryUrl(entry.slug, 'files')" class="browse-link">Files ({{ visibleFiles.length }}) →</RouterLink>
-          </span>
-        </div>
         </section>
 
         <section v-else-if="tab === 'data'" class="tab-panel tab-panel--data" data-testid="tab-data">
@@ -1849,7 +1856,21 @@ async function reloadEntry(): Promise<void> {
   background: #e8f5e9;
 }
 
+/* The actions strip under the title (UX audit 2026-11-27). */
+.entry-actions {
+  margin: 4px 0 14px;
+}
+
 /* --- Lineage (P5-13) --- */
+.lineage-summary {
+  cursor: pointer;
+}
+
+.lineage-summary h2 {
+  display: inline;
+  margin: 0;
+}
+
 .lineage-block {
   margin: 0 0 20px;
   padding: 14px 16px;

@@ -167,10 +167,10 @@ describe('LibraryEntryView hub (P5-37)', () => {
     expect(w.get('[data-testid="show-on-map"]').attributes('href')).toContain('fit=bbox%3A')
   })
 
-  it('a plain document gets Overview / Mentions / Files only', async () => {
+  it('a plain document with no mentions gets Overview / Files only — an empty tab is not offered (UX audit 2026-11-27)', async () => {
     mockedEntry.mockResolvedValue(entry({ slug: 'plan', kind: 'document', meta: { mentionedBy: [] }, files: [{ key: 'library/documents/plan/plan.pdf', size: 5 }] }))
     const w = await mountAt('/library/plan')
-    expect(w.findAll('[role="tab"]').map(t => t.attributes('data-tab'))).toEqual(['overview', 'mentions', 'files'])
+    expect(w.findAll('[role="tab"]').map(t => t.attributes('data-tab'))).toEqual(['overview', 'files'])
     expect(mockedViews).not.toHaveBeenCalled()
   })
 

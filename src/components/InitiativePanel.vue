@@ -4,10 +4,19 @@
  * thing with numbers and a next step, not a wiki page you have to know to
  * open. Everything here comes from `library/kb.json` — no facts in code.
  */
+import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { KbInitiative, KbLink } from '@/lib/kbConfig'
 
-withDefaults(defineProps<{ initiative: KbInitiative | null; links?: KbLink[]; loading?: boolean }>(), { links: () => [] })
+withDefaults(defineProps<{ initiative: KbInitiative | null; links?: KbLink[]; loading?: boolean; compact?: boolean }>(), {
+  links: () => [],
+  compact: false,
+})
+
+/** UX audit 2026-11-27, finding 4: from the second visit the panel is one
+ *  line — the name and the way in — with its whole self one press away for
+ *  this visit. The landing decides when; this only draws it. */
+const expanded = ref(false)
 
 /** Site paths route inside the app; anything else is an outside link. */
 function isInternal(href: string): boolean {
@@ -20,6 +29,29 @@ function isInternal(href: string): boolean {
     <span class="bar title" />
     <span class="bar" />
     <span class="bar short" />
+  </section>
+
+  <section v-else-if="initiative && compact && !expanded" class="initiative initiative--compact" data-testid="initiative-compact">
+    <span class="name-compact">{{ initiative.name }}</span>
+    <RouterLink
+      v-if="initiative.nextStep && isInternal(initiative.nextStep.href)"
+      :to="initiative.nextStep.href"
+      class="blo-type-action"
+      data-testid="initiative-next"
+    >
+      {{ initiative.nextStep.text }} <span aria-hidden="true">→</span>
+    </RouterLink>
+    <a
+      v-else-if="initiative.nextStep"
+      :href="initiative.nextStep.href"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="blo-type-action"
+      data-testid="initiative-next"
+    >
+      {{ initiative.nextStep.text }} <span aria-hidden="true">→</span>
+    </a>
+    <button type="button" class="blo-act" data-testid="initiative-more" @click="expanded = true">Details</button>
   </section>
 
   <section v-else-if="initiative" class="initiative" data-testid="initiative">
@@ -227,5 +259,21 @@ a.fact:hover {
     min-height: 44px;
     font-size: 14px;
   }
+}
+
+/* The one-line form (UX audit 2026-11-27). */
+.initiative--compact {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px 16px;
+}
+
+.name-compact {
+  font-family: var(--blo-font-display);
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--blo-ink, #111);
 }
 </style>
