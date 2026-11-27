@@ -44,7 +44,7 @@ import { topicForLayerCategory } from '@/config/taxonomy'
 
 /** The held-first order (spec §D.13). Order is meaning here: a reader scanning
  *  down the page meets what we hold before what we point at. */
-export const GROUPS = ['Datasets', 'Pages', 'Analyses', 'Docs', 'Notes', 'Layers', 'Sources'] as const
+export const GROUPS = ['Datasets', 'Pages', 'Analyses', 'Docs', 'Notes', 'Layers', 'External sources'] as const
 export type GroupName = (typeof GROUPS)[number]
 
 /** The second half of the answer (spec §D.14) — pages of documents rather than
@@ -68,7 +68,7 @@ const GROUP_BY_KIND: Record<string, GroupName> = {
   incoming: 'Docs',
   note: 'Notes',
   layer: 'Layers',
-  source: 'Sources',
+  source: 'External sources',
 }
 
 function groupFor(kind: string): GroupName {

@@ -76,7 +76,7 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Find things',
     href: '/datasets',
     steps: [
-      'Open "Datasets" and press "Map layers" under "Filter by readiness".',
+      'Open "Datasets" and press "Public map" under "Where it lives".',
       'Search by the layer name, or by what it measures.',
       'Click the layer to see what the numbers are, which direction counts as good, the range they run between, and where they came from.',
       'Scroll to "County by county" to search, sort and download the layer county by county.',
@@ -146,7 +146,7 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Look at data',
     href: '/datasets',
     steps: [
-      'Open the dataset from "Datasets" — press "Held" under "Filter by readiness" to see only the tables we actually have.',
+      'Open the dataset from "Datasets" — press "Our archive" under "Where it lives" to see only the tables we actually hold.',
       'Click the "Data" tab — it only appears on entries that have a table in them.',
       'The line above the table says how many rows there are, how many match your filters, and how many columns.',
       'Click any row to open a panel showing every column for that one record; Esc closes it.',

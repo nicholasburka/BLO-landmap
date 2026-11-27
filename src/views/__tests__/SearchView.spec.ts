@@ -42,7 +42,7 @@ const FULL = outcome({
     { name: 'Datasets', items: [{ key: 'dataset:organizations', title: 'Organizations', href: '/library/organizations', badge: 'dataset', verdict: 'Ready as: a table we hold · Place report: runs' }] },
     { name: 'Pages', items: [{ key: 'wiki:funding-network', title: 'Funding network', href: '/wiki/funding-network', badge: 'page', verdict: '' }] },
     { name: 'Analyses', items: [{ key: 'view:org-view', title: 'Org view', href: '/views/org-view', badge: 'view', verdict: '' }] },
-    { name: 'Sources', items: [{ key: 'source:epa-npl', title: 'EPA NPL', href: '/library/epa-npl', badge: 'Source', verdict: '' }] },
+    { name: 'External sources', items: [{ key: 'source:epa-npl', title: 'EPA NPL', href: '/library/epa-npl', badge: 'External source', verdict: '' }] },
   ],
   facets: {
     kind: [{ id: 'dataset', label: 'dataset', count: 1 }],
@@ -80,7 +80,7 @@ describe('SearchView (P6-6)', () => {
       'Datasets 1',
       'Pages 1',
       'Analyses 1',
-      'Sources 1',
+      'External sources 1',
     ])
     const first = w.get('[data-testid="search-group-datasets"] .result')
     expect(first.attributes('href')).toBe('/library/organizations')

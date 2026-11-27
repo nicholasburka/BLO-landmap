@@ -48,12 +48,13 @@ import { attentionKeysFor, attentionLabel, entryHref, isNeedsALookKey, kindLabel
 import NeedsALookNote from '@/components/browse/NeedsALookNote.vue'
 import { useAuth, type InternalUser } from '@/composables/useAuth'
 import { friendlyError } from '@/lib/errors'
+import { ROW_LABELS } from '@/config/browseLabels'
 
 const GROUP_KEY = 'blo:docs-group'
 const GROUPS = [
-  { id: 'purpose', label: 'Purpose' },
-  { id: 'topic', label: 'Topic' },
-  { id: 'kind', label: 'Kind' },
+  { id: 'purpose', label: ROW_LABELS.purpose },
+  { id: 'topic', label: ROW_LABELS.topic },
+  { id: 'kind', label: ROW_LABELS.kind },
 ]
 const GROUP_IDS = GROUPS.map(g => g.id)
 const DEFAULT_GROUP = 'purpose'
@@ -350,17 +351,19 @@ onMounted(load)
         data-testid="docs-search"
       />
 
+      <!-- The same order as /datasets (UX audit 2026-11-27): how the list is
+           arranged, then what narrows it, each row saying what it filters. -->
+      <GroupControl :model-value="group" :options="GROUPS" label="Group the documents by" @update:model-value="pickGroup" />
+
       <FilterChips
         v-model="purpose"
         :facets="purposeFacets"
+        :heading="ROW_LABELS.purpose"
         label="Filter by purpose"
-        all-label="Any purpose"
         data-testid="purpose-chips"
       />
-      <FilterChips v-model="topic" :facets="topicFacets" label="Filter by topic" all-label="All topics" data-testid="topic-chips" />
-      <FilterChips v-model="kind" :facets="kindFacets" label="Filter by kind" all-label="All kinds" data-testid="kind-chips" />
-
-      <GroupControl :model-value="group" :options="GROUPS" label="Group the documents by" @update:model-value="pickGroup" />
+      <FilterChips v-model="topic" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
+      <FilterChips v-model="kind" :facets="kindFacets" :heading="ROW_LABELS.kind" label="Filter by kind" data-testid="kind-chips" />
 
       <!-- P6-5: arrived from the attention panel. Say which queue this is, and
            offer the way out — the chips above cannot express it. -->

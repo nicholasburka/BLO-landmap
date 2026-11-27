@@ -15,9 +15,11 @@
  * The last of those is deliberately NOT a fourth row. An internal layer is a
  * held dataset with a `layer` block: listing both would put the same thing on
  * the page twice under two names, and pressing either opens the same entry.
- * So a held dataset that is also drawn carries a **Map layer** badge, is found
- * by the "Map layers" chip, and needs no request of its own — `layerIdForEntry`
- * reads the block's presence off the list row the page already has.
+ * So a held dataset that is also drawn carries a second **Map** badge and
+ * needs no request of its own — `layerIdForEntry` reads the block's presence
+ * off the list row the page already has. It is NOT also counted under the
+ * "Public map" chip (UX audit 2026-11-27, rule B): the "Where it lives" row is
+ * three buckets no row is in twice, so its counts sum to the list.
  *
  * Grouped by **Organization** (the default), **Topic**, **Type** or
  * **Geography**, because those are the four questions a researcher actually
@@ -104,15 +106,17 @@ import {
   PUBLIC_LAYER_SHAPE,
 } from '@/lib/publicLayers'
 import { topicForLayerCategory, topicLabel } from '@/config/taxonomy'
+import { MAP_BADGE, OUR_ARCHIVE_LABEL, PUBLIC_MAP_LABEL, ROW_LABELS, WHERE_CHOICES } from '@/config/browseLabels'
 import { friendlyError } from '@/lib/errors'
 
 /** How this browser remembers the grouping you last chose. */
 const GROUP_KEY = 'blo:datasets-group'
+// The group buttons use the filter rows' own words (one axis, one name).
 const GROUPS = [
-  { id: 'organization', label: 'Organization' },
-  { id: 'topic', label: 'Topic' },
-  { id: 'type', label: 'Type' },
-  { id: 'geography', label: 'Geography' },
+  { id: 'organization', label: ROW_LABELS.publisher },
+  { id: 'topic', label: ROW_LABELS.topic },
+  { id: 'type', label: ROW_LABELS.type },
+  { id: 'geography', label: ROW_LABELS.geography },
 ]
 const GROUP_IDS = GROUPS.map(g => g.id)
 const DEFAULT_GROUP = 'organization'
@@ -174,11 +178,10 @@ interface DatasetRow {
   entry: CatalogEntry | null
 }
 
-const READINESS_CHOICES = [
-  { id: 'held', label: 'Held' },
-  { id: 'indexed', label: 'Indexed' },
-  { id: 'layers', label: 'Map layers' },
-]
+/** The "Where it lives" row. The URL key stays `readiness` and the ids stay
+ *  `held | indexed | layers`, because links to them exist; only the words
+ *  changed (UX audit 2026-11-27). */
+const READINESS_CHOICES = WHERE_CHOICES
 
 const route = useRoute()
 const router = useRouter()
@@ -221,7 +224,7 @@ function rowForEntry(entry: CatalogEntry): DatasetRow {
     key: `${entry.kind}:${entry.slug}`,
     title: entry.title,
     href: entryHref(entry),
-    badge: held ? 'Held' : SOURCE_BADGE,
+    badge: held ? OUR_ARCHIVE_LABEL : SOURCE_BADGE,
     readiness: held ? 'held' : 'indexed',
     hasLayer,
     organization: organizationOf(entry),
@@ -268,7 +271,7 @@ function rowForLayer(layer: ReturnType<typeof publicLayers>[number]): DatasetRow
     key: `layer:${layer.id}`,
     title: layer.name,
     href: layerAboutHref(layer.id),
-    badge: 'Map layer',
+    badge: PUBLIC_MAP_LABEL,
     readiness: 'layers',
     hasLayer: true,
     organization: layerOrganization(layer),
@@ -308,11 +311,11 @@ const allRows = computed<DatasetRow[]>(() => [
 
 // --- Filtering ---------------------------------------------------------------
 
-/** The "Map layers" chip means "can be drawn", which is true of a registry
- *  row AND of a held dataset carrying a layer block. */
+/** Where a row lives is one thing. "Public map" is the registry's own layers;
+ *  an archive dataset the map can also draw stays under "Our archive" and
+ *  says "Map" on its row (rule B: a bucket is exclusive, or it is a badge). */
 function matchesReadiness(row: DatasetRow, filter: string): boolean {
   if (!filter) return true
-  if (filter === 'layers') return row.readiness === 'layers' || row.hasLayer
   return row.readiness === filter
 }
 
@@ -555,8 +558,8 @@ onMounted(load)
       <header class="datasets-header">
         <h1>Datasets</h1>
         <p class="lede">
-          Everything with rows in it — the tables we hold, the sources we index and fetch on demand, and the layers
-          the map draws.
+          Everything with rows in it — our archive, the external sources we point at and fetch on demand, and the
+          public map's own layers.
         </p>
       </header>
 
@@ -571,37 +574,40 @@ onMounted(load)
 
       <GroupControl :model-value="group" :options="GROUPS" label="Group the datasets by" @update:model-value="pickGroup" />
 
+      <!-- Every row says what it filters and resets with one word (UX audit
+           2026-11-27, rule A). The headings are the glossary's; the aria
+           labels say the same thing as a sentence. -->
       <FilterChips
         v-model="readiness"
         :facets="readinessFacets"
-        label="Filter by what we hold"
-        all-label="Everything"
+        :heading="ROW_LABELS.where"
+        label="Filter by where it lives"
         data-testid="readiness-chips"
       />
       <FilterChips
         v-model="organization"
         :facets="organizationFacets"
+        :heading="ROW_LABELS.publisher"
         label="Filter by publisher"
-        all-label="All publishers"
         data-testid="organization-chips"
       />
-      <FilterChips v-model="topic" :facets="topicFacets" label="Filter by topic" all-label="All topics" data-testid="topic-chips" />
-      <FilterChips v-model="type" :facets="typeFacets" label="Filter by type" all-label="All types" data-testid="type-chips" />
+      <FilterChips v-model="topic" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
+      <FilterChips v-model="type" :facets="typeFacets" :heading="ROW_LABELS.type" label="Filter by type" data-testid="type-chips" />
       <FilterChips
         v-model="coverage"
         :facets="coverageFacets"
-        label="Filter by where it applies"
-        all-label="Anywhere"
+        :heading="ROW_LABELS.geography"
+        label="Filter by geography"
         data-testid="coverage-chips"
       />
       <!-- P7-1. Only drawn once there is a set to press: a chip row offering
-           nothing but "Every dataset" is a control that does nothing. -->
+           nothing but "All" is a control that does nothing. -->
       <FilterChips
         v-if="workingSets.length"
         v-model="workingSet"
         :facets="workingSetFacets"
+        :heading="ROW_LABELS.workingSet"
         label="Filter by working set"
-        all-label="Every dataset"
         data-testid="working-set-chips"
       />
 
@@ -658,7 +664,7 @@ onMounted(load)
               <!-- A held dataset that is also drawn. The row stays one row:
                    both names open the same entry. -->
               <span v-if="row.hasLayer && row.readiness !== 'layers'" class="badge readiness readiness-layers" data-testid="row-layer-badge">
-                Map layer
+                {{ MAP_BADGE }}
               </span>
             </div>
             <div class="row-meta-line">

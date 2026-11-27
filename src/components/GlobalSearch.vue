@@ -24,7 +24,7 @@ import { friendlyError } from '@/lib/errors'
 
 export interface SearchResult {
   key: string
-  group: 'Ask' | 'Pages' | 'Datasets' | 'Layers' | 'Documents' | 'Notes' | 'Views' | 'To file' | 'Data sources'
+  group: 'Ask' | 'Pages' | 'Datasets' | 'Layers' | 'Documents' | 'Notes' | 'Views' | 'To file' | 'External sources'
   title: string
   meta: string
   href: string
@@ -45,10 +45,10 @@ const GROUP_ORDER: SearchResult['group'][] = [
   'Notes',
   'Views',
   'To file',
-  'Data sources',
+  'External sources',
 ]
 
-/** A group name as a test/CSS-safe id: "Data sources" → "data-sources". */
+/** A group name as a test/CSS-safe id: "External sources" → "external-sources". */
 function groupId(group: SearchResult['group']): string {
   return group.toLowerCase().replace(/\s+/g, '-')
 }
@@ -82,7 +82,7 @@ function groupFor(entry: CatalogEntry): SearchResult['group'] | null {
     // with the datasets under a badge, which put five sources above the vetted
     // layer somebody was actually looking for.
     case 'source':
-      return 'Data sources'
+      return 'External sources'
     case 'document':
       return 'Documents'
     // A dropped link nobody has filed yet is not a document — it is a job.

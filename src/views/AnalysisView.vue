@@ -134,7 +134,7 @@ const LIBRARY_TOOLS: Tool[] = [
     name: 'Explore a dataset',
     description: 'Filter, sort and summarise a table we hold, with the county context beside it.',
     href: '/datasets?readiness=held',
-    start: 'Browse the tables we hold',
+    start: 'Browse our archive',
   },
 ]
 

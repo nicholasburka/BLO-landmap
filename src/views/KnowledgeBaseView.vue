@@ -126,7 +126,7 @@ const tiles = computed(() => [
     to: '/datasets',
     label: 'Datasets',
     count: counts.value.datasets + counts.value.sources + publicLayerCount,
-    sub: 'Tables we hold, sources we index, and the map’s layers',
+    sub: 'Our archive, external sources, and the public map’s layers',
   },
   {
     id: 'docs',

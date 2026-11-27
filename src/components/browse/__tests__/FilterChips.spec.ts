@@ -120,3 +120,16 @@ describe('FilterChips — folding a long row (P6-18)', () => {
     expect(w.get('[data-chip="epa"]').attributes('aria-pressed')).toBe('true')
   })
 })
+
+describe('FilterChips — a headed row (UX audit 2026-11-27, rule A)', () => {
+  it('names the axis at the head of the row and resets with "All" when no other word is given', () => {
+    const w = mount(FilterChips, { props: { modelValue: '', facets: FACETS, label: 'Filter by publisher', heading: 'Publisher' } })
+    expect(w.get('[data-testid="chips-heading"]').text()).toBe('Publisher')
+    expect(w.get('[data-chip=""]').text()).toBe('All')
+  })
+
+  it('draws no heading when none is given', () => {
+    const w = mount(FilterChips, { props: { modelValue: '', facets: FACETS, label: 'Filter by publisher' } })
+    expect(w.find('[data-testid="chips-heading"]').exists()).toBe(false)
+  })
+})

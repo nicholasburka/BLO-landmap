@@ -198,7 +198,7 @@ describe('the tool cards (P6-4)', () => {
     expect(cards.map(c => c.get('[data-testid="tool-start"]').text())).toEqual([
       'Open the place report',
       'Open the comparison',
-      'Browse the tables we hold',
+      'Browse our archive',
     ])
     for (const card of cards) {
       expect(card.get('.tool-description').text().length).toBeGreaterThan(10)
@@ -226,7 +226,7 @@ describe('the tool cards (P6-4)', () => {
     expect(hrefOf('place')).toBe('/place')
     expect(hrefOf('compare')).toBe('/compare')
     // Not a route of its own: the explorer is a tab on an entry, so this
-    // opens the browser narrowed to the tables we hold.
+    // opens the browser narrowed to our archive.
     expect(hrefOf('explore')).toBe('/datasets?readiness=held')
     // P9-12/P11-7: making a set is a BUTTON, and it sits with the sets —
     // it opens a pane on this page,
@@ -256,7 +256,7 @@ describe('the tool cards (P6-4)', () => {
     // gone vague again.
     const w = await mountIt()
     expect(w.findAll('[data-testid="tool-hint"]')).toHaveLength(0)
-    expect(w.get('[data-tool="explore"] [data-testid="tool-start"]').text()).toBe('Browse the tables we hold')
+    expect(w.get('[data-tool="explore"] [data-testid="tool-start"]').text()).toBe('Browse our archive')
   })
 })
 

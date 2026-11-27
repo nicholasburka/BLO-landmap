@@ -3,6 +3,7 @@
  * (server/src/services/libraryCatalog.ts); keep in sync by hand — the shape
  * is small and stable.
  */
+import { EXTERNAL_SOURCE_LABEL } from '@/config/browseLabels'
 import { internalFetch, API_URL } from './apiBase'
 import { registerLogoutHook } from '@/composables/useAuth'
 // Type only: ask.ts imports this module, and a value import would be a cycle.
@@ -1079,9 +1080,11 @@ export function sourceOf(entry: Pick<CatalogEntry, 'meta'>): SourceMeta | null {
 }
 
 /** P5-56: the badge every list shows for a data source. Deliberately NOT
- *  kindLabel — a source reads as "Source", capital S, in cards, on the entry
- *  page and in ⌘K, and that label must not drift with the generic kind text. */
-export const SOURCE_BADGE = 'Source'
+ *  kindLabel — a source reads the same way in cards, on the entry page and in
+ *  ⌘K, and that label must not drift with the generic kind text. The word
+ *  itself is the glossary's (UX audit 2026-11-27): "External source", the
+ *  same word the Datasets browser's "Where it lives" row uses. */
+export const SOURCE_BADGE = EXTERNAL_SOURCE_LABEL
 
 export function sourceBadge(entry: Pick<CatalogEntry, 'kind'>): string | null {
   return entry.kind === 'source' ? SOURCE_BADGE : null

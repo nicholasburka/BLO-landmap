@@ -94,7 +94,7 @@ describe('GlobalSearch (P5-38)', () => {
       'Notes',
       'Views',
       'To file',
-      'Data sources',
+      'External sources',
     ])
     const dataset = w.get('[data-testid="search-result-datasets"]')
     expect(dataset.get('.palette-primary').attributes('href')).toBe('/library/organizations')
@@ -228,8 +228,8 @@ describe('GlobalSearch sources (P5-56, P5-64)', () => {
     await w.get('[data-testid="search-trigger"]').trigger('click')
     await typeQuery(w, 'epa')
     const groups = w.findAll('.palette-group-name').map(g => g.text())
-    expect(groups[groups.length - 1]).toBe('Data sources')
-    const row = w.get('[data-testid="search-result-data-sources"]')
+    expect(groups[groups.length - 1]).toBe('External sources')
+    const row = w.get('[data-testid="search-result-external-sources"]')
     expect(row.text()).toContain('EPA Superfund')
     expect(row.text()).toContain('US EPA')
     expect(row.find('[data-testid="search-result-badge"]').exists()).toBe(false)

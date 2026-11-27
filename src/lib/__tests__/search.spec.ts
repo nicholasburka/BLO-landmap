@@ -109,7 +109,7 @@ describe('searchEverything (P6-6)', () => {
     expect(page.badge).toBe('page')
     expect(page.verdict).toBe('')
     expect(page.href).toBe('/wiki/funding-network')
-    expect(groups.find(g => g.name === 'Sources')!.items[0].badge).toBe('Source')
+    expect(groups.find(g => g.name === 'External sources')!.items[0].badge).toBe('External source')
   })
 
   it('sends the five filters to the catalog, with `type` asking the catalog\'s `shape`', async () => {

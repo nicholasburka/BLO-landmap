@@ -43,9 +43,14 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>()
   margin-bottom: 12px;
 }
 
+/* The same voice and column as the filter rows' headings below it. */
 .group-control-label {
-  font-size: 13px;
-  color: var(--blo-stone, #6b6560);
+  flex: 0 0 112px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--blo-stone-soft, #9a948e);
 }
 
 .group-btn {
@@ -73,8 +78,7 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>()
 /* --- Phone (P5-60) -------------------------------------------------------- */
 @media (max-width: 640px) {
   .group-control-label {
-    font-size: 14px;
-    width: 100%;
+    flex-basis: 100%;
   }
 
   .group-btn {

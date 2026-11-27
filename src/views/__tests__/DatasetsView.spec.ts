@@ -273,12 +273,34 @@ describe('the filters, each as a URL key (P6-3)', () => {
     expect(rowTitles(w)).toEqual(['Superfund NPL sites'])
   })
 
-  it('readiness=layers shows the registry AND a held dataset that is drawn', async () => {
+  it('readiness=layers shows the public map registry only — an archive dataset that is drawn stays under "Our archive" (audit 2026-11-27, rule B)', async () => {
     const w = await mountAt('/datasets?readiness=layers')
     const titles = rowTitles(w)
-    expect(titles).toContain('EPA sites in the delta')
     for (const layer of publicLayers()) expect(titles).toContain(layer.name)
+    expect(titles).not.toContain('EPA sites in the delta')
     expect(titles).not.toContain('Superfund NPL sites')
+  })
+
+  it('the three "Where it lives" counts are disjoint, so they sum to the list', async () => {
+    const w = await mountAt('/datasets')
+    const counts = w.findAll('[data-testid="readiness-chips"] .chip-count').map(c => Number(c.text()))
+    expect(counts).toHaveLength(3)
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(rowTitles(w).length)
+  })
+
+  it('every filter row says what it filters and resets with one word (audit 2026-11-27, rule A)', async () => {
+    const w = await mountAt('/datasets')
+    const headings = w.findAll('[data-testid="chips-heading"]').map(h => h.text())
+    expect(headings.slice(0, 5)).toEqual(['Where it lives', 'Publisher', 'Topic', 'Type', 'Geography'])
+    for (const row of w.findAll('[data-testid="filter-chips"]')) expect(row.get('[data-chip=""]').text()).toBe('All')
+    expect(w.findAll('[data-testid="readiness-chips"] [data-chip]').map(c => c.text().replace(/\s*\d+$/, ''))).toEqual([
+      'All',
+      'Our archive',
+      'External source',
+      'Public map',
+    ])
+    // The group buttons use the same words as the rows.
+    expect(w.get('[data-group-by="organization"]').text()).toBe('Publisher')
   })
 
   it('organization narrows to one publisher, and `none` to the ones with no publisher', async () => {
@@ -305,13 +327,13 @@ describe('the filters, each as a URL key (P6-3)', () => {
 })
 
 describe('the rows (P6-3)', () => {
-  it('shows a held dataset once, badged held AND map layer, with its type, topic and verdict', async () => {
+  it('shows an archive dataset once, badged "Our archive" AND "Map", with its type, topic and verdict', async () => {
     const w = await mountAt('/datasets?q=delta')
     const rows = w.findAll('[data-testid="dataset-row"]')
     expect(rows).toHaveLength(1)
     const row = rows[0]
-    expect(row.get('[data-testid="row-badge"]').text()).toBe('Held')
-    expect(row.get('[data-testid="row-layer-badge"]').text()).toBe('Map layer')
+    expect(row.get('[data-testid="row-badge"]').text()).toBe('Our archive')
+    expect(row.get('[data-testid="row-layer-badge"]').text()).toBe('Map')
     expect(row.get('[data-testid="row-type"]').text()).toBe('Sites and points')
     expect(row.get('[data-testid="row-topic"]').text()).toBe('Environment')
     expect(row.get('[data-testid="row-organization"]').text()).toBe('US EPA')
@@ -319,10 +341,10 @@ describe('the rows (P6-3)', () => {
     expect(row.attributes('href')).toBe('/library/epa-sites')
   })
 
-  it('badges an indexed source as a Source and says it is not copied here', async () => {
+  it('badges an indexed source as an External source and says it is not copied here', async () => {
     const w = await mountAt('/datasets?readiness=indexed')
     const row = w.get('[data-testid="dataset-row"]')
-    expect(row.get('[data-testid="row-badge"]').text()).toBe('Source')
+    expect(row.get('[data-testid="row-badge"]').text()).toBe('External source')
     expect(row.find('[data-testid="row-layer-badge"]').exists()).toBe(false)
     expect(row.get('[data-testid="row-line"]').text()).toContain('not copied here')
   })
@@ -331,7 +353,7 @@ describe('the rows (P6-3)', () => {
     const w = await mountAt('/datasets?q=contamination')
     const rows = w.findAll('[data-testid="dataset-row"]')
     expect(rows.length).toBeGreaterThan(0)
-    const layer = rows.find(r => r.get('[data-testid="row-badge"]').text() === 'Map layer')!
+    const layer = rows.find(r => r.get('[data-testid="row-badge"]').text() === 'Public map')!
     expect(layer.get('[data-testid="row-type"]').text()).toBe('Statistics by county or tract')
     expect(layer.get('[data-testid="row-organization"]').text()).toBe('US EPA')
     expect(layer.attributes('href')).toBe('/layers/contamination')
@@ -576,7 +598,7 @@ describe('coverage, as a chip row and a grouping (P6-19)', () => {
   it('offers National and the states actually present, count-ordered, with the gap last', async () => {
     const w = await mountAt()
     expect(chips(w)).toEqual([
-      { value: '', text: 'Anywhere' },
+      { value: '', text: 'All' },
       // 15 registry layers + the two EPA rows + the easements.
       { value: 'national', text: 'National 18' },
       // Georgia and Mississippi are each named by a one-state table AND by the
@@ -703,7 +725,7 @@ describe('in a working set, as a chip row and a progress line (P7-1)', () => {
   it('offers a chip per set, plus the datasets no set names', async () => {
     const w = await mountAt('/datasets')
     expect(chips(w)).toEqual([
-      { value: '', text: 'Every dataset' },
+      { value: '', text: 'All' },
       // Counted by VALUE, so a dataset in two sets adds one to each.
       { value: 'memphis-redevelopment', text: 'Memphis redevelopment 2' },
       { value: 'transmission-corridors', text: 'Transmission corridors 1' },

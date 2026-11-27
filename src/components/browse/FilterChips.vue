@@ -13,15 +13,24 @@
  */
 import { computed, ref } from 'vue'
 import { NONE_VALUE, type Facet } from '@/lib/browse'
+import { ALL_LABEL } from '@/config/browseLabels'
 
-const props = defineProps<{
-  modelValue: string
-  facets: Facet[]
-  /** What this row filters by, for a screen reader: "Filter by publisher". */
-  label: string
-  /** The word for "no filter": "All publishers", "Any topic". */
-  allLabel: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: string
+    facets: Facet[]
+    /** What this row filters by, for a screen reader: "Filter by publisher". */
+    label: string
+    /** The axis, printed at the head of the row: "Publisher". UX audit
+     *  2026-11-27, rule A — until this, a sighted reader inferred the axis from
+     *  the reset chip, and "Everything" / "Anywhere" named none. */
+    heading?: string
+    /** The word for "no filter". One word on every row, because the heading
+     *  does the naming; override only on a row that has no heading. */
+    allLabel?: string
+  }>(),
+  { heading: '', allLabel: ALL_LABEL },
+)
 
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 
@@ -72,47 +81,70 @@ function pick(value: string): void {
 
 <template>
   <div v-if="facets.length" class="filter-chips" role="group" :aria-label="label" data-testid="filter-chips">
-    <button
-      type="button"
-      class="chip"
-      :class="{ active: !modelValue }"
-      :aria-pressed="!modelValue"
-      data-chip=""
-      @click="emit('update:modelValue', '')"
-    >
-      {{ allLabel }}
-    </button>
-    <button
-      v-for="facet in visibleFacets"
-      :key="valueOf(facet)"
-      type="button"
-      class="chip"
-      :class="{ active: modelValue === valueOf(facet), muted: !facet.id }"
-      :aria-pressed="modelValue === valueOf(facet)"
-      :data-chip="valueOf(facet)"
-      @click="pick(valueOf(facet))"
-    >
-      {{ facet.label }} <span class="chip-count">{{ facet.count }}</span>
-    </button>
-    <button
-      v-if="collapsible"
-      type="button"
-      class="chip chip-toggle"
-      :aria-expanded="expanded"
-      data-testid="chips-toggle"
-      @click="expanded = !expanded"
-    >
-      {{ expanded ? 'Show fewer' : `+${hiddenCount} more` }}
-    </button>
+    <span v-if="heading" class="chip-label" data-testid="chips-heading">{{ heading }}</span>
+    <div class="chip-list">
+      <button
+        type="button"
+        class="chip"
+        :class="{ active: !modelValue }"
+        :aria-pressed="!modelValue"
+        data-chip=""
+        @click="emit('update:modelValue', '')"
+      >
+        {{ allLabel }}
+      </button>
+      <button
+        v-for="facet in visibleFacets"
+        :key="valueOf(facet)"
+        type="button"
+        class="chip"
+        :class="{ active: modelValue === valueOf(facet), muted: !facet.id }"
+        :aria-pressed="modelValue === valueOf(facet)"
+        :data-chip="valueOf(facet)"
+        @click="pick(valueOf(facet))"
+      >
+        {{ facet.label }} <span class="chip-count">{{ facet.count }}</span>
+      </button>
+      <button
+        v-if="collapsible"
+        type="button"
+        class="chip chip-toggle"
+        :aria-expanded="expanded"
+        data-testid="chips-toggle"
+        @click="expanded = !expanded"
+      >
+        {{ expanded ? 'Show fewer' : `+${hiddenCount} more` }}
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The heading is a fixed column and the chips wrap in their own box, so a
+   second line of chips sits under the first chip, not under the word. */
 .filter-chips {
   display: flex;
-  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 6px;
   margin-bottom: 10px;
+}
+
+.chip-label {
+  flex: 0 0 112px;
+  padding-top: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--blo-stone-soft, #9a948e);
+}
+
+.chip-list {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .chip {
@@ -157,6 +189,15 @@ function pick(value: string): void {
 
 /* --- Phone (P5-60) -------------------------------------------------------- */
 @media (max-width: 640px) {
+  .filter-chips {
+    flex-wrap: wrap;
+  }
+
+  .chip-label {
+    flex-basis: 100%;
+    padding-top: 0;
+  }
+
   .chip {
     display: inline-flex;
     align-items: center;

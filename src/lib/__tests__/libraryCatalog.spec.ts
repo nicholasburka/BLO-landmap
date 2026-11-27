@@ -413,7 +413,7 @@ describe('sourceOf / sourceBadge (P5-56)', () => {
 
   it('badges only source entries, and says "Source" without asking kindLabel', () => {
     expect(sourceBadge({ kind: 'source' })).toBe(SOURCE_BADGE)
-    expect(SOURCE_BADGE).toBe('Source')
+    expect(SOURCE_BADGE).toBe('External source')
     expect(sourceBadge({ kind: 'dataset' })).toBeNull()
     expect(sourceBadge({ kind: 'incoming' })).toBeNull()
   })
