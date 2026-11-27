@@ -19,7 +19,6 @@
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { friendlyError } from '@/lib/errors'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import AskBox from '@/components/AskBox.vue'
 import MapPane from '@/components/MapPane.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
@@ -373,7 +372,6 @@ function pick(county: CompareCounty): void {
           Saved comparison: <strong>{{ savedName }}</strong>
         </p>
       </header>
-      <KbNav />
 
       <section v-if="savedViews.length" class="saved-strip" data-testid="saved-comparisons">
         <h2 class="section-name">Saved comparisons</h2>

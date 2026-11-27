@@ -1,7 +1,6 @@
 <template>
   <div class="ctx-view">
     <div class="ctx-panel">
-      <KbNav />
       <RouterLink to="/chat" class="back-link">← Chat</RouterLink>
 
       <header class="ctx-head">
@@ -115,7 +114,6 @@
  */
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import { internalFetch } from '@/lib/apiBase'
 import { friendlyError } from '@/lib/errors'
 

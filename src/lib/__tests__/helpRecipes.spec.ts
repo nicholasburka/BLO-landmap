@@ -120,7 +120,7 @@ describe('helpRecipes (P5-43)', () => {
     expect(recipe.href).toBe('/analysis')
     expect(isRoute(recipe.href)).toBe(true)
     const steps = recipe.steps.join(' ')
-    for (const label of ['Check a place', 'Place report', 'Run', 'Open the full slice', 'About this source', 'Save as note', 'Add to page', 'Download CSV', 'Run again']) {
+    for (const label of ['Run a place report', 'Place report', 'Run', 'Open the full slice', 'About this source', 'Save as note', 'Add to page', 'Download CSV', 'Run again']) {
       expect(steps, label).toContain(label)
     }
   })

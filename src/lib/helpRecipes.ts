@@ -117,7 +117,7 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Ask',
     href: '/analysis',
     steps: [
-      'Click "Analysis" in the row of tabs, then "Start" on the "Check a place" card — or "Place report" on a county in the map.',
+      'Click "Analysis" in the row of tabs, then "Run a place report" on the "Place report" card — or "Place report" on a county in the map.',
       'Type a street address, or search for a county, and set how far around the point to look.',
       'Press "Run" and wait — it says "Checking 14 sources…" while it asks every data source that covers the place.',
       'Read the summary first, then the sources under it: each one says how many results it found, nothing within the radius, or that it has to be checked by hand.',

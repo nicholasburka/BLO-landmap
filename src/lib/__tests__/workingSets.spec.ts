@@ -30,6 +30,8 @@ import {
   formatDerivedValue,
   NO_WORKING_SET_LABEL,
   progressLine,
+  holdsLine,
+  exceptionParts,
   workingSetDatasetsHref,
   workingSetHref,
   workingSetIdsOf,
@@ -1036,5 +1038,21 @@ describe('what a reader is told about an index', () => {
     expect(
       compositeTermLine({ layer: 'internal-votes', weight: 6, direction: 'higher_better', min: 0, max: 100, counties: 6 }),
     ).toBe('internal-votes ×6, higher is better, over 0 to 100')
+  })
+})
+
+/** UX audit 2026-11-27: the one-line row on /analysis. */
+describe('what a set holds, in one short phrase', () => {
+  it('counts datasets and layers, and says Empty rather than "Nothing in this set yet"', () => {
+    expect(holdsLine(set({ datasets: ['a', 'b'], layers: ['x'] }))).toBe('2 datasets · 1 layer')
+    expect(holdsLine(set({ datasets: [], layers: ['x', 'y', 'z'] }))).toBe('3 layers')
+    expect(holdsLine(set({ datasets: ['a'], layers: [] }))).toBe('1 dataset')
+    expect(holdsLine(set({ datasets: [], layers: [] }))).toBe('Empty')
+  })
+
+  it('keeps the clauses a reader can act on apart from the count', () => {
+    expect(exceptionParts({ total: 11, held: 9, indexed: 1, missing: 0, unreached: 1 })).toEqual(['1 could not be reached'])
+    expect(exceptionParts({ total: 2, held: 1, indexed: 0, missing: 1, unreached: 0 })).toEqual(['1 no longer in the library'])
+    expect(exceptionParts({ total: 2, held: 2, indexed: 0, missing: 0, unreached: 0 })).toEqual([])
   })
 })

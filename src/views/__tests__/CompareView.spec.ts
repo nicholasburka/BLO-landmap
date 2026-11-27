@@ -134,12 +134,6 @@ describe('CompareView — the table (P5-55)', () => {
     expect(rowText(w)[0]).toContain('DeSoto County') // sorted by name to start
   })
 
-  it('sits under the resource tabs, with Analysis marked current (P6-5)', async () => {
-    const w = await mountCompare()
-    const currentLink = w.get('[data-testid="kb-nav"]').findAll('a').find(a => a.attributes('aria-current') === 'page')
-    expect(currentLink?.text().trim()).toBe('Analysis')
-  })
-
   it('loads only the layers asked for, one loader each', async () => {
     await mountCompare()
     expect(mockedColumn).toHaveBeenCalledTimes(2)

@@ -418,3 +418,52 @@ re-run. No Cypress spec names any of the changed words. Verified in Chrome at
 1440×900 and 414×844: headings on every row, `All` on every row, counts
 14 · 40 · 15, badges `Our archive` / `External source` / `Public map` / `Map`,
 no horizontal overflow on the phone, no console errors.
+
+## Done 2026-11-27 — pass 2a (Nick's three, from the Analysis screenshot, plus chat)
+
+Pass 1 went to production at 12:3x (Netlify built `38d3426`; the live index
+bundle carries "External sources"). Nick then sent the Analysis page's set
+rows with three asks, and a fourth while this was in progress.
+
+- **A working set is one line until opened.** `▸ energy  6 layers` — the
+  name (a Go, to the set's page), what it holds, and a disclosure. Purpose,
+  saved framings, the action row, the gated-tool reasons and the proximity
+  and ranking forms are inside; a row with a form open stays open. Three
+  sets went from three screens to three lines (37px each). The badge now
+  counts layers as well as datasets — `holdsLine` in `lib/workingSets.ts`,
+  shared with the set page's header, so "0 datasets · 11 layers" and
+  "Nothing in this set yet" over eleven layers are both gone; a set with
+  nothing says `Empty`.
+- **"Check a place" is "Place report"** — the page's own heading, the tool
+  card (`Run a place report`), the set rows, the set page's scoped actions,
+  the Datasets set-note, the entry page, the help recipe and the first-run
+  hint. The product already called the output a place report; the entry
+  label was the odd one out.
+- **The strip no longer moves.** `KbNav` is rendered once by `App.vue`,
+  under the header, at the header's own padding — x = 20 on every page,
+  where it had been 16, 40, 270, 310 or 380 depending on the page. The
+  thirteen per-page renders are gone. Two paths were missing from the
+  shell's internal-path regex (`/sets`, `/chat-context`), which is why a
+  set's page and "What chat is given" wore the public site title; both are
+  in now, and the strip lights Analysis on a set and Chat on chat-context.
+- **Chat ran off the right edge with the map pane open.** `.chat-view` is a
+  flex item of `<main>` with no `min-width: 0`, so at 1280px its width was
+  its content's min-content (1312px): the page scrolled sideways and the
+  pane's edge, zoom controls and close button were off screen. Fixed with
+  `min-width: 0` on the view, a zero flex basis on the conversation column
+  (so the two fixed columns keep their width rather than being squeezed to
+  their floors), and shrinkable floors (12rem / 18rem) on the thread list
+  and the pane. Measured after: 1280 → 240 · 552 · 416 with no overflow;
+  1440 → 240 · 584 · 416; 1100 → 240 · 372 · 416.
+
+Screenshots: `04b-analysis-after.png`, `04c-analysis-after-open.png`,
+`07c-chat-1280-map.png` (before), `07d-chat-1280-map-after.png`.
+
+### Gates, pass 2a
+
+Client 2,521 / 2,521 across 120 files (new: one-line rows, layer counts,
+the shell's strip on eleven paths and absent on four, `holdsLine` /
+`exceptionParts`). Type-check clean; `build-only` clean; bundle-leak gate
+passed, 68 files, 10 canaries; entry bundle 550.73 kB (+3.5 kB: `KbNav` and
+its icon moved into the shell's chunk). Verified in Chrome at 1440, 1280,
+1100 and 414.

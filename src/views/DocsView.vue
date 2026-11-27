@@ -18,7 +18,6 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import NewPageForm from '@/components/NewPageForm.vue'
 import GroupControl from '@/components/browse/GroupControl.vue'
 import GroupedList from '@/components/browse/GroupedList.vue'
@@ -331,7 +330,6 @@ onMounted(load)
 <template>
   <div class="docs-view">
     <div class="docs-panel">
-      <KbNav />
       <header class="docs-header">
         <h1>Docs</h1>
         <p class="lede">Pages, documents and notes — what we have written down, and what is still waiting to be filed.</p>

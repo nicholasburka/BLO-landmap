@@ -46,7 +46,6 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import ExploreMapPane from '@/components/ExploreMapPane.vue'
 import { recentAnalyses, type Analysis } from '@/lib/analyses'
 import { fetchPlaceReports, type PlaceReportRow } from '@/lib/placeReport'
@@ -61,7 +60,8 @@ import {
   compositeTermLine,
   indexableLayersOf,
   measurableLayersOf,
-  progressLine,
+  exceptionParts,
+  holdsLine,
   promoteViewToWorkingSet,
   proximityLine,
   proximityServedLine,
@@ -117,10 +117,10 @@ interface Tool {
 const LIBRARY_TOOLS: Tool[] = [
   {
     id: 'place',
-    name: 'Check a place',
-    description: 'One address or county, and every source we hold or index that covers it.',
+    name: 'Place report',
+    description: 'One address or county, and every source in our archive or pointed at that covers it.',
     href: '/place',
-    start: 'Open the place report',
+    start: 'Run a place report',
   },
   {
     id: 'compare',
@@ -132,7 +132,7 @@ const LIBRARY_TOOLS: Tool[] = [
   {
     id: 'explore',
     name: 'Explore a dataset',
-    description: 'Filter, sort and summarise a table we hold, with the county context beside it.',
+    description: 'Filter, sort and summarise a table in our archive, with the county context beside it.',
     href: '/datasets?readiness=held',
     start: 'Browse our archive',
   },
@@ -170,8 +170,29 @@ const adHocViews = computed(() => views.value.filter(view => !view.workingSet))
 
 /** Each set with the sentence that says how far its sourcing has got. */
 const setRows = computed(() =>
-  sets.value.map(set => ({ set, progress: progressLine(workingSetProgress(set, entries.value)) })),
+  sets.value.map(set => ({
+    set,
+    holds: holdsLine(set),
+    exceptions: exceptionParts(workingSetProgress(set, entries.value)).join(' · '),
+  })),
 )
+
+/**
+ * UX audit 2026-11-27: a set is ONE line until you open it. Three sets took
+ * three screens of purpose, framings, actions and refusals; the name and what
+ * it holds is what a reader scans, and the rest is one press away. Per visit,
+ * not in the URL — and a row with a form open stays open.
+ */
+const openSets = ref(new Set<string>())
+function isOpen(slug: string): boolean {
+  return openSets.value.has(slug) || indexFor.value === slug || proximityFor.value === slug
+}
+function toggleSet(slug: string): void {
+  const next = new Set(openSets.value)
+  if (next.has(slug)) next.delete(slug)
+  else next.add(slug)
+  openSets.value = next
+}
 
 const analyses = computed<Analysis[]>(() => recentAnalyses(views.value, reports.value, RECENT_LIMIT))
 
@@ -411,7 +432,6 @@ function whoAndWhen(analysis: Analysis): string {
 <template>
   <div class="analysis-view">
     <div class="analysis-panel">
-      <KbNav />
       <header class="analysis-header">
         <h1>Analysis</h1>
         <p class="blo-type-body blo-type-body--measure lede">The working sets you analyse against, and the tools that run over the whole
@@ -444,13 +464,27 @@ function whoAndWhen(analysis: Analysis): string {
           No working sets yet. Save a view you keep coming back to, then make a working set from it.
         </p>
         <ul v-else class="set-list">
-          <li v-for="row in setRows" :key="row.set.slug" class="set-row" data-testid="set-row">
+          <li v-for="row in setRows" :key="row.set.slug" class="set-row" :class="{ open: isOpen(row.set.slug) }" data-testid="set-row">
             <div class="row-title-line">
+              <!-- A Show control: it changes this screen and nothing stored. -->
+              <button
+                type="button"
+                class="set-toggle"
+                :aria-expanded="isOpen(row.set.slug)"
+                :aria-controls="`set-details-${row.set.slug}`"
+                :aria-label="`${isOpen(row.set.slug) ? 'Hide' : 'Show'} details for ${row.set.name}`"
+                data-testid="set-toggle"
+                @click="toggleSet(row.set.slug)"
+              >
+                <span class="set-caret" aria-hidden="true">▸</span>
+              </button>
               <RouterLink :to="setWorkspaceHref(row.set.slug)" class="blo-type-item row-title" data-testid="set-title">
                 {{ row.set.name }}
               </RouterLink>
-              <span class="badge kind-set" data-testid="set-progress">{{ row.progress }}</span>
+              <span class="badge kind-set" data-testid="set-progress">{{ row.holds }}</span>
             </div>
+            <div v-if="isOpen(row.set.slug)" :id="`set-details-${row.set.slug}`" class="set-details" data-testid="set-details">
+            <p v-if="row.exceptions" class="blo-type-meta set-exceptions" data-testid="set-exceptions">{{ row.exceptions }}</p>
             <p v-if="row.set.purpose" class="blo-type-body blo-type-body--measure row-line" data-testid="set-purpose">{{ row.set.purpose }}</p>
             <!-- P11-2: saved framings of the set, when somebody kept one. No
                  longer the way IN — the title is — so a set with none says
@@ -477,7 +511,7 @@ function whoAndWhen(analysis: Analysis): string {
                 :to="workingSetPlaceHref(row.set.slug)"
                 class="blo-type-action"
                 data-testid="set-place"
-              >Check a place</RouterLink>
+              >Place report</RouterLink>
               <RouterLink
                 :to="workingSetDatasetsHref(row.set.slug)"
                 class="blo-type-action"
@@ -698,6 +732,7 @@ function whoAndWhen(analysis: Analysis): string {
               </div>
               <p v-if="proximityError" class="promote-note error" data-testid="proximity-error">{{ proximityError }}</p>
             </form>
+            </div>
           </li>
         </ul>
 
@@ -776,7 +811,7 @@ function whoAndWhen(analysis: Analysis): string {
         <h2 class="blo-type-section section-head">Recent analyses</h2>
         <p v-if="loading" class="state-note" data-testid="analyses-loading">Looking for what has been run…</p>
         <p v-else-if="analyses.length === 0" class="state-note empty" data-testid="analyses-empty">
-          Nothing has been run yet. Check a place or save a view and it will appear here.
+          Nothing has been run yet. Run a place report or save a view and it will appear here.
         </p>
         <ul v-else class="analysis-list">
           <li v-for="analysis in analyses" :key="analysis.key">
@@ -857,8 +892,48 @@ function whoAndWhen(analysis: Analysis): string {
 }
 
 .set-row {
-  padding: 10px 0;
+  padding: 6px 0;
   border-top: 1px solid var(--blo-cream-divider);
+}
+
+/* The disclosure. A quiet control: the caret turns, nothing else changes. */
+.set-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--blo-stone);
+  cursor: pointer;
+}
+
+.set-toggle:hover {
+  color: var(--blo-ink);
+  background: rgba(17, 17, 17, 0.05);
+}
+
+.set-caret {
+  display: inline-block;
+  font-size: 11px;
+  transition: transform 120ms ease;
+}
+
+.set-row.open .set-caret {
+  transform: rotate(90deg);
+}
+
+/* Everything that is not the name: indented under it, so the open row reads
+   as a row with its details, not as a second row. */
+.set-details {
+  padding: 2px 0 6px 32px;
+}
+
+.set-exceptions {
+  margin: 0 0 4px;
 }
 
 /* P12-1: `.blo-type-item` owns size, weight and colour. What is left is the
@@ -1123,6 +1198,16 @@ a.analysis-row:hover {
 /* --- Phone (P5-60) ---------------------------------------------------------
    One card per row, a thumb-sized Start, and nothing that can widen the page. */
 @media (max-width: 640px) {
+  /* The disclosure is a thumb target on a phone (P5-60 floor). */
+  .set-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .set-details {
+    padding-left: 0;
+  }
+
   .analysis-view {
     padding: 20px 12px 40px;
   }

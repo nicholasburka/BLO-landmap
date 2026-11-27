@@ -23,7 +23,6 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import InitiativePanel from '@/components/InitiativePanel.vue'
 import FirstRunChecklist from '@/components/FirstRunChecklist.vue'
 import AttentionPanel from '@/components/AttentionPanel.vue'
@@ -173,7 +172,6 @@ const recentNote = computed(() => {
           Everything the team holds, indexes or has written down.<span class="kbd-hint"> Searchable with <kbd>⌘K</kbd>.</span>
         </p>
       </header>
-      <KbNav />
 
       <!-- What this library is for. Content, not code: it comes from
            library/kb.json, and is simply absent when nothing is configured. -->

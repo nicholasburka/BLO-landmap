@@ -212,8 +212,10 @@ describe('App header (P5-43 help + first run)', () => {
 })
 
 describe('App header (P6-5 the cutover)', () => {
-  const linkTexts = (w: Awaited<ReturnType<typeof mountApp>>) => w.findAll('nav a').map(a => a.text())
-  const linkHrefs = (w: Awaited<ReturnType<typeof mountApp>>) => w.findAll('nav a').map(a => a.attributes('href'))
+  // `header nav`: the library's strip is a <nav> of its own under the header
+  // now (UX audit 2026-11-27), and these tests are about the header.
+  const linkTexts = (w: Awaited<ReturnType<typeof mountApp>>) => w.findAll('header nav a').map(a => a.text())
+  const linkHrefs = (w: Awaited<ReturnType<typeof mountApp>>) => w.findAll('header nav a').map(a => a.attributes('href'))
 
   it('shows an internal user only what is sitewide: Map, About, Library', async () => {
     // P6-13: Search, Chat and New left this header for the library's own strip
@@ -576,5 +578,65 @@ describe('self-hosted fonts (P5-91)', () => {
     )
     expect(html).not.toContain('fonts.googleapis.com')
     expect(html).not.toContain('fonts.gstatic.com')
+  })
+})
+
+/**
+ * UX audit 2026-11-27: the library's strip is drawn ONCE, by the shell, under
+ * the header. Inside the pages it sat at each page's own left edge — x = 16 on
+ * chat, 40 on a set, 270 on the landing, 310 on Datasets — so the one fixed
+ * thing in the library moved every time you clicked.
+ */
+describe('the library strip, drawn once by the shell', () => {
+  const stripLinks = (w: Awaited<ReturnType<typeof mountApp>>) =>
+    w.findAll('[data-testid="kb-strip"] [data-testid="kb-nav"] a').map(a => a.text().trim())
+  const current = (w: Awaited<ReturnType<typeof mountApp>>) =>
+    w
+      .get('[data-testid="kb-nav"]')
+      .findAll('a')
+      .find(a => a.attributes('aria-current') === 'page')
+      ?.text()
+      .trim()
+
+  it('carries both axes on every library page, and marks the item you are under', async () => {
+    userRef.value = { username: 'phd', role: 'internal' }
+    const w = await mountApp('/kb')
+    expect(stripLinks(w)).toEqual(['Datasets', 'Docs', 'Analysis', 'Search', 'Chat', 'New'])
+    for (const [path, lit] of [
+      ['/datasets', 'Datasets'],
+      ['/docs', 'Docs'],
+      ['/place', 'Analysis'],
+      ['/compare', 'Analysis'],
+      ['/search', 'Search'],
+      ['/chat', 'Chat'],
+      ['/new', 'New'],
+      ['/sets/redevelopment-dashboard', 'Analysis'],
+      ['/chat-context', 'Chat'],
+      ['/library/organizations', undefined],
+    ] as const) {
+      await router.push(path)
+      await flushPromises()
+      expect(stripLinks(w), path).toHaveLength(6)
+      expect(current(w), path).toBe(lit)
+    }
+    w.unmount()
+  })
+
+  it('draws none on the map, About, login, or the person’s own account page', async () => {
+    userRef.value = { username: 'phd', role: 'internal' }
+    const w = await mountApp('/')
+    for (const path of ['/', '/about', '/login', '/account']) {
+      await router.push(path)
+      await flushPromises()
+      expect(w.find('[data-testid="kb-strip"]').exists(), path).toBe(false)
+    }
+    w.unmount()
+  })
+
+  it('draws none for a logged-out visitor, even on a library path', async () => {
+    userRef.value = null
+    const w = await mountApp('/datasets')
+    expect(w.find('[data-testid="kb-strip"]').exists()).toBe(false)
+    w.unmount()
   })
 })

@@ -133,18 +133,11 @@ describe('KnowledgeBaseView — the front door (P6-5)', () => {
     expect(blocks(w)).toEqual(['kb-recent-edited', 'kb-counts', 'kb-recent-block'])
   })
 
-  it('shows the library strip — both axes — and none of the old eight-item one', async () => {
+  it('draws no library strip of its own — the shell draws it once, in one place (UX audit 2026-11-27)', async () => {
+    // P6-13's strip (Datasets · Docs · Analysis │ Search · Chat · New) is
+    // asserted in App.spec now, where it is rendered.
     const w = await mountAt()
-    // P6-13 brought Search, Chat and New down from the sitewide header into
-    // the library's own strip, beside the three resources.
-    expect(w.findAll('[data-testid="kb-nav"] a').map(a => a.text().trim())).toEqual([
-      'Datasets',
-      'Docs',
-      'Analysis',
-      'Search',
-      'Chat',
-      'New',
-    ])
+    expect(w.find('[data-testid="kb-nav"]').exists()).toBe(false)
   })
 
   it('has dropped the P5-68 flow cards', async () => {

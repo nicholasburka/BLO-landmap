@@ -19,7 +19,6 @@
  */
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, type Ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import ChatThreadList from '@/components/chat/ChatThreadList.vue'
 import ChatMessageItem from '@/components/chat/ChatMessageItem.vue'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
@@ -285,7 +284,6 @@ onBeforeUnmount(() => chat.stop())
 
 <template>
   <div class="chat-view">
-    <KbNav />
 
     <div class="chat-cols">
       <!-- Threads. A column on a desktop, one select on a phone. -->
@@ -409,6 +407,10 @@ onBeforeUnmount(() => chat.stop())
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  /* A flex item of <main>: without this its width is its content's
+     min-content, and with the map pane open at 1280px that was 1312px — the
+     page scrolled sideways and the pane's edge was off screen (2026-11-27). */
+  min-width: 0;
   padding: 16px 16px 12px;
   background: var(--blo-cream, #f7f4ee);
 }
@@ -426,7 +428,8 @@ onBeforeUnmount(() => chat.stop())
 }
 
 .chat-threads {
-  flex: 0 0 15rem;
+  flex: 0 1 15rem;
+  min-width: 12rem;
   padding-right: 16px;
   border-right: 1px solid var(--blo-cream-divider, #e0d9ca);
 }
@@ -434,7 +437,11 @@ onBeforeUnmount(() => chat.stop())
 .conversation {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  /* Basis 0, not auto: the conversation takes what the two fixed columns
+     leave, rather than measuring its own prose and squeezing them to their
+     floors (2026-11-27 — at 1440px the pane had shrunk to 18rem beside a
+     760px conversation). */
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
 }
@@ -442,7 +449,8 @@ onBeforeUnmount(() => chat.stop())
 /* The map pane (P6-10). `MapPane` is the column; this is only how wide it is
    on this page. */
 .chat-pane {
-  flex: 0 0 26rem;
+  flex: 0 1 26rem;
+  min-width: 18rem;
 }
 
 .pane-open {

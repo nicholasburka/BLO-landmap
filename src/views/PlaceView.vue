@@ -15,7 +15,6 @@
  */
 import { ref, computed, watch, nextTick, onBeforeUnmount, onUnmounted } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import { renderMarkdown } from '@/lib/renderMarkdown'
 import { fetchCatalog, type CatalogEntry } from '@/lib/libraryCatalog'
 import { WikiConflictError } from '@/lib/wiki'
@@ -431,7 +430,7 @@ function downloadCsv(): void {
   <div class="place-view">
     <div class="place-panel">
       <header class="place-header">
-        <h1 data-testid="place-heading">Check a place</h1>
+        <h1 data-testid="place-heading">Place report</h1>
         <p class="lede">
           Give an address, a point, or a county. Every data source that covers it is run at once — the sites nearby, the
           flood zones, the county's numbers — and the answer says which sources found something and which had nothing.
@@ -446,7 +445,6 @@ function downloadCsv(): void {
           </button>
         </p>
       </header>
-      <KbNav />
 
       <section class="form-card" data-testid="place-form">
         <form class="address-row" @submit.prevent="submitAddress">

@@ -346,12 +346,6 @@ describe('the report', () => {
     expect(wrapper.get('[data-testid="place-sections"]').get('h3').text()).toBe('Data sources checked')
   })
 
-  it('sits under the resource tabs, with Analysis marked current (P6-5)', async () => {
-    const wrapper = await mountPlace()
-    const currentLink = wrapper.get('[data-testid="kb-nav"]').findAll('a').find(a => a.attributes('aria-current') === 'page')
-    expect(currentLink?.text().trim()).toBe('Analysis')
-  })
-
   /**
    * P6-17. Measured before this ticket, on a cached report for
    * `/place?lat=40.7785&lng=-73.9572&radius=5`: 40 sections, 10,350 px at

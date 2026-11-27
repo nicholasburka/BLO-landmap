@@ -21,7 +21,6 @@
  * the decision is actually made.
  */
 import { computed, ref } from 'vue'
-import KbNav from '@/components/KbNav.vue'
 import BulkDropPanel from '@/components/ingest/BulkDropPanel.vue'
 import DocumentDropForm from '@/components/ingest/DocumentDropForm.vue'
 import LinkDropForm from '@/components/ingest/LinkDropForm.vue'
@@ -125,7 +124,6 @@ function added(): void {
 <template>
   <div class="new-view">
     <div class="panel">
-      <KbNav />
 
       <div class="chooser" role="tablist" aria-label="What are you adding?" data-testid="new-chooser">
         <button

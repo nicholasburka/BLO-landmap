@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import StagingGate from './components/StagingGate.vue'
+import KbNav from '@/components/KbNav.vue'
 import GlobalSearch from './components/GlobalSearch.vue'
 // Lazy on purpose: the help drawer and the phone Menu are internal-only, and
 // their copy has no business in the public entry chunk (P5-19 bundle rule).
@@ -42,8 +43,11 @@ const route = useRoute()
 // P5-65: every internal surface is a knowledge-base page, so the header stops
 // calling any of them the public map. P5-73 added /account, which is reachable
 // only from inside; P6-5 adds the four new surfaces and the three browsers.
+// `sets` and `chat-context` were missing until 2026-11-27, which is why a
+// working set's page and "What chat is given" wore the public site title and,
+// once the strip moved here, had no strip.
 const INTERNAL_PATHS =
-  /^\/(kb|search|chat|new|datasets|docs|analysis|place|compare|layers|library|wiki|views|account)(\/|$)/
+  /^\/(kb|search|chat|chat-context|new|datasets|docs|analysis|place|compare|sets|layers|library|wiki|views|account)(\/|$)/
 const inKnowledgeBase = computed(() => !!internalUser.value && INTERNAL_PATHS.test(route.path))
 
 // "Library" is the landing AND everything you browse from it, so it stays lit
@@ -92,6 +96,16 @@ router.afterEach(to => {
         <RouterLink v-else to="/login" class="internal-entry">Log in</RouterLink>
       </nav>
     </header>
+
+    <!-- The library's strip, rendered ONCE here rather than by each page (UX
+         audit 2026-11-27). Inside the pages it sat at each page's own left
+         edge — x = 16 on chat, 40 on a set, 270 on the landing, 310 on
+         Datasets, 380 on an entry — so the one fixed thing in the library
+         moved every time you clicked. /account is the person's page, not the
+         library's, and gets none. -->
+    <div v-if="inLibrary" class="kb-strip" data-testid="kb-strip">
+      <KbNav />
+    </div>
 
     <main>
       <!-- P5-86: no fallback. While a lazy route's chunk is in flight
@@ -158,6 +172,17 @@ nav {
   font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--blo-ink);
+}
+
+/* The strip shares the header's horizontal padding, so it lines up with the
+   logo on every page; the pages own the space below it. */
+.kb-strip {
+  padding: 0 20px;
+  background-color: var(--blo-cream);
+}
+
+.kb-strip .kb-nav {
+  margin-bottom: 0;
 }
 
 main {

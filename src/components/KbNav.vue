@@ -34,13 +34,14 @@ const route = useRoute()
 const RESOURCES = [
   { to: '/datasets', label: 'Datasets', icon: 'datasets', match: /^\/(datasets|layers)(\/|$)/ },
   { to: '/docs', label: 'Docs', icon: 'docs', match: /^\/(docs|wiki)(\/|$)/ },
-  { to: '/analysis', label: 'Analysis', icon: 'analysis', match: /^\/(analysis|place|compare|views)(\/|$)/ },
+  // A working set's own page is reached from Analysis, so it keeps Analysis lit.
+  { to: '/analysis', label: 'Analysis', icon: 'analysis', match: /^\/(analysis|place|compare|views|sets)(\/|$)/ },
 ] as const
 
 /** What you do with it. Single pages, so each marks itself exactly. */
 const FUNCTIONS = [
   { to: '/search', label: 'Search', icon: 'search', match: /^\/search(\/|$)/ },
-  { to: '/chat', label: 'Chat', icon: 'chat', match: /^\/chat(\/|$)/ },
+  { to: '/chat', label: 'Chat', icon: 'chat', match: /^\/chat(-context)?(\/|$)/ },
   { to: '/new', label: 'New', icon: 'new', match: /^\/new(\/|$)/ },
 ] as const
 

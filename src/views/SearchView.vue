@@ -13,7 +13,6 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import {
   FILTER_KEYS,
   INSIDE_DOCUMENTS,
@@ -187,7 +186,6 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
 <template>
   <div class="search-view">
     <div class="search-panel">
-      <KbNav />
       <header class="search-header">
         <h1>Search</h1>
         <p class="search-sub">

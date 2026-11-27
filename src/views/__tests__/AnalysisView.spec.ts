@@ -153,7 +153,11 @@ const REPORTS: PlaceReportRow[] = [
 ]
 
 let router: Router
-async function mountIt() {
+/** Mounts the page and, unless told otherwise, opens every set's details — a
+ *  set is one line until pressed (UX audit 2026-11-27), and most of these
+ *  tests are about what is inside the line. */
+async function mountIt(options: { open?: boolean } = {}) {
+  const { open = true } = options
   router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
@@ -162,6 +166,10 @@ async function mountIt() {
   await router.isReady()
   const w = mount(AnalysisView, { global: { plugins: [router] } })
   await flushPromises()
+  if (open) {
+    for (const toggle of w.findAll('[data-testid="set-toggle"]')) await toggle.trigger('click')
+    await flushPromises()
+  }
   return w
 }
 
@@ -186,7 +194,7 @@ describe('the tool cards (P6-4)', () => {
     // and they live on the set page where they always worked. "Show on map"
     // left too: it is how a set gets MADE, so it sits with the sets.
     expect(cards.map(c => c.get('.tool-name').text())).toEqual([
-      'Check a place',
+      'Place report',
       'Compare',
       'Explore a dataset',
     ])
@@ -196,7 +204,7 @@ describe('the tool cards (P6-4)', () => {
     // P11-7: every card carries a control, because a card that could not be
     // started is not in this list any more.
     expect(cards.map(c => c.get('[data-testid="tool-start"]').text())).toEqual([
-      'Open the place report',
+      'Run a place report',
       'Open the comparison',
       'Browse our archive',
     ])
@@ -404,8 +412,40 @@ describe('working sets (P7-1)', () => {
     // catalog entry, which is its provenance record — so the working surface
     // was reachable only through a saved view, if it had one.
     expect(row.get('[data-testid="set-title"]').attributes('href')).toBe('/sets/memphis-redevelopment')
-    expect(row.get('[data-testid="set-progress"]').text()).toBe('2 datasets')
+    expect(row.get('[data-testid="set-progress"]').text()).toBe('2 datasets · 1 layer')
     expect(row.get('[data-testid="set-purpose"]').text()).toBe('Which parcels can be redeveloped')
+  })
+
+  it('is one line until opened, and opens in place (UX audit 2026-11-27)', async () => {
+    const w = await mountIt({ open: false })
+    const row = w.get('[data-testid="set-row"]')
+    // Name and what it holds — nothing else.
+    expect(row.get('[data-testid="set-title"]').text()).toBe('Memphis redevelopment')
+    expect(row.get('[data-testid="set-progress"]').text()).toBe('2 datasets · 1 layer')
+    expect(row.find('[data-testid="set-details"]').exists()).toBe(false)
+    expect(row.find('[data-testid="set-purpose"]').exists()).toBe(false)
+    expect(row.find('[data-testid="set-place"]').exists()).toBe(false)
+    const toggle = row.get('[data-testid="set-toggle"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.attributes('aria-label')).toBe('Show details for Memphis redevelopment')
+    await toggle.trigger('click')
+    expect(row.find('[data-testid="set-details"]').exists()).toBe(true)
+    expect(row.get('[data-testid="set-purpose"]').text()).toBe('Which parcels can be redeveloped')
+    expect(row.get('[data-testid="set-place"]').text()).toBe('Place report')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    // Nothing to act on in this set, so no exceptions line either.
+    expect(row.find('[data-testid="set-exceptions"]').exists()).toBe(false)
+    await toggle.trigger('click')
+    expect(row.find('[data-testid="set-details"]').exists()).toBe(false)
+  })
+
+  it('counts layers as well as datasets, so a set drawing layers is not "Nothing in this set yet"', async () => {
+    mockedSets.mockResolvedValue([{ ...SETS[0], datasets: [], layers: ['combined_scores_v2', 'pct_Black'] }])
+    const drawn = await mountIt({ open: false })
+    expect(drawn.get('[data-testid="set-progress"]').text()).toBe('2 layers')
+    mockedSets.mockResolvedValue([{ ...SETS[0], datasets: [], layers: [] }])
+    const empty = await mountIt({ open: false })
+    expect(empty.get('[data-testid="set-progress"]').text()).toBe('Empty')
   })
 
   /** Still one set, several framings — they are just no longer the way in. */

@@ -13,7 +13,6 @@
  */
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import AskBox from '@/components/AskBox.vue'
 import CountyTable from '@/components/CountyTable.vue'
 import MapPane from '@/components/MapPane.vue'
@@ -130,7 +129,6 @@ watch(
 <template>
   <div class="layer-view">
     <div class="layer-panel">
-      <KbNav />
       <RouterLink to="/datasets?readiness=layers" class="back-link touch-target">← All map layers</RouterLink>
 
       <p v-if="isInternal" class="state-note">Opening this layer's library entry…</p>

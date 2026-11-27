@@ -65,7 +65,7 @@ export function firstRunSteps(): FirstRunStep[] {
     {
       id: 'map',
       label: 'Run an analysis',
-      hint: 'Check a place, compare counties, or show a layer on the map — it ticks when a report runs or a layer goes on.',
+      hint: 'Run a place report, compare counties, or show a layer on the map — it ticks when a report runs or a layer goes on.',
       href: '/analysis',
     },
     {

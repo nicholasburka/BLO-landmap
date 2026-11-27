@@ -48,7 +48,6 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import GroupControl from '@/components/browse/GroupControl.vue'
 import GroupedList from '@/components/browse/GroupedList.vue'
 import FilterChips from '@/components/browse/FilterChips.vue'
@@ -554,7 +553,6 @@ onMounted(load)
 <template>
   <div class="datasets-view">
     <div class="datasets-panel">
-      <KbNav />
       <header class="datasets-header">
         <h1>Datasets</h1>
         <p class="lede">
@@ -619,7 +617,7 @@ onMounted(load)
         <span class="set-progress" data-testid="working-set-progress">{{ setProgress }}</span>
         <span v-if="narrowedSet.purpose" class="set-purpose">{{ narrowedSet.purpose }}</span>
         <RouterLink :to="workingSetPlaceHref(narrowedSet.slug)" data-testid="working-set-place">
-          Check a place in this set
+          Place report in this set
         </RouterLink>
       </p>
 

@@ -161,9 +161,9 @@ describe('the page', () => {
     expect(wrapper.find('[data-testid="new-lede"]').exists()).toBe(false)
   })
 
-  it('keeps the library strip', async () => {
+  it('draws no library strip of its own — the shell draws it once, in one place (UX audit 2026-11-27)', async () => {
     const wrapper = await mountView()
-    expect(wrapper.find('[data-testid="kb-nav"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kb-nav"]').exists()).toBe(false)
   })
 
   it('asks the one question only the person can answer', async () => {

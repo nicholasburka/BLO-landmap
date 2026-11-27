@@ -9,7 +9,6 @@ import { isSiteLayerId, siteLayerName } from '@/config/siteLayers'
 import { friendlyError } from '@/lib/errors'
 import { annotateAgain } from '@/lib/bulkDrop'
 import { useRoute, useRouter } from 'vue-router'
-import KbNav from '@/components/KbNav.vue'
 import DatasetView from './DatasetView.vue'
 import {
   fetchCatalogEntry,
@@ -943,7 +942,6 @@ async function reloadEntry(): Promise<void> {
            researcher spends their time, and it was one of only two surfaces
            in the app you could not navigate FROM — the back link is one step
            of history, not a way to Datasets, Docs, Search, Chat or New. -->
-      <KbNav />
       <RouterLink :to="browserHome.to" class="back-link">← {{ browserHome.label }}</RouterLink>
 
       <p v-if="loading" class="state-note">Loading entry…</p>
@@ -1111,7 +1109,7 @@ async function reloadEntry(): Promise<void> {
             <template v-else>No views of it yet — open the map, press Save view, and point it at this set.</template>
           </p>
           <RouterLink :to="`/place?set=${entry.slug}`" class="blo-act blo-act--lg view-open" data-testid="working-set-place">
-            Check a place in this set →
+            Place report in this set →
           </RouterLink>
           <!-- P8-3: WHAT is in the set, on the page. The manifest holds slugs
                and this page used to render only their count, putting the one

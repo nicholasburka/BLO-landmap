@@ -40,7 +40,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DatasetView from '@/views/DatasetView.vue'
-import KbNav from '@/components/KbNav.vue'
 import MapPane from '@/components/MapPane.vue'
 import SetCountyTable from '@/components/SetCountyTable.vue'
 import SetDatasetList from '@/components/SetDatasetList.vue'
@@ -80,6 +79,7 @@ import {
   type DerivedColumn,
   type WeightTerm,
   type WorkingSetDetail,
+  holdsLine,
 } from '@/lib/workingSets'
 import type { ScoringQueryLayer } from '@/types/mapTypes'
 
@@ -1004,8 +1004,9 @@ function jumpTo(id: string): void {
 const holds = computed(() => {
   const s = set.value
   if (!s) return ''
-  const parts = [`${s.datasets.length} ${s.datasets.length === 1 ? 'dataset' : 'datasets'}`]
-  if (s.layers.length) parts.push(`${s.layers.length} ${s.layers.length === 1 ? 'layer' : 'layers'}`)
+  // One phrase, shared with the row on /analysis (UX audit 2026-11-27): a
+  // set drawing eleven layers used to open with "0 datasets".
+  const parts = s.datasets.length || s.layers.length ? [holdsLine(s)] : []
   if (columns.value.length) {
     parts.push(`${columns.value.length} derived ${columns.value.length === 1 ? 'column' : 'columns'}`)
   }
@@ -1064,7 +1065,6 @@ onMounted(async () => {
   <div class="set-workspace" data-testid="set-workspace">
     <!-- P9-16: the other surface you could not navigate from. The workspace
          is the densest page in the product and offered exactly one way out. -->
-    <KbNav />
     <RouterLink to="/analysis" class="back-link">← Analysis</RouterLink>
 
     <p v-if="loading" class="state-note" data-testid="workspace-loading">Opening the working set…</p>
@@ -1108,7 +1108,7 @@ onMounted(async () => {
             :to="workingSetPlaceHref(set.slug)"
             class="blo-type-action"
             data-testid="scoped-place"
-          >Check a place</RouterLink>
+          >Place report</RouterLink>
           <RouterLink
             :to="`/search?set=${encodeURIComponent(set.slug)}`"
             class="blo-type-action"
@@ -1307,7 +1307,7 @@ onMounted(async () => {
           This set names no map layers yet, so there is nothing to draw.
           <RouterLink :to="workingSetDatasetsHref(set.slug)">Its datasets</RouterLink>
           ·
-          <RouterLink :to="workingSetPlaceHref(set.slug)">Check a place in it</RouterLink>
+          <RouterLink :to="workingSetPlaceHref(set.slug)">Run a place report in it</RouterLink>
         </p>
 
         <!-- The map's reading of the set's derived columns: the same values the

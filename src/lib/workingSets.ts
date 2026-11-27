@@ -332,12 +332,28 @@ export function workingSetProgress(
  */
 export function progressLine(progress: WorkingSetProgress): string {
   if (progress.total === 0) return 'Nothing in this set yet'
-  const parts = [`${progress.total} ${progress.total === 1 ? 'dataset' : 'datasets'}`]
+  return [`${progress.total} ${progress.total === 1 ? 'dataset' : 'datasets'}`, ...exceptionParts(progress)].join(' · ')
+}
+
+/** The clauses a reader can act on — said only when true. */
+export function exceptionParts(progress: WorkingSetProgress): string[] {
+  const parts: string[] = []
   if (progress.unreached) parts.push(`${progress.unreached} could not be reached`)
-  if (progress.missing) {
-    parts.push(`${progress.missing} no longer in the library`)
-  }
-  return parts.join(' · ')
+  if (progress.missing) parts.push(`${progress.missing} no longer in the library`)
+  return parts
+}
+
+/**
+ * What a set holds, short enough for a one-line row (UX audit 2026-11-27):
+ * "4 datasets · 2 layers", "11 layers", or "Empty". `progressLine` said
+ * "Nothing in this set yet" over a set drawing eleven layers, because it
+ * counted datasets alone.
+ */
+export function holdsLine(set: Pick<WorkingSetSummary, 'datasets' | 'layers'>): string {
+  const parts: string[] = []
+  if (set.datasets.length) parts.push(`${set.datasets.length} ${set.datasets.length === 1 ? 'dataset' : 'datasets'}`)
+  if (set.layers.length) parts.push(`${set.layers.length} ${set.layers.length === 1 ? 'layer' : 'layers'}`)
+  return parts.length ? parts.join(' · ') : 'Empty'
 }
 
 /**
