@@ -1,4 +1,4 @@
-# TODO — as of 2026-11-27 (branch `main` at `73bffbc`, clean, equal to `origin/main`)
+# TODO — as of 2026-11-28 (branch `main` at `a7e109e`, phase 16 committed and deployed)
 
 ## Current Task
 - [ ] **🔴 Anthropic API credit balance exhausted (2026-11-27 ~15:45 UTC).** The key in
@@ -6,38 +6,29 @@
       credit balance is too low". Production's assistant is down until topped up at
       Plans & Billing. Then finish the Sonnet eval baseline (≈ $10):
       `cd server && npm run eval:chat -- --resume eval/chat/results/2026-11-27-anthropic-claude-sonnet-5.json`
-- [ ] **Phase 16 — implementation complete, decision written, rollout pending.** All
-      tickets P16-0 … P16-13 (+4b) landed; P16-12 findings and per-route decisions are in
-      `specs/phase16-spec-inference-coop.md` § "P16-12 findings". Decision: single-shots →
-      `coop:tinfoil/deepseek-v4-1-flash` with Claude fallback; library chat and Ask stay on
-      Claude with DeepSeek as `MODEL_FALLBACK`; public map stays Haiku; Mistral and GPT-OSS
-      out; GLM unrun (needs a co-op credit pack — today's co-op spend ≈ $11 of $15).
-      **Correction (same day):** DeepSeek's 38% proposal rate was mostly our loop dropping
-      its answers (empty final round after tools withdrawn → canned "could not put an answer
-      together"; 35 of 165 turns). Two loop fixes + re-run of the 7 proposal cases on
-      DeepSeek before the chat-route decision is final — see spec § "Correction, same day".
-      **P16-15 landed and re-run (2026-11-28 UTC):** canned answers 11→0 of 39; gap notes
-      7→13–15 of 18; proposals 38%→57% (6 rounds) / 43% (10 rounds) — more rounds did not
-      help because DeepSeek hits the 12-call cap and the retry round has no write tools.
-      **P16-16 built offline (2026-11-28):** the forced/retry round keeps the eleven write
-      tools; a read after reading is over is refused; one extra prose round after a
-      proposal-only round; `maxToolCalls` per turn. **P16-16 validated (2026-11-28):** DeepSeek
-      proposed the artefact on 20 of 21 turns (was 8) at 10 rounds / 24 calls — but at
-      $0.17/turn, above Sonnet's $0.13 on these cases. Grader fixed — `proposal` regraded 26% → 89% (a gap
-      note beside the page is rule 3, not a fault); P16-16b fixes the "did not write an answer"
-      line when a turn ends on proposals only. **GLM 5.3 ran (2026-11-28, $6.29): out for chat** —
-      it spends the whole 4,000-token output cap reasoning on compile turns (zero words,
-      twice), proposes 6/14 vs DeepSeek's 20/21, $0.24/turn, 45 s/turn. Co-op spend of
-      Nick's $10: $9.84 — no more co-op runs without credit. Follow-up: a per-route
-      `reasoning_effort` adapter option before writing GLM off entirely. **Co-op spend today ≈ $18 at list vs the $15 allowance** (no pause hit;
-      cached tokens likely metered lower — check dashboard.inference.coop before any more
-      co-op runs). Each 13-case DeepSeek pass costs ≈ $3.50–4, not the $0.87 estimated.
-      **P16-6b landed (2026-11-28):** per-route `*_FALLBACK` variables; boot gate checks
-      fallback keys too. The P16-14 recipe in the spec is now the exact variable set.
-      Next: P16-14 (Railway variables, see the ticket's recipe) once prod is confirmed at
-      phase 14 and Anthropic credit is restored. Nothing committed yet — commit phase 16 as
-      the `server/`, `specs/`, `docs/`, `TODO.md` and `src/{lib,components/chat,composables}`
-      changes only; `src/views/*` and the density-audit files belong to the other session.
+- [x] **Phase 16 deployed (2026-11-28).** Commit `a7e109e` on `main` carries the whole
+      phase: the provider seam, per-route models and fallbacks, the loop budget and the
+      nine follow-ups, `web_search`/`fetch_page`, row search, the reference form, the eval
+      harness with its results, and the P16-27 prompt fixes (gap definition, artefact
+      carries the detail, two-call zoom, `create_note.tags` as a string, nine-states
+      example) plus the harness's `grounded_fetch` normalisation. Railway deployment
+      `e35214dc` SUCCESS; Netlify rebuilt (`index-Cmg6DBVt.js`). Production variables:
+      every route's primary stays Claude (Nick: "keep claude for now"), every fallback is
+      `coop:tinfoil/deepseek-v4-1-flash`, chat budget 10 rounds / 24 calls, co-op and Brave
+      keys set — recorded in `docs/DATA-AND-DEPLOY.md` § "What production runs today".
+      Health after boot: `/api/health` 200 at 19:19:32 UTC after a 3-minute boot
+      (mirror synced 470 files, then listen); boot gate quiet (no `FATAL`).
+- [ ] **Phase 16 — what is still open.** (1) Anthropic credit (see above) — until topped
+      up every route serves from the DeepSeek fallback, which the `served` line in the chat
+      shows. (2) Sonnet re-run on the 13 hard cases over the new loop (≈ $6) when credit is
+      back, then the chat-route and single-shot decisions (spec § "After the nine fixes").
+      (3) Not done from the gap list: provider-outage back-off in `eval/chat/run.ts`
+      (P16-26). (4) Found by the gaps agent: the library chat never feeds the browser's
+      client-tool result back to the model (every client tool gets the fixed
+      `clientToolResult` string), so "zoom to #1" after a ranking cannot name #1 — a
+      chat-route + client change, to ticket. (5) Backlog placeholders: ESLint config,
+      public-map chat e2e, `ChatContextView.vue` routes rendering, `reasoning_effort`
+      adapter option (GLM), Ask corpus, `eval/chat/prices.ts` → import `modelPrices`.
 - [ ] **Disk: the Mac is at 99% (437 of 466 GB) independent of our leak.** The eval harness's
       abandoned mirror copies (165 × 412 MB) are deleted and P16-17 (landed) cleans up on exit and sweeps stale copies hourly;
       `~/Library/Caches` is 7.2 GB and `~/.claude` 1.5 GB — Nick's call. Paid eval runs

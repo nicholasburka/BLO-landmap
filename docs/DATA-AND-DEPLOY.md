@@ -368,6 +368,9 @@ the served-model check report a mismatch on every call.
 | `ASSISTANT_FALLBACK` | unset | the single-shot passes' own fallback — overrides `MODEL_FALLBACK` when set |
 | `PUBLIC_CHAT_FALLBACK` | unset | the public map's own fallback — overrides `MODEL_FALLBACK` when set |
 | `INFERENCE_COOP_API_KEY` | unset | required when any route or any fallback names `coop:` |
+| `LIBRARY_CHAT_MAX_ROUNDS` | `6` | `/chat`'s model rounds per turn (P16-15; `docs/CHAT.md` §1) |
+| `LIBRARY_CHAT_MAX_TOOL_CALLS` | `12` | `/chat`'s tool calls per turn (P16-16) |
+| `BRAVE_SEARCH_API_KEY` | unset | enables `web_search` in chat and Ask; absent, the tool is not offered |
 | `INFERENCE_COOP_BASE_URL` | `https://gateway.inference.coop/v1` | the gateway |
 
 Three things worth knowing before moving a route:
@@ -416,6 +419,15 @@ LIBRARY_ASK_FALLBACK=coop:tinfoil/deepseek-v4-1-flash
 PUBLIC_CHAT_MODEL=anthropic:claude-haiku-4-5
 PUBLIC_CHAT_FALLBACK=coop:tinfoil/deepseek-v4-1-flash
 ```
+
+**What production runs today (deployed 2026-11-28, `a7e109e`):** every route's
+primary is still Claude — `ASSISTANT_MODEL=anthropic:claude-sonnet-5` with
+`ASSISTANT_FALLBACK=coop:tinfoil/deepseek-v4-1-flash`, the other three routes
+as in the recipe — plus `LIBRARY_CHAT_MAX_ROUNDS=10`, `LIBRARY_CHAT_MAX_TOOL_CALLS=24`,
+`INFERENCE_COOP_API_KEY` and `BRAVE_SEARCH_API_KEY`. Moving the single-shots to
+the co-op is the one remaining step of the recipe; it waits on the Sonnet re-run
+over the new loop (spec § "After the nine fixes"). Variables were set with
+`railway variables --skip-deploys` and shipped by one `railway up`.
 
 The single-shot assistant passes move to the co-op (cheap, high volume, each
 call independent) with Claude behind them; the library chat and Ask stay on
