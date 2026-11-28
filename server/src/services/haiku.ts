@@ -1,9 +1,16 @@
-import Anthropic from '@anthropic-ai/sdk'
 import { buildSystemPrompt, VALID_LAYER_IDS } from '../prompt/systemPrompt.js'
 import { buildChatPrompt } from '../prompt/chatPrompt.js'
 import { TOOL_DEFINITIONS } from '../prompt/toolDefinitions.js'
 import { renderInternalLayersContext, internalCountyIds } from '../prompt/internalLayersContext.js'
 import type { InternalLayerManifestEntry } from './internalLayers.js'
+import { resolveRoute, trackProvenance, type ModelProvenance } from './modelConfig.js'
+import type { ModelClient, ModelUsage } from './modelClient.js'
+import {
+  modelResponseToPublicMessage,
+  publicHistoryToModelMessages,
+  type PublicChatMessage,
+  type PublicChatResponse,
+} from './publicChatBlocks.js'
 
 export interface LayerSelection {
   layerId: string
@@ -27,11 +34,8 @@ export interface QueryResponse {
 
 const VALID_OPERATORS = new Set(['greater_than', 'less_than', 'between'])
 
-const client = new Anthropic()
 const systemPrompt = buildSystemPrompt()
 const chatSystemPrompt = buildChatPrompt()
-
-const MODEL = 'claude-haiku-4-5-20251001'
 
 export interface QueryResult {
   response: QueryResponse
@@ -39,6 +43,14 @@ export interface QueryResult {
   usedTokens: number
   inputTokens: number
   outputTokens: number
+  /** Who was asked and who actually answered (P16-6). `routes/query.ts`
+   *  records THIS, not the route's configured target — a fallback round
+   *  must be billed and logged under the model that actually served it. */
+  served: ModelProvenance
+  /** The same input/output totals as `inputTokens`/`outputTokens`, plus the
+   *  cache-read/reasoning breakdown `usageStore.ts` records (P16-4b) — the
+   *  one call this makes IS the response's own usage, verbatim. */
+  usage: ModelUsage
 }
 
 /** Layer ids the model may use: the public registry plus, for internal
@@ -47,43 +59,54 @@ export function validLayerIdsFor(internal: InternalLayerManifestEntry[]): Set<st
   return new Set([...VALID_LAYER_IDS, ...internalCountyIds(internal)])
 }
 
-export async function queryHaiku(userPrompt: string, internal: InternalLayerManifestEntry[] = []): Promise<QueryResult> {
+export async function queryHaiku(
+  userPrompt: string,
+  internal: InternalLayerManifestEntry[] = [],
+  client?: ModelClient,
+): Promise<QueryResult> {
   const validIds = validLayerIdsFor(internal)
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 1024,
+  // Haiku by default — the public map is cheap and anonymous, and stays on it
+  // even once a second provider exists (spec, decision 2). `PUBLIC_CHAT_MODEL`
+  // moves both of this file's calls, and `PUBLIC_CHAT_MAX_TOKENS` caps them.
+  const route = resolveRoute('public_chat')
+  const provenance = trackProvenance({ model: route.model, provider: route.provider }, 'public map query')
+  const response = await (client ?? route.client).complete({
+    model: route.model,
+    maxTokens: route.maxTokens,
     system: systemPrompt + renderInternalLayersContext(internal),
-    messages: [{ role: 'user', content: userPrompt }],
+    messages: [{ role: 'user', text: userPrompt }],
   })
-  const inputTokens = message.usage?.input_tokens ?? 0
-  const outputTokens = message.usage?.output_tokens ?? 0
+  provenance.record(response)
+  const served = provenance.served()
+  const usage = response.usage
+  const inputTokens = response.usage.input
+  const outputTokens = response.usage.output
   const usedTokens = inputTokens + outputTokens
 
-  // Extract text content
-  const textBlock = message.content.find(block => block.type === 'text')
-  if (!textBlock || textBlock.type !== 'text') {
-    return { response: { layers: [], explanation: 'Unable to process query.' }, usedTokens, inputTokens, outputTokens }
+  const text = response.text.trim()
+  if (!text) {
+    return { response: { layers: [], explanation: 'Unable to process query.' }, usedTokens, inputTokens, outputTokens, served, usage }
   }
 
   // Parse JSON from response
   let parsed: QueryResponse
   try {
-    parsed = JSON.parse(textBlock.text)
+    parsed = JSON.parse(text)
   } catch {
     // Try to extract JSON from markdown code blocks
-    const jsonMatch = textBlock.text.match(/```(?:json)?\s*([\s\S]*?)```/)
+    const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/)
     if (jsonMatch) {
       try {
         parsed = JSON.parse(jsonMatch[1])
       } catch {
-        return { response: { layers: [], explanation: 'Unable to parse response. Please try rephrasing your query.' }, usedTokens, inputTokens, outputTokens }
+        return { response: { layers: [], explanation: 'Unable to parse response. Please try rephrasing your query.' }, usedTokens, inputTokens, outputTokens, served, usage }
       }
     } else {
-      return { response: { layers: [], explanation: 'Unable to parse response. Please try rephrasing your query.' }, usedTokens, inputTokens, outputTokens }
+      return { response: { layers: [], explanation: 'Unable to parse response. Please try rephrasing your query.' }, usedTokens, inputTokens, outputTokens, served, usage }
     }
   }
 
-  return { response: sanitizeQueryResponse(parsed, validIds), usedTokens, inputTokens, outputTokens }
+  return { response: sanitizeQueryResponse(parsed, validIds), usedTokens, inputTokens, outputTokens, served, usage }
 }
 
 /** Keep only layer ids the session may use, clamp weights/limits, clean filters. */
@@ -146,14 +169,24 @@ export function sanitizeQueryResponse(parsed: QueryResponse, validIds: Set<strin
 // ============= Phase 3: Chat with tool use =============
 
 export interface ChatResponse {
-  /** The full assistant message (content blocks) — forwarded to client as-is */
-  message: Anthropic.Messages.Message
-  /** Whether Claude stopped to call tools (vs finished the turn) */
-  stopReason: Anthropic.Messages.Message['stop_reason']
+  /** The full assistant message (content blocks) — forwarded to client as-is,
+   *  in the public map's own wire shape (src/lib/publicChat.ts,
+   *  services/publicChatBlocks.ts), not an SDK type. */
+  message: PublicChatResponse['message']
+  /** Whether the model stopped to call tools (vs finished the turn) */
+  stopReason: PublicChatResponse['stopReason']
   /** input + output tokens for this call — routes settle the budget reservation with it */
   usedTokens: number
   inputTokens: number
   outputTokens: number
+  /** Who was asked and who actually answered (P16-6). `routes/chat.ts`
+   *  records THIS, not the route's configured target — a fallback round
+   *  must be billed and logged under the model that actually served it. */
+  served: ModelProvenance
+  /** The same input/output totals as `inputTokens`/`outputTokens`, plus the
+   *  cache-read/reasoning breakdown `usageStore.ts` records (P16-4b) — the
+   *  one call this makes IS the response's own usage, verbatim. */
+  usage: ModelUsage
 }
 
 /** Context the client sends alongside the message history.
@@ -204,29 +237,37 @@ function renderActiveFiltersContext(ctx?: ClientChatContext, validIds: Set<strin
 }
 
 /**
- * Send a multi-turn conversation to Haiku with tool use enabled.
+ * Send a multi-turn conversation to the public map's model, with tool use
+ * enabled. `messages` is the posted history in the public map's own wire
+ * shape (`PublicChatMessage[]`) — the browser runs the agentic loop, so this
+ * is one round, not a loop.
  */
 export async function chatHaiku(
-  messages: Anthropic.Messages.MessageParam[],
+  messages: PublicChatMessage[],
   context?: ClientChatContext,
   internal: InternalLayerManifestEntry[] = [],
+  client?: ModelClient,
 ): Promise<ChatResponse> {
   const systemWithContext = chatSystemPrompt + renderInternalLayersContext(internal) + renderActiveFiltersContext(context, validLayerIdsFor(internal))
-  const message = await client.messages.create({
-    model: MODEL,
-    max_tokens: 2048,
+  const route = resolveRoute('public_chat')
+  const provenance = trackProvenance({ model: route.model, provider: route.provider }, 'public map chat')
+  const response = await (client ?? route.client).complete({
+    model: route.model,
+    maxTokens: route.maxTokens,
     system: systemWithContext,
     tools: TOOL_DEFINITIONS,
-    messages,
+    messages: publicHistoryToModelMessages(messages),
   })
+  provenance.record(response)
 
-  const inputTokens = message.usage?.input_tokens ?? 0
-  const outputTokens = message.usage?.output_tokens ?? 0
+  const publicMessage = modelResponseToPublicMessage(response)
   return {
-    message,
-    stopReason: message.stop_reason,
-    usedTokens: inputTokens + outputTokens,
-    inputTokens,
-    outputTokens,
+    message: publicMessage.message,
+    stopReason: publicMessage.stopReason,
+    usedTokens: response.usage.input + response.usage.output,
+    inputTokens: response.usage.input,
+    outputTokens: response.usage.output,
+    served: provenance.served(),
+    usage: response.usage,
   }
 }

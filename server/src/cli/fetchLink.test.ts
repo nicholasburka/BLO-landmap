@@ -7,7 +7,7 @@ import type { S3Client } from '@aws-sdk/client-s3'
 process.env.SESSION_HMAC_SECRET = process.env.SESSION_HMAC_SECRET || 'test-secret-0123456789abcdef0123456789abcdef'
 
 const { initLibraryBucket, closeLibraryBucket, getFile } = await import('../services/libraryBucket.js')
-const { fetchLink, filenameFor, safeFilename, isPublicHost, normalizeContentType, MAX_REDIRECTS } = await import('./fetchLink.js')
+const { fetchLink, filenameFor, safeFilename, normalizeContentType } = await import('./fetchLink.js')
 const { FakeS3 } = await import('../testutils/fakeS3.js')
 
 let fake: InstanceType<typeof FakeS3>
@@ -85,26 +85,6 @@ describe('normalizeContentType', () => {
   })
 })
 
-describe('isPublicHost', () => {
-  it('rejects reserved names and literal private addresses without resolving', async () => {
-    const calls: string[] = []
-    const spy = async (host: string) => (calls.push(host), lookup(host))
-    for (const host of ['localhost', 'api.localhost', 'db.internal', '127.0.0.1', '[::1]', '169.254.169.254', '10.0.0.1']) {
-      expect(await isPublicHost(host, spy), host).toBe(false)
-    }
-    expect(calls).toEqual([])
-  })
-
-  it('requires every resolved address to be public', async () => {
-    expect(await isPublicHost('example.org', lookup)).toBe(true)
-    expect(await isPublicHost('93.184.216.34', lookup)).toBe(true)
-    for (const host of ['evil.example', 'metadata.example', 'intranet.example', 'mixed.example', 'v6loop.example', 'nx.example']) {
-      expect(await isPublicHost(host, lookup), host).toBe(false)
-    }
-    expect(await isPublicHost('boom.example', async () => { throw new Error('ENOTFOUND') })).toBe(false)
-  })
-})
-
 describe('fetchLink', () => {
   it('downloads the url into the entry folder, records content type + lineage, and leaves no temp file', async () => {
     fake.seed('library/incoming/abc/meta.json', JSON.stringify(META))
@@ -134,22 +114,13 @@ describe('fetchLink', () => {
     await expect(fetchLink('big', { fetchImpl: fakeFetch('x', { 'content-length': String(500 * 1024 * 1024) }), lookup, log: () => {} })).rejects.toThrow(/cap/)
   })
 
-  it('refuses private, loopback, link-local, and localhost targets before any fetch', async () => {
-    for (const [slug, url] of [
-      ['loop', 'http://127.0.0.1:8080/secrets'],
-      ['loopname', 'http://evil.example/secrets'],
-      ['meta', 'http://169.254.169.254/latest/meta-data/'],
-      ['metaname', 'http://metadata.example/'],
-      ['priv', 'http://10.0.0.5/'],
-      ['privname', 'http://intranet.example/'],
-      ['lh', 'http://localhost:3000/api/health'],
-      ['v6', 'http://[::1]/'],
-    ] as const) {
-      fake.seed(`library/incoming/${slug}/meta.json`, JSON.stringify({ ...META, url }))
-      const f = routingFetch({})
-      await expect(fetchLink(slug, { fetchImpl: f, lookup, log: () => {} }), url).rejects.toThrow(/not a public host/)
-      expect(f.urls, url).toEqual([])
-    }
+  it('refuses a target that is not a public address, before any fetch', async () => {
+    // The guard's full matrix is pinned on fetchGuarded itself
+    // (services/guardedFetch.test.ts); this is the CLI running it at all.
+    fake.seed('library/incoming/meta/meta.json', JSON.stringify({ ...META, url: 'http://169.254.169.254/latest/meta-data/' }))
+    const f = routingFetch({})
+    await expect(fetchLink('meta', { fetchImpl: f, lookup, log: () => {} })).rejects.toThrow(/not a public host/)
+    expect(f.urls).toEqual([])
   })
 
   it('follows redirects manually, re-checking every hop, and stores the final body with lineage from the original url', async () => {
@@ -170,28 +141,6 @@ describe('fetchLink', () => {
     expect((await getFile('library/incoming/r/parcels.csv')).toString()).toBe('id\n1\n')
     const meta = JSON.parse((await getFile('library/incoming/r/meta.json', { fresh: true })).toString())
     expect(meta.lineage.from).toBe('https://example.org/start')
-  })
-
-  it('refuses a redirect to a private host, a non-http(s) scheme, or a chain longer than the cap', async () => {
-    fake.seed('library/incoming/rp/meta.json', JSON.stringify({ ...META, url: 'https://example.org/start' }))
-    const toPrivate = routingFetch({ 'https://example.org/start': redirect('http://127.0.0.1/admin') })
-    await expect(fetchLink('rp', { fetchImpl: toPrivate, lookup, log: () => {} })).rejects.toThrow(/not a public host/)
-    expect(toPrivate.urls).toEqual(['https://example.org/start'])
-
-    fake.seed('library/incoming/rn/meta.json', JSON.stringify({ ...META, url: 'https://example.org/start' }))
-    const toName = routingFetch({ 'https://example.org/start': redirect('https://intranet.example/x') })
-    await expect(fetchLink('rn', { fetchImpl: toName, lookup, log: () => {} })).rejects.toThrow(/not a public host/)
-
-    fake.seed('library/incoming/rs/meta.json', JSON.stringify({ ...META, url: 'https://example.org/start' }))
-    const toFile = routingFetch({ 'https://example.org/start': redirect('file:///etc/passwd') })
-    await expect(fetchLink('rs', { fetchImpl: toFile, lookup, log: () => {} })).rejects.toThrow(/non-http/)
-
-    fake.seed('library/incoming/rl/meta.json', JSON.stringify({ ...META, url: 'https://example.org/0' }))
-    const routes: Record<string, () => Response> = {}
-    for (let i = 0; i <= MAX_REDIRECTS + 1; i++) routes[`https://example.org/${i}`] = redirect(`/${i + 1}`)
-    const loop = routingFetch(routes)
-    await expect(fetchLink('rl', { fetchImpl: loop, lookup, log: () => {} })).rejects.toThrow(/too many redirects/)
-    expect(loop.urls.length).toBe(MAX_REDIRECTS + 1)
   })
 
   it('labels the stored object from the filename, not from the server that served it', async () => {

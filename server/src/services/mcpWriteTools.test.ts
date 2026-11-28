@@ -35,6 +35,8 @@ const {
   WRITE_BODY_MAX,
   WRITE_TITLE_MAX,
   WRITE_TAGS_MAX,
+  WRITE_TAG_MAX,
+  splitTags,
   appendHeading,
   appendedMarkdown,
   setAppendRaceHook,
@@ -442,6 +444,13 @@ describe('the write tool table', () => {
     expect(note.safeParse({ title: 'x', body: 'y', tags: Array(WRITE_TAGS_MAX + 1).fill('t') }).success).toBe(false)
     expect(note.safeParse({ title: 'x', body: 'y', tags: ['a', 'b'] }).success).toBe(true)
 
+    // P16-27: and a comma-separated STRING is a tag list too — 17 of the
+    // 2026-11-28 run's 168 attempts lost their note to this one refusal.
+    expect(note.safeParse({ title: 'x', body: 'y', tags: 'land, title, heirs' })).toMatchObject({
+      success: true,
+      data: { tags: ['land', 'title', 'heirs'] },
+    })
+
     for (const name of ['append_to_page', 'update_page']) {
       expect(
         schema(name).safeParse({ slug: 'land-loss', markdown: 'm'.repeat(WRITE_BODY_MAX + 1) }).success,
@@ -700,5 +709,56 @@ describe('making and changing a working set (P14-6)', () => {
     await run('set_working_set_datasets', { workingSet: 'delta-counties', datasets: ['organizations', 'flood-claims'] })
     const after = await getWorkingSet('delta-counties')
     expect(after?.derived).toEqual(before?.derived)
+  })
+})
+
+/**
+ * P16-27 — `tags` takes the string the model passes.
+ *
+ * `create_note` was refused 17 times in 168 attempts on the 2026-11-28 eval
+ * run, nearly always for `tags: "heirs-property, mississippi, gap"`: one
+ * comma-separated string where the schema wanted an array. A refusal there
+ * costs the person the whole note, so the string is split rather than
+ * refused — and the per-tag and per-note limits are untouched.
+ */
+describe('tags, however they arrive (P16-27)', () => {
+  it('splits a comma-separated string, and leaves an array alone', () => {
+    expect(splitTags('heirs-property, mississippi, gap')).toEqual(['heirs-property', 'mississippi', 'gap'])
+    expect(splitTags(['land', 'title'])).toEqual(['land', 'title'])
+    // An array whose entries are themselves comma-separated is the same
+    // mistake one level in, and normalises the same way.
+    expect(splitTags(['data-gap, homeownership', 'county'])).toEqual(['data-gap', 'homeownership', 'county'])
+    // Empty entries are dropped rather than refusing the call around them.
+    expect(splitTags('land,, title,')).toEqual(['land', 'title'])
+    expect(splitTags('')).toEqual([])
+  })
+
+  it('keeps the limits it always had', () => {
+    const note = schema('create_note')
+    const long = 'x'.repeat(WRITE_TAG_MAX + 1)
+    expect(note.safeParse({ title: 'x', body: 'y', tags: long }).success).toBe(false)
+    expect(note.safeParse({ title: 'x', body: 'y', tags: [long] }).success).toBe(false)
+    // 20 tags as one string is 20 tags, and 21 is still too many.
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `t${i}`).join(', ')
+    expect(note.safeParse({ title: 'x', body: 'y', tags: many(WRITE_TAGS_MAX) }).success).toBe(true)
+    expect(note.safeParse({ title: 'x', body: 'y', tags: many(WRITE_TAGS_MAX + 1) }).success).toBe(false)
+  })
+
+  it('says so in the description the model reads', () => {
+    const tags = (tool('create_note').inputSchema as Record<string, { description?: string }>).tags
+    expect(tags.description).toMatch(/comma-separated string/)
+  })
+
+  it('stores the split tags on the note it writes', async () => {
+    // The endpoint validates against the schema and then calls `run`, so the
+    // handler is handed the array the schema made — the same two steps here.
+    const args = schema('create_note').parse({
+      title: 'Gap: Alaska allotments',
+      body: 'Nothing in the library covers Native allotment title work.',
+      tags: 'alaska, allotments, data-gap',
+    })
+    const result = (await run('create_note', args)) as { slug: string }
+    const entry = await getCatalogEntry(result.slug)
+    expect(entry?.tags).toEqual(['alaska', 'allotments', 'data-gap'])
   })
 })

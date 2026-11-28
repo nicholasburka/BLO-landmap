@@ -1,0 +1,54 @@
+{
+  "id": "web-fema-flood-county",
+  "tags": [
+    "web"
+  ],
+  "prompt": "the map has no flood layer — what does FEMA publish at county level that we could bring in?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "web_search"
+    ],
+    "order": [
+      [
+        "web_search",
+        "fetch_page"
+      ]
+    ],
+    "groundedFetch": true,
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "maxChars": 1200
+    }
+  },
+  "oracle": [
+    {
+      "tool": "web_search",
+      "input": {
+        "query": "FEMA National Risk Index county flood risk data"
+      }
+    },
+    {
+      "tool": "fetch_page",
+      "input": {
+        "url": "https://www.fema.gov/about/openfema/data-sets/national-risk-index-data"
+      }
+    },
+    {
+      "text": "The National Risk Index, and it is county-level by design: FEMA builds a baseline risk measure for every US county and census tract across 18 natural hazards, inland and coastal flooding among them, and the December 2025 v1.20 release downloads as a table, a shapefile or a geodatabase [1]. The county table is the one that would sit straight beside the fifteen county layers already on the map. We do index [FEMA's flood zones](/library/sources/fema-nfhl-flood-zones) already, but those answer per point rather than per county, which is why nothing colours the map today."
+    }
+  ]
+}

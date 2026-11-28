@@ -1,0 +1,359 @@
+{
+  "source": "recorded",
+  "recordedAt": "2026-11-27T13:17:06.234Z",
+  "_note": "P16-7/P16-12: a real Brave Web Search response, recorded 2026-11-27 with `GET /res/v1/web/search?q=heirs%20property%20relending%20program&count=8&country=US&search_lang=en`. Only `type`, `query` and `web` are kept — Brave also returned `faq`, `mixed` and `videos`, which the backend never reads. No credential appears in a Brave response body; nothing was scrubbed.",
+  "type": "search",
+  "query": {
+    "original": "heirs property relending program",
+    "show_strict_warning": false,
+    "is_navigational": false,
+    "is_news_breaking": false,
+    "spellcheck_off": false,
+    "country": "us",
+    "bad_results": false,
+    "should_fallback": false,
+    "postal_code": "",
+    "city": "",
+    "header_country": "",
+    "more_results_available": true,
+    "state": "",
+    "related_queries": [
+      "can heir property be divided",
+      "building on heirs' property",
+      "how to get heir property in your name",
+      "heirs property relending program texas",
+      "heirs property relending program 2023",
+      "how to buy heirs' property",
+      "who pays taxes on heirs' property",
+      "can heir property be sold",
+      "heirs property relending program application",
+      "heirs property relending program requirements"
+    ]
+  },
+  "web": {
+    "type": "search",
+    "results": [
+      {
+        "title": "Heirs' Property Relending Program (HPRP) | Farmers.gov",
+        "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "The Heirs’ Property Relending Program (HPRP) aims can help you resolve heirs’ land ownership and succession issues on agricultural land.",
+        "page_age": "2026-05-19T14:53:59",
+        "profile": {
+          "name": "Farmers.gov",
+          "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending",
+          "long_name": "farmers.gov",
+          "img": "https://imgs.search.brave.com/IdyX7yYLWJeZswYsLcMT8xvi_RBWwIZByURbpSPMnHQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYmFmNmZmZTcx/NjVhODgyZGVmNmE2/ZTNlZTVkZTgxNTEw/MzNiODQxNTM5NDM3/ZDk4Y2Q0ZTA0Mjhi/ZjRhMWUzNS93d3cu/ZmFybWVycy5nb3Yv"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "article",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "farmers.gov",
+          "hostname": "www.farmers.gov",
+          "favicon": "https://imgs.search.brave.com/IdyX7yYLWJeZswYsLcMT8xvi_RBWwIZByURbpSPMnHQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYmFmNmZmZTcx/NjVhODgyZGVmNmE2/ZTNlZTVkZTgxNTEw/MzNiODQxNTM5NDM3/ZDk4Y2Q0ZTA0Mjhi/ZjRhMWUzNS93d3cu/ZmFybWVycy5nb3Yv",
+          "path": "  › home  › working with us  › heirs’ property landowners  › heirs' property relending program"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/8CZb54AsE24ecWv51KGzaTO4F75yLFounPQiaL2YpWM/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/ZmFybWVycy5nb3Yv/c2l0ZXMvZGVmYXVs/dC9maWxlcy8yMDIx/LTA3L2Zhcm1lcnNn/b3YtaW1hZ2UxNDQw/eDQwMS10d29mYXJt/ZXJzLTA3LTI5LTIw/MjEtXzAuanBn",
+          "original": "https://www.farmers.gov/sites/default/files/2021-07/farmersgov-image1440x401-twofarmers-07-29-2021-_0.jpg",
+          "logo": false
+        },
+        "age": "May 19, 2026",
+        "article": {
+          "author": [
+            {
+              "type": "person",
+              "name": "United States Department of Agriculture"
+            }
+          ],
+          "date": "Jul 29, 2021"
+        },
+        "extra_snippets": [
+          "Have you inherited land without a clear title or documented legal ownership? The Heirs’ Property Relending Program (HPRP) can help you resolve heirs’ land ownership and succession issues on agricultural land.",
+          "Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution. The program’s benefits go far beyond its participants.",
+          "Learn more about heirs’ property and how USDA can help establish a farm number. This program works differently than other USDA programs. Rather than USDA providing the loan directly to producers, the loan is provided to intermediary lenders, who then relend the funds to producers like you.",
+          "In partnership with USDA's Farm Service Agency, the Federation of Southern Cooperatives/Land Assistance Fund (FSC/LAF) supports heirs by providing outreach and technical assistance on the Heirs' Property Relending Program."
+        ]
+      },
+      {
+        "title": "Heirs' Property Relending Program (HPRP) FAQ | Farmers.gov",
+        "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending/faq",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "The Heirs&#x27; Property Relending Program (HPRP) <strong>provides funds to eligible entities to relend with the purpose of assisting heirs to resolve ownership and succession issues on farmland with multiple owners</strong>.",
+        "page_age": "2025-02-06T21:50:26",
+        "profile": {
+          "name": "Farmers.gov",
+          "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending/faq",
+          "long_name": "farmers.gov",
+          "img": "https://imgs.search.brave.com/IdyX7yYLWJeZswYsLcMT8xvi_RBWwIZByURbpSPMnHQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYmFmNmZmZTcx/NjVhODgyZGVmNmE2/ZTNlZTVkZTgxNTEw/MzNiODQxNTM5NDM3/ZDk4Y2Q0ZTA0Mjhi/ZjRhMWUzNS93d3cu/ZmFybWVycy5nb3Yv"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "article",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "farmers.gov",
+          "hostname": "www.farmers.gov",
+          "favicon": "https://imgs.search.brave.com/IdyX7yYLWJeZswYsLcMT8xvi_RBWwIZByURbpSPMnHQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYmFmNmZmZTcx/NjVhODgyZGVmNmE2/ZTNlZTVkZTgxNTEw/MzNiODQxNTM5NDM3/ZDk4Y2Q0ZTA0Mjhi/ZjRhMWUzNS93d3cu/ZmFybWVycy5nb3Yv",
+          "path": "  › home  › working with us  › heirs’ property landowners  › heirs' property relending program  › heirs' property relending program faq"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/QVQsNSgF6K6SiDeRibkYoHRaAsUXKYBhLGnTRhUGjlg/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/ZmFybWVycy5nb3Yv/c2l0ZXMvZGVmYXVs/dC9maWxlcy8yMDIx/LTA3L2Zhcm1lcnNn/b3YtaW1hZ2UxNDQw/eDQwMS10d29mYXJt/ZXJzLTA3LTI5LTIw/MjEtLmpwZw",
+          "original": "https://www.farmers.gov/sites/default/files/2021-07/farmersgov-image1440x401-twofarmers-07-29-2021-.jpg",
+          "logo": false
+        },
+        "age": "February 6, 2025",
+        "article": {
+          "author": [
+            {
+              "type": "person",
+              "name": "United States Department of Agriculture"
+            }
+          ],
+          "date": "Jul 29, 2021"
+        },
+        "extra_snippets": [
+          "The Heirs' Property Relending Program (HPRP) provides funds to eligible entities to relend with the purpose of assisting heirs to resolve ownership and succession issues on farmland with multiple owners. Once USDA’s Farm Service Agency (FSA) selects lenders, heirs can apply directly to those lenders for loans and assistance.",
+          "Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution to these issues.",
+          "The Heirs’ Property Relending Program allows heirs to work with organizations you are comfortable with and who have deeper understanding of your unique situation.",
+          "They will be listed on farmers.gov/heirs/relending later this year. Heirs can apply directly to one of the selected intermediary lenders for loans and assistance. Heirs may use the loans to resolve title issues by financing the purchase or consolidation of property interests and financing costs associated with a succession plan."
+        ]
+      },
+      {
+        "title": "Federal Register :: Heirs' Property Relending Program (HPRP), Improving Farm Loan Program Delivery, and Streamlining Oversight Activities",
+        "url": "https://www.federalregister.gov/documents/2021/08/09/2021-16459/heirs-property-relending-program-hprp-improving-farm-loan-program-delivery-and-streamlining",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "The Farm Service Agency (FSA) is ... of 2018 (the 2018 Farm Bill). HPRP <strong>provides loans to eligible entities to relend with the purpose of assisting heirs with undivided ownership interests</strong>......",
+        "page_age": "2021-08-09T00:00:00",
+        "profile": {
+          "name": "Federal Register",
+          "url": "https://www.federalregister.gov/documents/2021/08/09/2021-16459/heirs-property-relending-program-hprp-improving-farm-loan-program-delivery-and-streamlining",
+          "long_name": "federalregister.gov",
+          "img": "https://imgs.search.brave.com/rfyepJ2uJkRlYTJWXwvGZLJ9_EHa1BPSjIfiZcKh0L0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDI0ZjY1Yjli/ZWJlMmIyYzEwOTNk/OGRmMzNlMzljYzUx/ZGFlMzBkYWMwMjYy/ZGE3ZWJjZjBhNmRl/Yzg2MGJiNy93d3cu/ZmVkZXJhbHJlZ2lz/dGVyLmdvdi8"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "federalregister.gov",
+          "hostname": "www.federalregister.gov",
+          "favicon": "https://imgs.search.brave.com/rfyepJ2uJkRlYTJWXwvGZLJ9_EHa1BPSjIfiZcKh0L0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDI0ZjY1Yjli/ZWJlMmIyYzEwOTNk/OGRmMzNlMzljYzUx/ZGFlMzBkYWMwMjYy/ZGE3ZWJjZjBhNmRl/Yzg2MGJiNy93d3cu/ZmVkZXJhbHJlZ2lz/dGVyLmdvdi8",
+          "path": "› documents  › 2021  › 08  › 09  › 2021-16459  › heirs-property-relending-program-hprp-improving-farm-loan-program-delivery-and-streamlining"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/qvkBPw_4dPb8D2adF2klLysrHGYhA4CWnpX9OXqAv2A/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/ZmVkZXJhbHJlZ2lz/dGVyLmdvdi9hc3Nl/dHMvb3Blbl9ncmFw/aF9zaXRlX2Jhbm5l/ci5wbmc",
+          "original": "https://www.federalregister.gov/assets/open_graph_site_banner.png",
+          "logo": false
+        },
+        "age": "August 9, 2021",
+        "extra_snippets": [
+          "FSA will loan funds to eligible entities, including cooperatives, credit unions, and nonprofit organizations certified to operate as a lender, to serve as intermediaries that will relend the funds to individuals and entities for purposes that assist heirs with undivided ownership interests to resolve ownership and succession issues on a farm that has multiple owners (commonly referred to as “Heirs' Property”). In developing HPRP, FSA relied heavily on the design of Rural Development's (RD) relending programs, which have a long history of success, including the Intermediary Relending Program (IRP) found in 7 CFR part 4274.",
+          "In developing HPRP, FSA relied on RD's rules, forms, and framework as a model for establishing a relending program, while adapting provisions to ensure they were workable for HPRP's intermediaries and ultimate recipients. FSA considers heirs' property to be land that has been passed down to subsequent generations via intestate succession (that is, without a will) or via a will that divides real estate assets equally among all heirs.",
+          "The program delivery and oversight changes will not impact the burden estimate for the information collection for FSA's farm loans. Additionally, FSA will not be collecting any information from the ultimate recipients who receive funds pursuant to Heirs' Property Relending.",
+          "HPRP The Heirs' Property Relending Program."
+        ]
+      },
+      {
+        "title": "Heirs Property Relending Program – for Lenders | Home",
+        "url": "https://www.usda.gov/about-usda/general-information/initiatives-and-highlighted-programs/usda-cares-partner-portal/key-programs-catalog/key-programs-organizations/heirs-property-relending-program-lenders",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "This program may have additional incentives or benefits for those who are underserved. Learn more about our terminology. Rather than USDA providing loans directly to producers, <strong>loans are provided to intermediary lenders, who then relend the funds to producers</strong>.",
+        "page_age": "2023-03-21T00:00:00",
+        "profile": {
+          "name": "USDA",
+          "url": "https://www.usda.gov/about-usda/general-information/initiatives-and-highlighted-programs/usda-cares-partner-portal/key-programs-catalog/key-programs-organizations/heirs-property-relending-program-lenders",
+          "long_name": "usda.gov",
+          "img": "https://imgs.search.brave.com/MT5bdvqx9purrAyresq1re7K3zOWkm6LHNEg0vKnWLQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvY2YwNDExYTgw/MjY4NDFmZmJkODJk/YTJlNTYyMTgyZjY3/YzRjODliMDUyOTYy/YTNjMWZiZDVmNDE4/ZWQwOTY0OC93d3cu/dXNkYS5nb3Yv"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "usda.gov",
+          "hostname": "www.usda.gov",
+          "favicon": "https://imgs.search.brave.com/MT5bdvqx9purrAyresq1re7K3zOWkm6LHNEg0vKnWLQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvY2YwNDExYTgw/MjY4NDFmZmJkODJk/YTJlNTYyMTgyZjY3/YzRjODliMDUyOTYy/YTNjMWZiZDVmNDE4/ZWQwOTY0OC93d3cu/dXNkYS5nb3Yv",
+          "path": "› about-usda  › general-information  › initiatives-and-highlighted-programs  › usda-cares-partner-portal  › key-programs-catalog  › key-programs-organizations  › heirs-property-relending-program-lenders"
+        },
+        "age": "March 21, 2023",
+        "extra_snippets": [
+          "Attention: Heirs' Property Relending Program Office Deputy Administrator for Farm Loan Programs FSA U.S.",
+          "This program may have additional incentives or benefits for those who are underserved. Learn more about our terminology. Rather than USDA providing loans directly to producers, loans are provided to intermediary lenders, who then relend the funds to producers. Here’s how it works: ... Heirs apply to lenders for loans of up to $600,000 to pay for legal services to help them obtain legal title to their land and create a succession plan",
+          "Applicants with at least 10 years or more of experience with socially disadvantaged farmers that are located in states that have adopted a statute consisting of enactment or adoption of the Uniform Partition of Heirs Property Act (UPHPA) will receive first preference.",
+          "Selected intermediary lenders will determine the rates, terms, and payment structure for loans to heirs."
+        ]
+      },
+      {
+        "title": "eCFR :: 7 CFR Part 769 Subpart B -- Heirs' Property Relending Program",
+        "url": "https://www.ecfr.gov/current/title-7/subtitle-B/chapter-VII/subchapter-D/part-769/subpart-B/",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "(2) Individual ultimate recipients or members of entity ultimate recipients must be a family member or heir-at-law related by blood or marriage to the previous owner of the real property; and · (3) The ultimate recipient must agree to complete a succession plan. (b) The intermediary will determine the eligibility of the applicant to become the ultimate recipient in accordance with the rules provided in this subpart and in accordance with the intermediary&#x27;s relending plan as approved by the Agency in the HPRP loan agreement.",
+        "profile": {
+          "name": "eCFR",
+          "url": "https://www.ecfr.gov/current/title-7/subtitle-B/chapter-VII/subchapter-D/part-769/subpart-B/",
+          "long_name": "ecfr.gov",
+          "img": "https://imgs.search.brave.com/wvJAgowPxB45PSx16uv5M6-d4I34hpO_S-j--O-ArBg/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMGJhMTQwN2Zj/ZDY2MmFhMDkwMjdk/MzNmNzhjNjE3Yzcw/MjdjNzI4YjdkZDU1/MDk5NTZjMjM0NWRh/NDM2YmZlYi93d3cu/ZWNmci5nb3Yv"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "ecfr.gov",
+          "hostname": "www.ecfr.gov",
+          "favicon": "https://imgs.search.brave.com/wvJAgowPxB45PSx16uv5M6-d4I34hpO_S-j--O-ArBg/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMGJhMTQwN2Zj/ZDY2MmFhMDkwMjdk/MzNmNzhjNjE3Yzcw/MjdjNzI4YjdkZDU1/MDk5NTZjMjM0NWRh/NDM2YmZlYi93d3cu/ZWNmci5nb3Yv",
+          "path": "› current  › title-7  › subtitle-B  › chapter-VII  › subchapter-D  › part-769  › subpart-B"
+        },
+        "extra_snippets": [
+          "Annual monitoring reports must include a description of the use of loan funds, information regarding the acreage, the number of heirs both before and after loan was made, audit findings, disbursement transactions, and any other information required by the Agency, as necessary. (h) Unused loan funds. If any part of the HPRP loan has not been used in accordance with the intermediary's relending plan within 3 years from the date of the HPRP loan agreement, the Agency may cancel the approval of any funds not delivered to the intermediary.",
+          "(2) Individual ultimate recipients or members of entity ultimate recipients must be a family member or heir-at-law related by blood or marriage to the previous owner of the real property; and · (3) The ultimate recipient must agree to complete a succession plan. (b) The intermediary will determine the eligibility of the applicant to become the ultimate recipient in accordance with the rules provided in this subpart and in accordance with the intermediary's relending plan as approved by the Agency in the HPRP loan agreement.",
+          "(1) First, to those with not less than 10 years of experience serving socially disadvantaged farmers and ranchers that are located in states that have adopted a statute consisting of an enactment or adoption of the Uniform Partition of Heirs Property Act, as approved and recommended for enactment in all States by the National Conference of Commissioners on Uniform State Laws in 2010, that relend to owners of heirs property (as defined by the Uniform Partition of Heirs Property Act);",
+          "(ii) Capital assets or other property of the intermediary and its members. (b) Loans to the ultimate recipient. The intermediary is responsible for obtaining adequate security for all loans made to ultimate recipients from the HPRP revolving loan funds as specified in the HPRP loan agreement and intermediary's relending plan."
+        ]
+      },
+      {
+        "title": "Heir's Property Relending Program Guide - Ambrook",
+        "url": "https://ambrook.com/funding/heirs-property-relending-program",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "Have you inherited land without a clear title or documented legal ownership? The Heirs’ Property Relending Program (HPRP) can help you resolve heirs’ land ownership and succession issues on agricultural land. Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution.",
+        "profile": {
+          "name": "Ambrook",
+          "url": "https://ambrook.com/funding/heirs-property-relending-program",
+          "long_name": "ambrook.com",
+          "img": "https://imgs.search.brave.com/VflLF2bUFf9gXNoiRwwMPwog89aQ2_mSILbzWR2DYhw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMDNmOTQyYjk5/ZGQ2OGE3NmI5ZjE4/YTFmYTI0YmFhZjEz/MzkyNzYxNjRlNjYz/ZDQyNGUxYTc0Y2Jj/ZTRiOWUyYi9hbWJy/b29rLmNvbS8"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "faq",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "ambrook.com",
+          "hostname": "ambrook.com",
+          "favicon": "https://imgs.search.brave.com/VflLF2bUFf9gXNoiRwwMPwog89aQ2_mSILbzWR2DYhw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMDNmOTQyYjk5/ZGQ2OGE3NmI5ZjE4/YTFmYTI0YmFhZjEz/MzkyNzYxNjRlNjYz/ZDQyNGUxYTc0Y2Jj/ZTRiOWUyYi9hbWJy/b29rLmNvbS8",
+          "path": "  › funding library  › heir's property relending program"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/2D8TqU5jLIwb810h_iC7hbMxWwd9Fw_qk8--jHm99nw/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9zdG9y/YWdlLmdvb2dsZWFw/aXMuY29tL2FtYnJv/b2stYWctYXNzZXRz/L2Z1bmRpbmdMaWJy/YXJ5LzEwMDAvNTAw/L2hlaXJzLXByb3Bl/cnR5LXJlbGVuZGlu/Zy1wcm9ncmFtLmpw/ZWc",
+          "original": "https://storage.googleapis.com/ambrook-ag-assets/fundingLibrary/1000/500/heirs-property-relending-program.jpeg",
+          "logo": false
+        },
+        "faq": {
+          "items": [
+            {
+              "question": "Who is eligible?",
+              "answer": "<p>Intermediary lenders will make loans to heirs who: </p><ul><li><p>Are individuals or legal entities with authority to incur the debt and to resolve ownership and succession of a farm owned by multiple owners; </p></li><li><p>Are a family member or heir-at-law related by blood or marriage to the previous owner of the property;  </p></li><li><p>Agree to complete a succession plan. </p></li></ul><p>If you’re an heir, you may use the loans to resolve title issues by financing the purchase or consolidation of property interests and financing costs associated with a succession plan.</p><p>This may also include costs of buying out fractional interests of other heirs to clear the title, which includes closing costs, appraisals, title searches, surveys, preparing documents, mediation, and legal services.   </p><p>If you’re an heir, you may not use loans for any land improvement, development purpose, acquisition or repair of buildings, acquisition of personal property, payment of operating costs, payment of finders’ fees, or similar costs. </p>",
+              "title": "Heir's Property Relending Program Guide - Ambrook",
+              "url": "https://ambrook.com/funding/heirs-property-relending-program",
+              "meta_url": {
+                "scheme": "https",
+                "netloc": "ambrook.com",
+                "hostname": "ambrook.com",
+                "favicon": "https://imgs.search.brave.com/VflLF2bUFf9gXNoiRwwMPwog89aQ2_mSILbzWR2DYhw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMDNmOTQyYjk5/ZGQ2OGE3NmI5ZjE4/YTFmYTI0YmFhZjEz/MzkyNzYxNjRlNjYz/ZDQyNGUxYTc0Y2Jj/ZTRiOWUyYi9hbWJy/b29rLmNvbS8",
+                "path": "  › funding library  › heir's property relending program"
+              }
+            }
+          ]
+        },
+        "organization": {
+          "type": "organization",
+          "name": "Ambrook",
+          "contact_points": []
+        },
+        "extra_snippets": [
+          "Have you inherited land without a clear title or documented legal ownership? The Heirs’ Property Relending Program (HPRP) can help you resolve heirs’ land ownership and succession issues on agricultural land. Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution.",
+          "Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution. The program’s benefits go far beyond its participants.",
+          "It has historically been challenging for heirs to benefit from USDA programs because of the belief that they cannot get a farm number without proof of ownership or control of land. Learn more on farmers.gov/heirs. ... This program works differently than other USDA programs. Rather than USDA providing the loan directly to producers, the loan will be provided to intermediary lenders, who then relend the funds to producers like you.",
+          "August 18, 2022 News Release: USDA Announces First Three Lenders for Heirs’ Property Relending Program"
+        ]
+      },
+      {
+        "title": "Heirs Property Relending Program – for Lenders | USDA",
+        "url": "https://www.usda.gov/partner-portal/key-programs-catalog/programs-for-organizations/heirs-property-relending-program-lenders",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "This program may have additional incentives or benefits for those who are underserved. Learn more about our terminology. Rather than USDA providing loans directly to producers, <strong>loans are provided to intermediary lenders, who then relend the funds to producers</strong>.",
+        "page_age": "2023-03-21T00:00:00",
+        "profile": {
+          "name": "USDA",
+          "url": "https://www.usda.gov/partner-portal/key-programs-catalog/programs-for-organizations/heirs-property-relending-program-lenders",
+          "long_name": "usda.gov",
+          "img": "https://imgs.search.brave.com/MT5bdvqx9purrAyresq1re7K3zOWkm6LHNEg0vKnWLQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvY2YwNDExYTgw/MjY4NDFmZmJkODJk/YTJlNTYyMTgyZjY3/YzRjODliMDUyOTYy/YTNjMWZiZDVmNDE4/ZWQwOTY0OC93d3cu/dXNkYS5nb3Yv"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "usda.gov",
+          "hostname": "www.usda.gov",
+          "favicon": "https://imgs.search.brave.com/MT5bdvqx9purrAyresq1re7K3zOWkm6LHNEg0vKnWLQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvY2YwNDExYTgw/MjY4NDFmZmJkODJk/YTJlNTYyMTgyZjY3/YzRjODliMDUyOTYy/YTNjMWZiZDVmNDE4/ZWQwOTY0OC93d3cu/dXNkYS5nb3Yv",
+          "path": "› partner-portal  › key-programs-catalog  › programs-for-organizations  › heirs-property-relending-program-lenders"
+        },
+        "age": "March 21, 2023",
+        "extra_snippets": [
+          "Complete FSA – 2637: Heirs Property Relending Program Application for Loan (PDF) and submit via either email or postal mail.",
+          "Attention: Heirs' Property Relending Program Office Deputy Administrator for Farm Loan Programs FSA U.S.",
+          "This program may have additional incentives or benefits for those who are underserved. Learn more about our terminology. Rather than USDA providing loans directly to producers, loans are provided to intermediary lenders, who then relend the funds to producers. Here’s how it works: ... Heirs apply to lenders for loans of up to $600,000 to pay for legal services to help them obtain legal title to their land and create a succession plan",
+          "Applicants with at least 10 years or more of experience with socially disadvantaged farmers that are located in states that have adopted a statute consisting of enactment or adoption of the Uniform Partition of Heirs Property Act (UPHPA) will receive first preference."
+        ]
+      },
+      {
+        "title": "Heirs' Property Relending Program - Shared Capital Cooperative",
+        "url": "https://sharedcapital.coop/heirs-property-relending-program/",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "The Heirs&#x27; Property Relending Program <strong>represents a collaboration between Shared Capital Cooperative and the Federation of Southern Cooperatives</strong>.",
+        "page_age": "2023-10-13T16:41:28",
+        "profile": {
+          "name": "Sharedcapital",
+          "url": "https://sharedcapital.coop/heirs-property-relending-program/",
+          "long_name": "sharedcapital.coop",
+          "img": "https://imgs.search.brave.com/vxfJ0AeDwHwCQsqqXGgZ8jFk9symFgRcxKxtfp0MA7A/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMjUxNGE2OThi/ZThjNjk2MGIxNzIw/ZjA1MTAwMmU3MDI0/OWNiNGZmMzZlZWM5/ODI3ODZhZWNlNTJm/YWJhMDNkZC9zaGFy/ZWRjYXBpdGFsLmNv/b3Av"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "sharedcapital.coop",
+          "hostname": "sharedcapital.coop",
+          "favicon": "https://imgs.search.brave.com/vxfJ0AeDwHwCQsqqXGgZ8jFk9symFgRcxKxtfp0MA7A/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMjUxNGE2OThi/ZThjNjk2MGIxNzIw/ZjA1MTAwMmU3MDI0/OWNiNGZmMzZlZWM5/ODI3ODZhZWNlNTJm/YWJhMDNkZC9zaGFy/ZWRjYXBpdGFsLmNv/b3Av",
+          "path": "  › home  › heirs’ property relending program"
+        },
+        "age": "October 13, 2023",
+        "extra_snippets": [
+          "USDA Deputy Secretary Dr. Jewel H. Bronaugh (middle) standing with Dañia Davy and Cornelius Blanding of the Federation of Southern Cooperatives/Land Assistance Fund at the announcement of the program. The Heir Property Relending program is not yet accepting applications.",
+          "Please submit an inquiry form to stay informed about program updates. We are proud to report that the U.S. Department of Agriculture (USDA) announced Shared Capital Cooperative has been approved an intermediary lender through the Heirs’ Property Relending Program (HPRP) along with Akiptan, Inc.",
+          "Would you like to be added to our email list and be notified about program updates? Please fill out our Heirs’ Property Relending Program Loan Information Request Form or contact us at heirsloans@sharedcapital.coop or call us directly at (612) 767-2123.",
+          "The Heirs’ Property Relending Program represents a collaboration between Shared Capital Cooperative and the Federation of Southern Cooperatives."
+        ]
+      }
+    ],
+    "family_friendly": true
+  }
+}

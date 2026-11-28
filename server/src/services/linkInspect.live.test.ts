@@ -117,7 +117,7 @@ describe.skipIf(!live)('inspectUrl against the real internet', () => {
  * keeps them fixed against pages that really are this big.
  */
 const livePrune = live && process.env.PRUNE_LIVE === '1'
-const { getAssistantClient } = await import('./assistantCall.js')
+const { getModelClient } = await import('./assistantCall.js')
 const { buildPruneUserMessage, pruneMaxTokens, KEPT_LINKS_MAX, ACCESS_NOTES_MAX } = await import('./linkPrune.js')
 
 /**
@@ -164,7 +164,7 @@ describe.skipIf(!livePrune)('the model pass against real agency pages', () => {
   it.each(PAGES)(
     'prunes %s without falling back',
     async url => {
-      const result = await inspectUrl(url, { client: getAssistantClient(), label: url })
+      const result = await inspectUrl(url, { client: getModelClient(), label: url })
       console.log('[live-prune]', url)
       console.log('   ', result.candidates, 'candidates ·', result.pruned, result.pruneError ? `· ${result.pruneError}` : '')
       for (const link of result.links ?? []) console.log(`     [${link.role}] ${link.url}\n        ${link.reason}`)

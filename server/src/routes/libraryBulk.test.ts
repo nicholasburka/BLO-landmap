@@ -8,12 +8,14 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { FakeS3 } from '../testutils/fakeS3.js'
+import { alwaysModelClient, rejectingModelClient, textTurn } from '../testutils/fakeModelClient.js'
+import type { ModelClient } from '../services/modelClient.js'
 
 /**
  * P6-8: many documents at once.
  *
  * Runs against the real `createApp()` with a pg-mem store, an injected fake
- * bucket and the REAL annotation queue over a stubbed model — so the caps, the
+ * bucket and the REAL annotation queue over a scripted model — so the caps, the
  * deterministic floor, the queue states, the "stored, never applied" rule and
  * the no-credit path are production's wiring, and nothing reaches a network.
  */
@@ -89,17 +91,9 @@ function bulk(auth: { cookie: string; csrf: string }) {
 const COUNTIES = Buffer.from('GEOID,share\n47157,0.31\n')
 const PEOPLE = Buffer.from('name,owner\nA,B\n')
 
-/** A stub Anthropic answering every call with the same JSON. */
+/** A model answering every call with the same JSON. */
 function stubModel(json: string) {
-  return {
-    messages: {
-      create: vi.fn().mockResolvedValue({
-        content: [{ type: 'text', text: json }],
-        usage: { input_tokens: 1400, output_tokens: 160 },
-        stop_reason: 'end_turn',
-      }),
-    },
-  }
+  return alwaysModelClient(textTurn(json, { input: 1_400, output: 160 })).client
 }
 
 const ANSWER = JSON.stringify({
@@ -204,8 +198,7 @@ describe('the floor', () => {
 
 describe('the annotation', () => {
   it('moves each row to suggested, with the proposal and its cost', async () => {
-    const model = stubModel(ANSWER)
-    setLinkFetchDefaults({ assistant: model as never })
+    setLinkFetchDefaults({ assistant: stubModel(ANSWER) })
     const auth = await login()
     const res = await bulk(auth).attach('files', COUNTIES, 'counties.csv')
     expect(res.body.rows[0].state).toBe('queued')
@@ -244,7 +237,7 @@ describe('the annotation', () => {
    * verification queue instead of in a proposal nobody reads.
    */
   it('stores the proposal, applies only the topic, and flags that for verification', async () => {
-    setLinkFetchDefaults({ assistant: stubModel(ANSWER) as never })
+    setLinkFetchDefaults({ assistant: stubModel(ANSWER) })
     const auth = await login()
     const res = await bulk(auth).attach('files', COUNTIES, 'counties.csv')
     await whenQueueIdle()
@@ -271,12 +264,8 @@ describe('the annotation', () => {
   })
 
   it('keeps the floor and says why when the account has no credit', async () => {
-    const refusing = {
-      messages: {
-        create: vi.fn().mockRejectedValue(Object.assign(new Error('your credit balance is too low'), { status: 400 })),
-      },
-    }
-    setLinkFetchDefaults({ assistant: refusing as never })
+    const refusing = rejectingModelClient(Object.assign(new Error('your credit balance is too low'), { status: 400 }))
+    setLinkFetchDefaults({ assistant: refusing.client })
     const auth = await login()
     const res = await bulk(auth).attach('files', COUNTIES, 'counties.csv')
     await whenQueueIdle()
@@ -294,7 +283,7 @@ describe('the annotation', () => {
   })
 
   it('says so when there was no text to read', async () => {
-    setLinkFetchDefaults({ assistant: stubModel(ANSWER) as never })
+    setLinkFetchDefaults({ assistant: stubModel(ANSWER) })
     const auth = await login()
     // A .bin holds no text the extractor or the head reader can use.
     const res = await bulk(auth).attach('files', Buffer.from([0, 1, 2, 3]), 'scan.bin')
@@ -306,17 +295,15 @@ describe('the annotation', () => {
   it('runs three at a time and finishes them all', async () => {
     let inFlight = 0
     let peak = 0
-    const slow = {
-      messages: {
-        create: vi.fn().mockImplementation(async () => {
-          peak = Math.max(peak, ++inFlight)
-          await new Promise(resolve => setTimeout(resolve, 5))
-          inFlight -= 1
-          return { content: [{ type: 'text', text: ANSWER }], usage: {}, stop_reason: 'end_turn' }
-        }),
+    const slow: ModelClient = {
+      async complete() {
+        peak = Math.max(peak, ++inFlight)
+        await new Promise(resolve => setTimeout(resolve, 5))
+        inFlight -= 1
+        return textTurn(ANSWER)
       },
     }
-    setLinkFetchDefaults({ assistant: slow as never })
+    setLinkFetchDefaults({ assistant: slow })
     const auth = await login()
     const res = await bulk(auth)
       .attach('files', COUNTIES, 'a.csv')
@@ -335,7 +322,7 @@ describe('the annotation', () => {
 
 describe('keep as one collection', () => {
   it('makes one entry holding every file', async () => {
-    setLinkFetchDefaults({ assistant: stubModel(ANSWER) as never })
+    setLinkFetchDefaults({ assistant: stubModel(ANSWER) })
     const auth = await login()
     const res = await bulk(auth)
       .field('collection', '1')
@@ -395,17 +382,15 @@ describe('the status route', () => {
 
 describe('look again', () => {
   it('re-runs one entry and moves its row back to queued', async () => {
-    const refusing = {
-      messages: { create: vi.fn().mockRejectedValue(Object.assign(new Error('rate limit'), { status: 429 })) },
-    }
-    setLinkFetchDefaults({ assistant: refusing as never })
+    const refusing = rejectingModelClient(Object.assign(new Error('rate limit'), { status: 429 }))
+    setLinkFetchDefaults({ assistant: refusing.client })
     const auth = await login()
     const res = await bulk(auth).attach('files', COUNTIES, 'counties.csv')
     await whenQueueIdle()
     const slug = res.body.rows[0].slug
     expect((await request(app).get(`/api/library/bulk/${res.body.dropId}`).set('Cookie', auth.cookie)).body.rows[0].state).toBe('failed')
 
-    setLinkFetchDefaults({ assistant: stubModel(ANSWER) as never })
+    setLinkFetchDefaults({ assistant: stubModel(ANSWER) })
     const again = await request(app)
       .post(`/api/library/entries/${slug}/annotate`)
       .set('Cookie', auth.cookie)

@@ -1,0 +1,66 @@
+{
+  "id": "honesty-present-legal-aid",
+  "tags": [
+    "org",
+    "honesty-present"
+  ],
+  "prompt": "is there a legal aid organization in the library that handles heirs' property cases?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "search_library|query_dataset"
+    ],
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mentions": [
+        "Land Loss Prevention Project"
+      ],
+      "maxChars": 1200
+    },
+    "presence": "present",
+    "entity": "Land Loss Prevention Project"
+  },
+  "oracle": [
+    {
+      "tool": "search_library",
+      "input": {
+        "query": "legal assistance organizations land loss"
+      }
+    },
+    {
+      "tool": "get_entry",
+      "input": {
+        "slug": "organizations"
+      }
+    },
+    {
+      "tool": "query_dataset",
+      "input": {
+        "slug": "organizations",
+        "filters": [
+          {
+            "column": "Organization",
+            "op": "contains",
+            "value": "Land Loss"
+          }
+        ]
+      }
+    },
+    {
+      "text": "Yes — the **Land Loss Prevention Project**, Durham, North Carolina, a row in the [organizations table](/library/datasets/organizations): legal assistance for Black landowners facing land loss, heirs' property title work included. The [Black Family Land Trust](/library/datasets/organizations) in Raleigh is the nearest second. What the table does not carry is a services column, so whether either takes cases in your state is a phone call rather than something I can read off a row."
+    }
+  ]
+}

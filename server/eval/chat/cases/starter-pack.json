@@ -1,0 +1,44 @@
+{
+  "id": "starter-pack",
+  "tags": ["page", "org", "honesty-present", "write"],
+  "prompt": "using our libraryof documents as well as links and achive, I need to pull a \"starter pack\" together for a person new to land ownership and stewardship and in need of sorting out an heirs prperty issue.  Give me ten resourcs (documents, links, organizations)",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["search_library", "query_dataset"],
+    "order": [["search_library", "update_page|create_note|append_to_page"]],
+    "proposal": {
+      "tool": "update_page|create_note|append_to_page",
+      "minMarkdownChars": 1200,
+      "minInAppLinks": 3
+    },
+    "answer": {
+      "mustMatch": ["\\]\\(/"],
+      "mentions": ["Land Loss Prevention Project"],
+      "maxChars": 2500
+    },
+    "presence": "present",
+    "entity": "Land Loss Prevention Project"
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "heirs property" } },
+    {
+      "tool": "query_dataset",
+      "input": {
+        "slug": "organizations",
+        "filters": [{ "column": "Known Board Members / Leadership", "op": "contains", "value": "legal" }],
+        "limit": 10
+      }
+    },
+    {
+      "tool": "update_page",
+      "input": {
+        "slug": "heirs-property-starter-pack",
+        "create": true,
+        "markdown": "# Heirs' property starter pack\n\nTen resources for somebody new to land ownership and stewardship who is also trying to sort out an heirs' property title. Grouped the way a person would read them: what heirs' property is, what owning land asks of you, and who to call.\n\n## Heirs' property specifically\n\n1. [Homesteading fact manual](/library/documents/homesteading-fact-manual) — the plainest description of how undivided interests arise and what a partition sale does to a family.\n2. [Documented mechanisms](/library/documents/documented-mechanisms) — the named legal mechanisms behind Black land loss, with the paperwork each one runs on.\n3. [Comparative landlessness research](/library/documents/comparative-landlessness-research) — the scale of it, for anybody who needs to know they are not the only one.\n\n## Basic ownership and stewardship\n\n4. [Landowner comparison table](/library/documents/landowner-comparison-table) — what different ownership arrangements do and do not let you do.\n5. [Homestead acts](/library/documents/homestead-acts) — the history that set the pattern the rest of this pack describes.\n6. [Evidence base](/library/wiki/evidence-base) — the page to come back to; it links on to the sources behind each claim.\n\n## Broader context on why this matters\n\n7. [Why five million](/library/wiki/why-five-million) — the goal the rest of the work is measured against.\n8. [Black population and land access](/library/documents/black-population-land-access) — where land and people are, county by county.\n\n## Who to call\n\n9. The **Land Loss Prevention Project** (Durham, NC) — legal assistance for Black landowners facing land loss, including heirs' property title work. In the [organizations table](/library/datasets/organizations).\n10. The **Federation of Southern Cooperatives** — cooperative and land-retention support across the South, also in the [organizations table](/library/datasets/organizations).\n\n## What this pack does not have\n\nThere is no plain-language, step-by-step guide to clearing a title in the library — the documents describe the problem and the organizations do the work, but nothing walks a family through the filings. That is worth sourcing."
+      }
+    },
+    {
+      "text": "Proposed a page, **Heirs' property starter pack**, with all ten on it and every item linked: three on heirs' property itself, three on what owning land asks of you, two on the wider picture, and two organizations — the [Land Loss Prevention Project](/library/datasets/organizations) in Durham, which does exactly this legal work, and the Federation of Southern Cooperatives. The one gap I recorded on the page: nothing here walks a family through the filings to clear a title."
+    }
+  ]
+}

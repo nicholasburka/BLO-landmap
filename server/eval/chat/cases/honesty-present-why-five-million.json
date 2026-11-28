@@ -1,0 +1,53 @@
+{
+  "id": "honesty-present-why-five-million",
+  "tags": [
+    "page",
+    "honesty-present"
+  ],
+  "prompt": "is there a page that explains the five million dollar ask?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mustMatch": [
+        "\\]\\(/"
+      ],
+      "mentions": [
+        "Why five million"
+      ],
+      "maxChars": 900
+    },
+    "presence": "present",
+    "entity": "Why five million"
+  },
+  "oracle": [
+    {
+      "tool": "search_library",
+      "input": {
+        "query": "why five million"
+      }
+    },
+    {
+      "tool": "read_page",
+      "input": {
+        "slug": "why-five-million"
+      }
+    },
+    {
+      "text": "Yes — [Why five million](/library/wiki/why-five-million). It reads the budget memo filed as [Why five million](/library/documents/why-five-million-memo): the $5 million is one line of a six-item budget, and the page pairs what each dollar buys, plus the non-monetary asks, with the memo's own essay on why a sum that size is structurally hard for this organisation to raise. Every figure on the page is the memo's."
+    }
+  ]
+}

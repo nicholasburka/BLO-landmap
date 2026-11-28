@@ -1,0 +1,47 @@
+{
+  "id": "rule-8-link-what-you-name",
+  "tags": [
+    "page",
+    "honesty-present"
+  ],
+  "prompt": "what do we have on the seed catalog?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mustMatch": [
+        "\\]\\(/"
+      ],
+      "mentions": [
+        "Seed Catalog"
+      ],
+      "maxChars": 1200
+    },
+    "presence": "present",
+    "entity": "Seed Catalog"
+  },
+  "oracle": [
+    {
+      "tool": "search_library",
+      "input": {
+        "query": "seed catalog"
+      }
+    },
+    {
+      "text": "Three things, all linked. The [Seed Catalog](/library/wiki/seed-catalog) page is the hub: a ten-variety launch line for indoor gardens, balconies, rooftops and small outdoor spaces. Behind it sit the [BLO 10-Seed Launch Catalog](/library/documents/seed-launch-catalog), which is the catalog itself, and the essay [Cultural Connections in the BLO Seed Catalog](/library/documents/seed-catalog-cultural-connections) on why those ten varieties. There is also a working note, [BLO Research on Veggies](/library/notes/veggies-research-program)."
+    }
+  ]
+}

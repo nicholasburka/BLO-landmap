@@ -5,6 +5,7 @@ import {
   getDailyAggregates,
   getThemeCounts,
   getRecent,
+  getProviderBreakdown,
   persistenceMode,
 } from '../services/usageStore.js'
 import { DASHBOARD_HTML, DASHBOARD_CSS, DASHBOARD_JS } from './dashboardAssets.js'
@@ -23,10 +24,11 @@ function clampDays(raw: unknown): number {
 router.get('/api/usage', requireInternalUser, async (req, res) => {
   const days = clampDays(req.query.days)
   try {
-    const [daily, themes, recent] = await Promise.all([
+    const [daily, themes, recent, providers] = await Promise.all([
       getDailyAggregates(days),
       getThemeCounts(days),
       getRecent(50),
+      getProviderBreakdown(days),
     ])
     res.json({
       generatedAt: new Date().toISOString(),
@@ -36,6 +38,7 @@ router.get('/api/usage', requireInternalUser, async (req, res) => {
       daily,
       themes,
       recent,
+      providers,
     })
   } catch (err: any) {
     console.error('[usage] query failed:', err?.message || err)

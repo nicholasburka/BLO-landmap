@@ -30,6 +30,7 @@ import {
   sendMessage,
   ChatStreamError,
   type Chat,
+  type ChatDoneEvent,
   type ChatEvent,
   type ChatMessage,
   type ChatToolCall,
@@ -58,7 +59,7 @@ const PROPOSAL: ChatToolCall = {
 }
 
 /** `sendMessage` as the page sees it: a scripted list of events, then done. */
-function streams(events: ChatEvent[], done = { type: 'done' as const, chatId: 1, messageId: 9, userMessageId: 8 }) {
+function streams(events: ChatEvent[], done: ChatDoneEvent = { type: 'done', chatId: 1, messageId: 9, userMessageId: 8 }) {
   mockedSend.mockImplementation(async (_chatId, _text, onEvent) => {
     for (const event of events) onEvent(event)
     return done
@@ -91,6 +92,28 @@ describe('threads', () => {
     expect(chat$.currentChat.value).toEqual(THREAD)
     expect(chat$.messages.value).toHaveLength(2)
     expect(chat$.messagesLoading.value).toBe(false)
+  })
+
+  /**
+   * P16-13 — a thread loaded from the server carries the same provenance a
+   * live turn does. The composable needs no plumbing for this: `served` is
+   * now a field of `ChatMessage` itself (`src/lib/libraryChat.ts`), so
+   * whatever `getChat` hands back rides straight onto `messages.value`.
+   */
+  it('keeps a loaded message’s provenance, not only a live turn’s', async () => {
+    const served = {
+      model: 'tinfoil/deepseek-v4-1-flash',
+      provider: 'coop',
+      servedModel: 'tinfoil/deepseek-v4-1-flash',
+      servedProvider: 'coop',
+      fellBack: false,
+    }
+    const stored: ChatMessage[] = [
+      { id: 1, role: 'user', text: 'how many organizations are in Georgia?', toolCalls: [], citations: [], createdAt: 'a' },
+      { id: 2, role: 'assistant', text: 'Two organizations [1].', toolCalls: [], citations: [], createdAt: 'b', served },
+    ]
+    const chat$ = await openThread(THREAD, stored)
+    expect(chat$.messages.value[1].served).toEqual(served)
   })
 
   it('starts a new thread and puts it at the top of the list', async () => {
@@ -251,6 +274,74 @@ describe('a turn', () => {
     expect(chat$.messages.value[1]).toMatchObject({ id: 12, text: honesty, pending: false })
     expect(chat$.error.value).toBe('The answering model is not configured on the server.')
     expect(chat$.streaming.value).toBe(false)
+  })
+
+  /**
+   * P16-6 — the turn says who answered it.
+   *
+   * Kept on the message rather than rendered: P16-13 is the line on the page,
+   * and it needs this for a thread loaded from the server as well as for the
+   * turn in flight.
+   */
+  it('keeps who answered on the message', async () => {
+    const chat$ = await openThread()
+    const served = {
+      model: 'tinfoil/deepseek-v4-1-flash',
+      provider: 'coop',
+      servedModel: 'claude-sonnet-5',
+      servedProvider: 'anthropic',
+      fellBack: true,
+    }
+    streams([{ type: 'text', text: 'Two organizations [1].' }], {
+      type: 'done',
+      chatId: 1,
+      messageId: 9,
+      userMessageId: 8,
+      served,
+    })
+    await chat$.send('how many organizations are in Georgia?')
+    expect(chat$.messages.value[1]).toMatchObject({ id: 9, served })
+  })
+
+  /**
+   * P16-26 follow-up — the reader sees the restored text live, not only on reload.
+   *
+   * The `text` events applied while the turn streamed are the model's own,
+   * unlinked; `done.text` is the final, restored answer, and the composable
+   * replaces what it had assembled with it.
+   */
+  it('replaces the streamed text with the restored answer the done event carries', async () => {
+    const chat$ = await openThread()
+    streams([{ type: 'text', text: 'The Organizations table lists three of them [1].' }], {
+      type: 'done',
+      chatId: 1,
+      messageId: 9,
+      userMessageId: 8,
+      text: 'The [Organizations](/library/organizations) table lists three of them [1].',
+    })
+    await chat$.send('who is in the organizations table?')
+    expect(chat$.messages.value[1].text).toBe('The [Organizations](/library/organizations) table lists three of them [1].')
+  })
+
+  it('keeps the streamed text when an older server sends a done event with none', async () => {
+    const chat$ = await openThread()
+    streams([{ type: 'text', text: 'Partition sales are the mechanism most often named [1].' }])
+    await chat$.send('what causes land loss?')
+    expect(chat$.messages.value[1].text).toBe('Partition sales are the mechanism most often named [1].')
+  })
+
+  it('restores the question when a paused allowance stored nothing (P16-6)', async () => {
+    const chat$ = await openThread()
+    const allowance =
+      'The assistant’s monthly allowance with its provider is used up. Nothing was lost — your question is still in the box.'
+    mockedSend.mockRejectedValue(new ChatStreamError(allowance, 'provider-budget'))
+    await chat$.send('what is in Shelby?')
+    // Still in the box, exactly as the sentence says.
+    expect(chat$.unsentText.value).toBe('what is in Shelby?')
+    expect(chat$.messages.value).toEqual([])
+    // This page is an admin's in this suite, so the banner is the admin's
+    // sharper line; the reader's own sentence is `ask.spec.ts`'s case.
+    expect(chat$.error.value).toMatch(/allowance for this cycle is spent/)
   })
 
   it('takes the question back when the server stored nothing', async () => {

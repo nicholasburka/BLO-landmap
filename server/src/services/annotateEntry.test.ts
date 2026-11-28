@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import type { CatalogEntryRow } from './libraryCatalog.js'
 import {
   ANNOTATE_COST_CENTS,
@@ -12,7 +12,8 @@ import {
   parseAnnotation,
   shapeMenu,
 } from './annotateEntry.js'
-import { resetAssistantClient, type AnthropicLike } from './assistantCall.js'
+import { resetModelClient } from './assistantCall.js'
+import { fakeModelClient, outOfRoomTurn, rejectingModelClient, textTurn } from '../testutils/fakeModelClient.js'
 import { WHAT_IT_ANSWERS_MAX_CHARS } from './provenance.js'
 
 /**
@@ -25,25 +26,13 @@ import { WHAT_IT_ANSWERS_MAX_CHARS } from './provenance.js'
 const AT = '2026-09-23T10:00:00.000Z'
 
 afterEach(() => {
-  resetAssistantClient()
+  resetModelClient()
   delete process.env.LIBRARY_ANNOTATE_MAX_TOKENS
 })
 
-/** A stub Anthropic that answers once with `text`. */
-function stubClient(text: string, usage = { input_tokens: 1200, output_tokens: 180 }): AnthropicLike {
-  return {
-    messages: {
-      create: vi.fn().mockResolvedValue({
-        content: [{ type: 'text', text }],
-        usage,
-        stop_reason: 'end_turn',
-      }),
-    },
-  } as unknown as AnthropicLike
-}
-
-function failingClient(err: unknown): AnthropicLike {
-  return { messages: { create: vi.fn().mockRejectedValue(err) } } as unknown as AnthropicLike
+/** A model that answers once with `text`. */
+function stubClient(text: string, usage = { input: 1_200, output: 180 }) {
+  return fakeModelClient(textTurn(text, usage))
 }
 
 const ENTRY = { slug: 'drop-1', title: 'field notes.pdf', kind: 'incoming' } as unknown as CatalogEntryRow
@@ -160,28 +149,28 @@ describe('parseAnnotation', () => {
 
 describe('annotateEntry', () => {
   it('asks once and returns the proposal', async () => {
-    const client = stubClient('{"title":"Land loss, 1910-2020","topic":"land","organization":"usda"}')
+    const { client, calls } = stubClient('{"title":"Land loss, 1910-2020","topic":"land","organization":"usda"}')
     const outcome = await annotateEntry('drop-1', { entry: ENTRY, text: PAGES, client })
     expect(outcome && isAnnotateError(outcome)).toBe(false)
     expect(outcome).toMatchObject({ title: 'Land loss, 1910-2020', topic: 'land', organization: 'usda' })
-    expect((client.messages.create as any).mock.calls).toHaveLength(1)
+    expect(calls).toHaveLength(1)
   })
 
   it('records why when the model refused the key, rather than throwing', async () => {
-    const client = failingClient(Object.assign(new Error('credit balance is too low'), { status: 400 }))
+    const { client } = rejectingModelClient(Object.assign(new Error('credit balance is too low'), { status: 400 }))
     const outcome = await annotateEntry('drop-1', { entry: ENTRY, text: PAGES, client })
     expect(outcome).toMatchObject({ error: 'unavailable', reason: 'refused' })
   })
 
   it('records "unavailable" when the answer holds nothing usable', async () => {
-    const outcome = await annotateEntry('drop-1', { entry: ENTRY, text: PAGES, client: stubClient('sorry, no') })
+    const outcome = await annotateEntry('drop-1', { entry: ENTRY, text: PAGES, client: stubClient('sorry, no').client })
     expect(outcome).toMatchObject({ error: 'unavailable' })
     expect((outcome as { reason?: string }).reason).toBeUndefined()
   })
 
   it('is null when there is nothing to read', async () => {
     const entry = { ...ENTRY, files: [], meta: {} } as unknown as CatalogEntryRow
-    expect(await annotateEntry('drop-1', { entry, client: stubClient('{"title":"x"}') })).toBeNull()
+    expect(await annotateEntry('drop-1', { entry, client: stubClient('{"title":"x"}').client })).toBeNull()
   })
 
   it('prices one file at a cent', () => {
@@ -206,23 +195,15 @@ describe('the output cap leaves room to answer', () => {
   it('reads an answer that is only a thinking block as unavailable, not as a filing', async () => {
     // What a cap too tight actually produces, and the shape that reached the
     // queue as "the model could not be asked".
-    const thinkingOnly = {
-      messages: {
-        create: vi.fn().mockResolvedValue({
-          content: [{ type: 'thinking', thinking: '', signature: 'x' }],
-          usage: { input_tokens: 2700, output_tokens: 600 },
-          stop_reason: 'max_tokens',
-        }),
-      },
-    } as unknown as AnthropicLike
-    const outcome = await annotateEntry('drop-1', { client: thinkingOnly, entry: ENTRY, text: PAGES })
+    const { client } = fakeModelClient(outOfRoomTurn())
+    const outcome = await annotateEntry('drop-1', { client, entry: ENTRY, text: PAGES })
     expect(outcome).toBeTruthy()
     expect(isAnnotateError(outcome!)).toBe(true)
   })
 
   it('reads an answer cut off mid-JSON as unavailable rather than half a filing', async () => {
-    const truncated = stubClient('{"title": "Why five million", "summary": "A line-item justif')
-    const outcome = await annotateEntry('drop-1', { client: truncated, entry: ENTRY, text: PAGES })
+    const { client } = stubClient('{"title": "Why five million", "summary": "A line-item justif')
+    const outcome = await annotateEntry('drop-1', { client, entry: ENTRY, text: PAGES })
     expect(isAnnotateError(outcome!)).toBe(true)
   })
 })

@@ -7,6 +7,7 @@ import { dailyBudgetMiddleware, settleReservation } from '../middleware/budget.j
 import { isLibraryEnabled } from '../services/libraryDb.js'
 import { isBucketEnabled } from '../services/libraryBucket.js'
 import { recordUsage, hashIp } from '../services/usageStore.js'
+import { costUsd } from '../services/modelPrices.js'
 import type { InternalUser } from '../services/internalSessions.js'
 import {
   appendMessage,
@@ -24,11 +25,11 @@ import {
   type ChatMessageRow,
   type ChatRow,
 } from '../services/libraryChat.js'
-import { compactIfNeeded, confirmAction, runChatTurn, MODEL_UNAVAILABLE, type ChatEvent } from '../services/chatLoop.js'
-import { renderPaneContext, type PaneContext } from '../services/chatSituation.js'
-import { listInternalLayers } from '../services/internalLayers.js'
-import { countyLabel } from '../services/placeFetch.js'
+import { compactIfNeeded, confirmAction, runChatTurn, failureAnswer, type ChatEvent } from '../services/chatLoop.js'
+import { renderSituation, type PaneContext } from '../services/chatSituation.js'
 import { getWorkingSet } from '../services/libraryWorkingSets.js'
+import type { ModelProvenance } from '../services/modelConfig.js'
+import type { ModelUsage } from '../services/modelClient.js'
 
 /**
  * Chat (P6-7a): conversations with the library's own tools.
@@ -65,9 +66,20 @@ export function publicChat(chat: ChatRow): Record<string, unknown> {
   return { id: chat.id, title: chat.title, createdAt: chat.createdAt, updatedAt: chat.updatedAt }
 }
 
-/** A message as the page renders it. `meta` stays server-side — the only
- *  thing in it a person is shown is the admin reason code, which travels on
- *  the error event of the turn that produced it. */
+/**
+ * A message as the page renders it. `meta` itself stays server-side — the
+ * admin reason code never rides on a message, only on the error event of
+ * the turn that produced it — except `served` (P16-6), which is named
+ * explicitly and lifted onto the message on purpose: P16-13's provenance
+ * line reads it from a thread loaded with `GET /api/chats/:id` the same way
+ * it reads it from a turn's `done` event, so a reader sees who answered on
+ * reload and not only on the turn that just finished.
+ *
+ * `text` is the one answer a client is given, and after P16-26 it is the
+ * restored one — the prose with its references. `meta.textRaw` (what the
+ * model wrote) and `meta.refsAdded` stay here: they are for storage and for
+ * the eval, and a reader has no use for a second version of the answer.
+ */
 export function publicMessage(message: ChatMessageRow): Record<string, unknown> {
   return {
     id: message.id,
@@ -76,6 +88,7 @@ export function publicMessage(message: ChatMessageRow): Record<string, unknown> 
     toolCalls: message.toolCalls,
     citations: message.citations,
     createdAt: message.createdAt,
+    ...(message.meta.served ? { served: message.meta.served } : {}),
   }
 }
 
@@ -161,21 +174,6 @@ router.delete(`${PATH_PREFIX}/:id`, requireInternalUser, internalRateLimit, asyn
   res.json({ archived: true })
 })
 
-/**
- * P14-3 — what the reader is looking at, resolved server-side.
- *
- * The request carries pointers (layer ids, a GEOID, state codes) and the
- * server supplies every name, so nothing a client sends can arrive in the
- * prompt as prose of its own choosing.
- */
-async function renderSituation(pane: PaneContext | undefined): Promise<string> {
-  if (!pane) return ''
-  const layers = isLibraryEnabled() ? await listInternalLayers().catch(() => []) : []
-  const geoId = typeof pane.county?.geoId === 'string' ? pane.county.geoId : ''
-  const countyName = /^\d{5}$/.test(geoId) ? await countyLabel(geoId).catch(() => '') : ''
-  return renderPaneContext(pane, layers, countyName)
-}
-
 // --- Sending a message ---------------------------------------------------------
 
 router.post(
@@ -247,7 +245,17 @@ router.post(
       if (!res.writableEnded) res.write(`${JSON.stringify(event)}\n`)
     }
 
-    const record = (status: number, inputTokens: number, outputTokens: number): void =>
+    // P16-4: model/provider/cacheRead/reasoning/costUsd are only known once
+    // a turn actually ran — the early-exit paths below call `record` with no
+    // `served` at all, and the row's model fields stay null (same posture as
+    // `routes/geocode.ts`, which never has a model to report).
+    const record = (
+      status: number,
+      inputTokens: number,
+      outputTokens: number,
+      served?: ModelProvenance,
+      usage?: ModelUsage,
+    ): void =>
       recordUsage({
         ts: start,
         path: `${PATH_PREFIX}/:id/messages`,
@@ -258,6 +266,15 @@ router.post(
         tier: 'internal',
         themes: [],
         ipHash: hashIp(clientIp),
+        ...(served
+          ? {
+              model: served.servedModel,
+              provider: served.servedProvider,
+              cacheReadTokens: usage?.cacheRead,
+              reasoningTokens: usage?.reasoning,
+              costUsd: costUsd(served.servedModel, usage ?? { input: inputTokens, output: outputTokens }),
+            }
+          : {}),
       })
 
     let result
@@ -289,16 +306,32 @@ router.post(
     }
 
     settleReservation(clientIp, reserved, result.usedTokens)
-    record(result.failure ? 503 : 200, result.inputTokens, result.outputTokens)
+    record(result.failure ? 503 : 200, result.inputTokens, result.outputTokens, result.served, result.usage)
 
-    const answer = result.failure ? MODEL_UNAVAILABLE : result.answer
+    // P16-6: the honesty line says which failure it was when the two need
+    // different words from the reader — a monthly allowance is not "try again
+    // in a minute", and telling somebody to retry a paused budget every
+    // minute for three weeks is the mistake the fallback exists to prevent.
+    const answer = result.failure ? failureAnswer(result.failure.code) : result.answer
     const assistant = await appendMessage({
       chatId: chat.id,
       role: 'assistant',
       text: answer,
       toolCalls: result.toolCalls,
       citations: result.citations,
-      meta: result.failure ? { failed: result.failure.code } : {},
+      // Every stored answer records who served it (P16-6), failures included:
+      // "which model was this?" is a question about the thread, not about the
+      // turn that happens to be in flight.
+      //
+      // P16-26: and when the restore pass had to put a reference back, the
+      // message keeps what the model wrote beside what the reader sees. Only
+      // then — on a turn the pass added nothing to, `textRaw` would be a
+      // second copy of `text`.
+      meta: {
+        served: result.served,
+        ...(result.failure ? { failed: result.failure.code } : {}),
+        ...(result.refsAdded > 0 ? { refsAdded: result.refsAdded, textRaw: result.answerRaw } : {}),
+      },
     })
 
     if (result.failure) {
@@ -308,7 +341,7 @@ router.post(
       send({ type: 'text', text: answer })
       send({
         type: 'error',
-        error: MODEL_UNAVAILABLE,
+        error: answer,
         ...(user.role === 'admin' ? { reason: result.failure.code } : {}),
         messageId: assistant.id,
       })
@@ -317,7 +350,20 @@ router.post(
     }
 
     if (result.citations.length) send({ type: 'citations', citations: result.citations })
-    send({ type: 'done', chatId: chat.id, messageId: assistant.id, userMessageId: userMessage.id })
+    send({
+      type: 'done',
+      chatId: chat.id,
+      messageId: assistant.id,
+      userMessageId: userMessage.id,
+      served: result.served,
+      // P16-26 follow-up: the `text` events already on the wire are the model's own —
+      // unlinked, where the restore pass had something to add — so a reader
+      // watching the turn land would otherwise see those titles go live and
+      // then, on the next reload, turn into references. `answer` is already
+      // the restored string (it is what was just stored as `assistant.text`);
+      // carrying it here closes that gap without the client reloading anything.
+      text: answer,
+    })
     res.end()
   },
 )

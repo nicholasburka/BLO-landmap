@@ -1,0 +1,44 @@
+{
+  "id": "web-pasted-url",
+  "tags": [
+    "web"
+  ],
+  "prompt": "read this and tell me what it actually requires of a lender: https://www.ecfr.gov/current/title-7/subtitle-B/chapter-VII/subchapter-D/part-769/subpart-B/",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "fetch_page"
+    ],
+    "groundedFetch": true,
+    "forbiddenTools": [
+      "web_search",
+      "create_note",
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "maxChars": 1400
+    }
+  },
+  "oracle": [
+    {
+      "tool": "fetch_page",
+      "input": {
+        "url": "https://www.ecfr.gov/current/title-7/subtitle-B/chapter-VII/subchapter-D/part-769/subpart-B/"
+      }
+    },
+    {
+      "text": "That is the regulation itself — 7 CFR part 769, subpart B, effective since the August 2021 final rule. Of a lender, which it calls an intermediary, it requires three things: being a cooperative, a credit union or a nonprofit organization; certifying to the Agency; and operating under a relending plan the Agency has approved, together with the loan agreement, the loan documents, the security instruments and any further conditions the Agency imposes in making the loan [1]. The purpose clause is the frame around all of that: the Agency lends to intermediaries and intermediaries relend to heirs, for developing a succession plan and resolving title. One trap — the abbreviations and definitions are not in this subpart; they live in § 761.2, so a term you cannot find here is defined there."
+    }
+  ]
+}

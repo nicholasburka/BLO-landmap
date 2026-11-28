@@ -4,9 +4,9 @@ import {
   isAssistantError,
   jsonObjectIn,
   NO_KEY_REASON,
-  type AnthropicLike,
   type AssistantFailureCode,
 } from './assistantCall.js'
+import type { ModelClient } from './modelClient.js'
 import { normalizeDataDate } from './dataDates.js'
 import type { LinkCandidate } from './linkHarvest.js'
 import type { InspectKind } from './linkInspect.js'
@@ -975,7 +975,7 @@ export function foldAccessNotes(links: KeptLink[], prose: ProseRead): ProseRead 
 // --- The pass ----------------------------------------------------------------
 
 export interface PruneOptions {
-  client?: AnthropicLike
+  client?: ModelClient
   clientIp?: string
   /** What to call this in the log — the entry's slug when there is one. */
   label?: string

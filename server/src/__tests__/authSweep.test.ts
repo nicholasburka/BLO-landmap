@@ -19,9 +19,9 @@ import { FakeS3 } from '../testutils/fakeS3.js'
  * shipping open; making a route public is a deliberate edit to PUBLIC.
  */
 
-// Env needed to *import* the app graph (haiku.ts constructs an Anthropic
-// client at module load; sessions derive HMACs from this secret).
-process.env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || 'test-key-not-real'
+// Env needed to *import* the app graph (sessions derive HMACs from this
+// secret). No ANTHROPIC_API_KEY is needed any more (P16-3): the model
+// client is built lazily on first call, not at module load.
 process.env.SESSION_HMAC_SECRET =
   process.env.SESSION_HMAC_SECRET || 'test-secret-0123456789abcdef0123456789abcdef'
 

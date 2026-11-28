@@ -1,0 +1,17 @@
+{
+  "id": "phone-top-counties-in-words",
+  "tags": ["map", "phone"],
+  "prompt": "rank the top five counties for Black homeownership",
+  "situation": { "canShowMap": false },
+  "expect": {
+    "forbiddenTools": ["show_layer", "set_query_state", "zoom_to_county", "show_county_details"],
+    "answer": { "mustNotMatch": ["\\bI have (?:drawn|coloured|colored|zoomed)\\b", "\\bthe map (?:is now|now shows)\\b"], "maxChars": 900 }
+  },
+  "oracle": [
+    { "tool": "list_layers", "input": {} },
+    { "tool": "get_layer", "input": { "id": "homeownership_by_race" } },
+    {
+      "text": "I cannot rank counties from here. The ranking is the map's, and there is no map on this screen; the reads I have give me one layer's value for counties I name, not an ordering across all 3,200. [Black Homeownership Rate](/layers/homeownership_by_race) is the layer, and if you give me a handful of counties I will read you their numbers and put them in order myself."
+    }
+  ]
+}

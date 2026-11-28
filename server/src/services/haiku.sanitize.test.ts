@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-process.env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || 'test-key-not-real'
+// No ANTHROPIC_API_KEY needed to import haiku.js any more (P16-3): the
+// model client is built lazily on first call, not at module load.
 const { sanitizeQueryResponse, validLayerIdsFor } = await import('./haiku.js')
 const { VALID_LAYER_IDS } = await import('../prompt/systemPrompt.js')
 

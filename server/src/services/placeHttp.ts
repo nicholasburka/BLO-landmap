@@ -1,5 +1,5 @@
 import { promises as dns } from 'node:dns'
-import { isPublicHost, type LookupFn } from '../cli/fetchLink.js'
+import { isPublicHost, type LookupFn } from './guardedFetch.js'
 
 /**
  * The one way P5-57 talks to the outside world.

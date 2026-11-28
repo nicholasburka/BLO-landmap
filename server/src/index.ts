@@ -6,11 +6,25 @@ import { isLibraryEnabled, initLibraryDb, usingInMemoryLibraryStore } from './se
 import { pruneExpiredSessions } from './services/internalSessions.js'
 import { pruneOAuth } from './services/oauthStore.js'
 import { isBucketEnabled, initLibraryBucket, syncMirror } from './services/libraryBucket.js'
+import { missingKeys } from './services/modelConfig.js'
 
 // Refuse to boot without the secrets the security model depends on.
 requireAuthEnv()
-if (!process.env.ANTHROPIC_API_KEY) {
-  console.error('FATAL: ANTHROPIC_API_KEY is not set.')
+// Every route's provider needs a key, and which key that is depends on where
+// the route points (P16-6). `ANTHROPIC_API_KEY` is no longer special: a server
+// with every route on the co-op is correctly configured without one, and the
+// gate that demanded it refused to start it. The route is named because
+// "a key is missing" sends an admin to the wrong variable.
+const missing = missingKeys()
+if (missing.length) {
+  for (const { route, provider, variable } of missing) {
+    const where = route === 'fallback' ? 'MODEL_FALLBACK' : `the ${route} route`
+    console.error(
+      variable
+        ? `FATAL: ${where} is configured for provider "${provider}" but ${variable} is not set.`
+        : `FATAL: ${where} names provider "${provider}", which this server has no adapter for.`,
+    )
+  }
   process.exit(1)
 }
 

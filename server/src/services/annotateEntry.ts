@@ -1,10 +1,9 @@
-import { askModel } from './askKb.js'
 import {
   callAssistant,
   isAssistantError,
   jsonObjectIn,
-  type AnthropicLike,
 } from './assistantCall.js'
+import type { ModelClient } from './modelClient.js'
 import { patchEntryManifest } from './entryManifest.js'
 import { clearKbIndex } from './kbSearch.js'
 import { getCatalogEntry, type CatalogEntryRow } from './libraryCatalog.js'
@@ -78,7 +77,9 @@ import { PURPOSES, SHAPES, TOPICS, isPurpose, isShape, isTopic, normalizeCategor
  * reasoning P5-62 used to raise `LIBRARY_PRUNE_MAX_TOKENS` 3,000 → 6,000, and
  * for the same underlying reason: the model does not know about our caps.
  *
- * Worth knowing: `askMaxTokens()` is 1,000 and shares this exposure. Left
+ * Worth knowing: Ask's cap (`LIBRARY_ASK_MAX_TOKENS`, 1,500) shares this
+ * exposure, as does every other route's since P16-6 put them all in
+ * `modelConfig.ts`. Left
  * alone deliberately — it is a different feature with its own budget line and
  * its own tests — but it is the next one to measure.
  */
@@ -364,8 +365,8 @@ export function parseAnnotation(raw: string, model: string, at: string): Annotat
 // --- The pass -------------------------------------------------------------
 
 export interface AnnotateOptions {
-  /** Tests pass a stub; nothing else passes anything. */
-  client?: AnthropicLike
+  /** Tests pass a fake; nothing else passes anything. */
+  client?: ModelClient
   /** The dropping user's IP: the spend is attributed to them (P5-41's
    *  reserve/settle), because the pass happens on their behalf. */
   clientIp?: string
@@ -388,18 +389,17 @@ export async function annotateEntry(slug: string, options: AnnotateOptions = {})
   if (!pages) return null
 
   const at = new Date().toISOString()
-  const model = askModel()
   const answer = await callAssistant({
     label: `annotation for ${slug}`,
     system: buildAnnotateSystemPrompt(),
     user: buildAnnotateUserMessage({ file: pages.file, text: pages.text, currentTitle: entry.title }),
     maxTokens: annotateMaxTokens(),
-    model,
     client: options.client,
     clientIp: options.clientIp,
   })
   if (isAssistantError(answer)) return { error: 'unavailable', at, reason: answer.code }
-  const annotation = parseAnnotation(answer.text, model, at)
+  // The model that ANSWERED, from the call itself (P16-6).
+  const annotation = parseAnnotation(answer.text, answer.model, at)
   if (!annotation) return { error: 'unavailable', at }
   return pages.basis ? { ...annotation, basis: pages.basis } : annotation
 }

@@ -424,6 +424,32 @@ export function queryRows(ds: ParsedDataset, q: RowsQuery): RowsPage {
   }
 }
 
+/** Distinct values of one column reported back to a model whose filter
+ *  matched nothing (P16-18). Twelve is enough to show it the spelling it got
+ *  wrong — `Tier 1`, not `1` — without pasting a column into a prompt. */
+export const VALUES_SEEN_MAX = 12
+
+/**
+ * The distinct values in one column, in file order, up to `max` (P16-18).
+ *
+ * One pass, stopped the moment it has enough: a 200,000-row file must not be
+ * walked to the end to report twelve values it found in the first twenty.
+ * Blank cells are skipped — "this column is sometimes empty" is what
+ * `summarizeColumn` is for, and a model matching on a value needs values.
+ * An unknown column is an empty list, not a throw: the caller has already
+ * validated the name, and this is a hint, never the answer.
+ */
+export function distinctColumnValues(ds: ParsedDataset, column: string, max = VALUES_SEEN_MAX): string[] {
+  const seen = new Set<string>()
+  for (const row of ds.rows) {
+    const value = (row[column] ?? '').trim()
+    if (!value || seen.has(value)) continue
+    seen.add(value)
+    if (seen.size >= max) break
+  }
+  return [...seen]
+}
+
 function firstParam(value: unknown): unknown {
   return Array.isArray(value) ? value[0] : value
 }

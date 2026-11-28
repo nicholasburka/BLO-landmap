@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { renderMarkdown, renderWikiMarkdown, isInternalHref } from '../renderMarkdown'
+import {
+  renderMarkdown,
+  renderWikiMarkdown,
+  isInternalHref,
+  referenceKind,
+  referenceAttributes,
+} from '../renderMarkdown'
 
 describe('renderMarkdown (LLM output sanitization)', () => {
   it('renders the markdown subset the LLM emits', () => {
@@ -230,5 +236,93 @@ describe('tables in an answer (P14-4)', () => {
   it('strips a handler smuggled into a cell', () => {
     const html = renderMarkdown('| a |\n| --- |\n| <td onclick="alert(1)">x</td> |')
     expect(html).not.toContain('onclick')
+  })
+})
+
+/**
+ * P16-26 — one way to refer to a thing, for the reader.
+ *
+ * An internal link is a reference wherever it is rendered: the title, a kind
+ * mark from `ref-<kind>`, and the path on hover. An external link keeps the
+ * hardened new-tab treatment and gets no mark — the two must not look alike.
+ */
+describe('a reference (P16-26)', () => {
+  it('reads the kind off the path', () => {
+    expect(referenceKind('/wiki/water-sources-brief')).toBe('page')
+    expect(referenceKind('/library/organizations?row=llpp')).toBe('row')
+    expect(referenceKind('/library/organizations/data?tab=x&row=llpp')).toBe('row')
+    expect(referenceKind('/library/heirs-property')).toBe('entry')
+    expect(referenceKind('/library/heirs-property/data')).toBe('entry')
+    expect(referenceKind('/views/tn-targets')).toBe('view')
+    expect(referenceKind('/?view=tn-targets')).toBe('view')
+    expect(referenceKind('/layers/pct_black')).toBe('layer')
+    expect(referenceKind('/?layers=pct_black')).toBe('layer')
+    expect(referenceKind('/sets/water')).toBe('set')
+    expect(referenceKind('/place?address=x')).toBe('place')
+    // An index is not a thing, and neither is somewhere else entirely.
+    expect(referenceKind('/wiki')).toBe('link')
+    expect(referenceKind('/search?q=x')).toBe('link')
+    expect(referenceKind('https://example.org/wiki/x')).toBe('link')
+    expect(referenceKind(null)).toBe('link')
+  })
+
+  it('marks every kind of internal link in an answer, and says the path on hover', () => {
+    const html = renderMarkdown('[Water sources brief](/wiki/water-sources-brief)')
+    expect(html).toContain('class="ref ref-page"')
+    expect(html).toContain('title="page · /wiki/water-sources-brief"')
+    expect(html).toContain('>Water sources brief</a>')
+
+    expect(renderMarkdown('[LLPP](/library/organizations?row=llpp)')).toContain('class="ref ref-row"')
+    expect(renderMarkdown('[Heirs](/library/heirs-property)')).toContain('class="ref ref-entry"')
+    expect(renderMarkdown('[TN targets](/views/tn-targets)')).toContain('class="ref ref-view"')
+    expect(renderMarkdown('[Percent Black](/layers/pct_black)')).toContain('class="ref ref-layer"')
+    expect(renderMarkdown('[Shelby](/place?geoid=47157)')).toContain('class="ref ref-place"')
+  })
+
+  it('renders the same reference on a wiki page, where it stays SPA-routable', () => {
+    const html = renderWikiMarkdown('See the [Water sources brief](/wiki/water-sources-brief).')
+    expect(html).toContain('class="ref ref-page"')
+    expect(html).toContain('title="page · /wiki/water-sources-brief"')
+    expect(html).not.toMatch(/target/)
+  })
+
+  it('leaves an external link exactly as it was: hardened, and no mark', () => {
+    const html = renderMarkdown('[BLO](https://blacklandownership.com)')
+    expect(html).toContain('target="_blank"')
+    expect(html).toContain('rel="noopener noreferrer"')
+    expect(html).not.toContain('class=')
+    expect(html).not.toContain('title=')
+  })
+
+  it('cannot be forged from the markdown: the class is ours, and an internal title is the path', () => {
+    // `class` is not in `ALLOWED_ATTR`, so a link that writes its own is
+    // stripped of it and renders no mark — an off-site link cannot be dressed
+    // up as a thing in the library. (Its `title` survives as the ordinary
+    // markdown tooltip it is, which without the class carries no mark.)
+    const html = renderMarkdown(
+      '<a href="https://evil.example" class="ref ref-page" title="page · /wiki/trusted">a thing</a>',
+    )
+    expect(html).not.toContain('class=')
+    expect(html).toContain('target="_blank"')
+
+    // An internal link carrying a title of its own has it replaced by the path.
+    const titled = renderMarkdown('[x](/wiki/a "a tooltip of my own")')
+    expect(titled).toContain('title="page · /wiki/a"')
+    expect(titled).not.toContain('a tooltip of my own')
+  })
+
+  it('gives a caller that knows the kind the mark for it', () => {
+    // A citation carries its own kind, and `/library/<slug>` cannot say which
+    // of three kinds of thing it is.
+    expect(referenceAttributes('/library/heirs-property', 'document')).toEqual({
+      class: 'ref ref-document',
+      title: 'document · /library/heirs-property',
+    })
+    expect(referenceAttributes('/wiki/a', 'wiki').class).toBe('ref ref-page')
+    expect(referenceAttributes('/sets/water', 'working-set').class).toBe('ref ref-set')
+    // An unknown kind falls back to the path's own reading.
+    expect(referenceAttributes('/wiki/a', 'something-new').class).toBe('ref ref-page')
+    // Nothing to say about the kind: the title is just the path.
+    expect(referenceAttributes('/search?q=x')).toEqual({ class: 'ref ref-link', title: '/search?q=x' })
   })
 })

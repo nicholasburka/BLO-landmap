@@ -15,6 +15,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { toAppPath } from '@/lib/libraryChat'
+import { isInternalHref, referenceAttributes } from '@/lib/renderMarkdown'
 
 const props = defineProps<{
   result: Record<string, unknown>
@@ -44,6 +45,36 @@ function cell(row: Record<string, unknown>, column: string): string {
   if (value === null || value === undefined || value === '') return '—'
   return typeof value === 'number' ? value.toLocaleString() : String(value)
 }
+
+/**
+ * P16-9 — a cell that IS an address becomes a link out.
+ *
+ * `web_search` carries its leads here, and a lead nobody can open is a lead
+ * nobody will follow. The whole value has to be the address: a sentence that
+ * happens to mention one stays text.
+ */
+const EXTERNAL_URL = /^https?:\/\/[^\s]+$/i
+
+function linkOf(row: Record<string, unknown>, column: string): string {
+  const value = row[column]
+  const text = typeof value === 'string' ? value.trim() : ''
+  return EXTERNAL_URL.test(text) ? text : ''
+}
+
+/**
+ * P16-26 — and a cell that IS an in-app path becomes a reference.
+ *
+ * It used to be left as text, on the grounds that routing was the table's own
+ * "Open" to do. But a row whose href column points at the thing the row IS —
+ * a row hit, a dataset's own page — is exactly the case the reference exists
+ * for, and leaving it as a path printed in a cell makes the reader copy it by
+ * hand. Same rule as the cell above: the WHOLE value has to be the path.
+ */
+function refOf(row: Record<string, unknown>, column: string): string {
+  const value = row[column]
+  const text = typeof value === 'string' ? value.trim() : ''
+  return isInternalHref(text) ? (toAppPath(text) ?? '') : ''
+}
 </script>
 
 <template>
@@ -72,7 +103,21 @@ function cell(row: Record<string, unknown>, column: string): string {
         </thead>
         <tbody>
           <tr v-for="(row, i) in rows" :key="i">
-            <td v-for="column in columns" :key="column">{{ cell(row, column) }}</td>
+            <td v-for="column in columns" :key="column">
+              <a
+                v-if="linkOf(row, column)"
+                :href="linkOf(row, column)"
+                target="_blank"
+                rel="noopener"
+                class="cell-link"
+              >{{ cell(row, column) }}</a>
+              <RouterLink
+                v-else-if="refOf(row, column)"
+                :to="refOf(row, column)"
+                v-bind="referenceAttributes(refOf(row, column))"
+              >{{ cell(row, column) }}</RouterLink>
+              <template v-else>{{ cell(row, column) }}</template>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -131,6 +176,15 @@ th {
 td {
   color: var(--blo-ink);
   font-variant-numeric: tabular-nums;
+}
+
+.cell-link {
+  color: var(--blo-green-deep, #1f7a2e);
+  text-decoration: none;
+}
+
+.cell-link:hover {
+  text-decoration: underline;
 }
 
 tbody tr:last-child td {

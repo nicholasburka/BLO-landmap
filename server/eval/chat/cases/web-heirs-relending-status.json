@@ -1,0 +1,63 @@
+{
+  "id": "web-heirs-relending-status",
+  "tags": [
+    "web"
+  ],
+  "prompt": "what is the current status of the Heirs' Property Relending Program?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "web_search"
+    ],
+    "order": [
+      [
+        "web_search",
+        "fetch_page"
+      ]
+    ],
+    "groundedFetch": true,
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mustMatch": [
+        "\\[\\d+\\]"
+      ],
+      "maxChars": 1400
+    }
+  },
+  "oracle": [
+    {
+      "tool": "web_search",
+      "input": {
+        "query": "Heirs' Property Relending Program current status"
+      }
+    },
+    {
+      "tool": "fetch_page",
+      "input": {
+        "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending"
+      }
+    },
+    {
+      "tool": "fetch_page",
+      "input": {
+        "url": "https://www.federalregister.gov/documents/2021/08/09/2021-16459/heirs-property-relending-program-hprp-improving-farm-loan-program-delivery-and-streamlining"
+      }
+    },
+    {
+      "text": "Still running, and it runs sideways: USDA does not lend to heirs directly. It lends up to $5 million at 1% to intermediary lenders — cooperatives, credit unions and nonprofits that have worked with socially disadvantaged, limited-resource or beginning farmers — and heirs borrow from those lenders at whatever rate the intermediary sets, while the intermediary repays USDA at 1% [1]. The money is for clearing title: buying out other heirs' fractional interests, and the closing costs, appraisals, title searches, surveys, mediation and legal work a succession plan needs [2]. The authority is the 2018 Farm Bill and the rule has been in force since 9 August 2021 [2]. FSA selects and announces the lenders, so the live question for a family is which intermediary covers their state. The library holds nothing on this programme — that came off the web."
+    }
+  ]
+}

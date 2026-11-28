@@ -1,5 +1,5 @@
 /**
- * Anthropic tool definitions for the PUBLIC MAP's prompt box (`POST /api/chat`).
+ * The tool definitions for the PUBLIC MAP's prompt box (`POST /api/chat`).
  *
  * Duplicated from src/lib/mapTools.ts for server-side use.
  * Keep in sync when adding/modifying tools.
@@ -10,14 +10,14 @@
  * ranking panel.
  */
 
-import type Anthropic from '@anthropic-ai/sdk'
+import type { ToolDefinition } from '../services/modelClient.js'
 import { MAP_TOOL_DEFINITIONS } from './mapToolDefinitions.js'
 
-const PUBLIC_MAP_ONLY: Anthropic.Messages.Tool[] = [
+const PUBLIC_MAP_ONLY: ToolDefinition[] = [
   {
     name: 'search_housing',
     description: 'Search for property listings (land for sale) in a specific county. Use this when the user asks about available housing, properties, or land in a location.',
-    input_schema: {
+    inputSchema: {
       type: 'object',
       properties: {
         county_name: { type: 'string', description: 'County name' },
@@ -29,7 +29,7 @@ const PUBLIC_MAP_ONLY: Anthropic.Messages.Tool[] = [
   {
     name: 'toggle_ranking_panel',
     description: 'Expand or collapse the county ranking panel (shows top-N counties by the current composite score).',
-    input_schema: {
+    inputSchema: {
       type: 'object',
       properties: {
         expanded: { type: 'boolean', description: 'true to expand, false to collapse' },
@@ -39,7 +39,7 @@ const PUBLIC_MAP_ONLY: Anthropic.Messages.Tool[] = [
   },
 ]
 
-export const TOOL_DEFINITIONS: Anthropic.Messages.Tool[] = [
+export const TOOL_DEFINITIONS: ToolDefinition[] = [
   ...MAP_TOOL_DEFINITIONS,
   ...PUBLIC_MAP_ONLY,
 ]

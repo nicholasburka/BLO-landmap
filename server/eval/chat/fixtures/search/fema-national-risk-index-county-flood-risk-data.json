@@ -1,0 +1,484 @@
+{
+  "capture": "BLO eval capture",
+  "recordedAt": "2026-11-27T14:48:53.977Z",
+  "query": "FEMA National Risk Index county flood risk data",
+  "q": "FEMA National Risk Index county flood risk data",
+  "url": "https://api.search.brave.com/res/v1/web/search?q=FEMA+National+Risk+Index+county+flood+risk+data&count=8&country=US&search_lang=en",
+  "status": 200,
+  "body": {
+    "type": "search",
+    "query": {
+      "original": "FEMA National Risk Index county flood risk data",
+      "show_strict_warning": false,
+      "is_navigational": true,
+      "is_news_breaking": false,
+      "spellcheck_off": false,
+      "country": "us",
+      "bad_results": false,
+      "should_fallback": false,
+      "postal_code": "",
+      "city": "",
+      "header_country": "",
+      "more_results_available": true,
+      "state": "",
+      "related_queries": [
+        "national risk index by county",
+        "fema national risk index data download",
+        "fema national risk index map",
+        "fema national risk index nri",
+        "fema national risk index 2025",
+        "national risk index technical documentation",
+        "fema risk assessment",
+        "national risk index by state",
+        "national risk index community report",
+        "fema national risk index interactive map"
+      ]
+    },
+    "mixed": {
+      "type": "mixed",
+      "main": [
+        {
+          "type": "web",
+          "index": 0,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 1,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 2,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 3,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 4,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 5,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 6,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 7,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 8,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 9,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 10,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 11,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 12,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 13,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 14,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 15,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 16,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 17,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 18,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 19,
+          "all": false
+        }
+      ],
+      "top": [],
+      "side": []
+    },
+    "web": {
+      "type": "search",
+      "results": [
+        {
+          "title": "National Risk Index Data | FEMA.gov",
+          "url": "https://www.fema.gov/about/openfema/data-sets/national-risk-index-data",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "The National Risk Index dataset <strong>helps illustrate the United States communities most at risk for 18 natural hazards</strong> which are avalanche, coastal flooding, cold wave, drought, earthquake, hail, heat wave, hurricane, ice storm, inland flooding, ...",
+          "page_age": "2026-01-06T00:00:00",
+          "profile": {
+            "name": "FEMA",
+            "url": "https://www.fema.gov/about/openfema/data-sets/national-risk-index-data",
+            "long_name": "fema.gov",
+            "img": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fema.gov",
+            "hostname": "www.fema.gov",
+            "favicon": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv",
+            "path": "› about  › openfema  › data-sets  › national-risk-index-data"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/31Y5W6c1yz6xHqAkSst53ikIZ6hMBVgN5On99_T74xk/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/ZmVtYS5nb3Yvc2l0/ZXMvZGVmYXVsdC9m/aWxlcy8yMDIwLTA0/L2ZlbWFfbG9nb19o/b3Jpem9udGFsLnBu/Zw",
+            "original": "https://www.fema.gov/sites/default/files/2020-04/fema_logo_horizontal.png",
+            "logo": true
+          },
+          "age": "January 6, 2026",
+          "cluster_type": "generic",
+          "cluster": [
+            {
+              "title": "General Disaster Information",
+              "url": "https://www.fema.gov/disaster",
+              "is_source_local": false,
+              "is_source_both": false,
+              "description": "&lt;iframe style=&quot;border: none; height: 100%; width: 100%;&quot; src=&quot;&quot;&gt;&lt;/iframe&gt; · Powered and protected by · Privacy",
+              "family_friendly": true
+            },
+            {
+              "title": "Current Disasters",
+              "url": "https://www.fema.gov/disaster/current",
+              "is_source_local": false,
+              "is_source_both": false,
+              "description": "Disasters can come in many forms. <strong>FEMA</strong> responds to all declared domestic disasters and emergencies, whether natural or man-made, including acts of terror.",
+              "family_friendly": true
+            },
+            {
+              "title": "All Disaster Declarations",
+              "url": "https://www.fema.gov/disaster/declarations",
+              "is_source_local": false,
+              "is_source_both": false,
+              "description": "&lt;iframe style=&quot;border: none; height: 100%; width: 100%;&quot; src=&quot;&quot;&gt;&lt;/iframe&gt; · Powered and protected by · Privacy",
+              "family_friendly": true
+            },
+            {
+              "title": "Individuals and Families",
+              "url": "https://www.fema.gov/assistance/individual",
+              "is_source_local": false,
+              "is_source_both": false,
+              "description": "<strong>FEMA</strong>’s Individual Assistance program gives support after some disasters. This helps with damage and losses that insurance does not pay for.",
+              "family_friendly": true
+            }
+          ],
+          "extra_snippets": [
+            "The National Risk Index dataset helps illustrate the United States communities most at risk for 18 natural hazards which are avalanche, coastal flooding, cold wave, drought, earthquake, hail, heat wave, hurricane, ice storm, inland flooding, landslide, lightning, strong wind, tornado, tsunami, volcanic activity, wildfire, and winter weather.",
+            "The National Risk Index data leverages available source data for natural hazard and community risk factors to develop a baseline risk measurement for each United States county and U.S.",
+            "Please note that upon clicking any of the available downloadable National Risk Index data sets hyperlinks, an automatic download will commence. Download times will vary depending on the size of the file and your connection. Some of the compressed zip file sizes vary from 39 MB and can range up to 411.09 MB. National Risk Index data terms and conditions and citation requirements can be found on the National Risk Index Census Tracts webpage.",
+            "For inquiries about the National Risk Index v1.20 data, please email FEMA-NRI@fema.dhs.gov. For media inquiries about this dataset, please email the FEMA Press Office at FEMA-Press-Office@fema.dhs.gov."
+          ]
+        },
+        {
+          "title": "National Risk Index for Natural Hazards | FEMA.gov",
+          "url": "https://www.fema.gov/flood-maps/products-tools/national-risk-index",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "The National Risk Index dataset <strong>provides information for communities most at risk to 18 different natural hazards</strong>. It offers a baseline risk measurement for expected annual loss, social vulnerability and community resilience at the Census tract ...",
+          "profile": {
+            "name": "FEMA",
+            "url": "https://www.fema.gov/flood-maps/products-tools/national-risk-index",
+            "long_name": "fema.gov",
+            "img": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fema.gov",
+            "hostname": "www.fema.gov",
+            "favicon": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv",
+            "path": "› flood-maps  › products-tools  › national-risk-index"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/31Y5W6c1yz6xHqAkSst53ikIZ6hMBVgN5On99_T74xk/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/ZmVtYS5nb3Yvc2l0/ZXMvZGVmYXVsdC9m/aWxlcy8yMDIwLTA0/L2ZlbWFfbG9nb19o/b3Jpem9udGFsLnBu/Zw",
+            "original": "https://www.fema.gov/sites/default/files/2020-04/fema_logo_horizontal.png",
+            "logo": true
+          },
+          "extra_snippets": [
+            "RAPT is the single entry point for users to access the National Risk Index data alongside other publicly available infrastructure, hazard and population data. ... An overhaul of the tsunami hazard using state/territory and U.S. Geological Survey data. An overhaul of the inland flooding hazard to incorporate pluvial as well as fluvial flood hazards.",
+            "The National Risk Index is an easy-to-use, interactive tool. It shows which communities are most at risk to 18 natural hazards.",
+            "The National Risk Index dataset provides information for communities most at risk to 18 different natural hazards. It offers a baseline risk measurement for expected annual loss, social vulnerability and community resilience at the Census tract or county level.",
+            "The National Risk Index data can be used to support resilience building efforts and ensures that resources go where they are needed most. Download and read fact sheets to learn how this resource can be used to support mitigation planning, hazard mitigation assistance and risk communication."
+          ]
+        },
+        {
+          "title": "National Risk Index v1.20 Technical Document",
+          "url": "https://www.fema.gov/sites/default/files/documents/fema_national-risk-index_technical-documentation.pdf",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "<strong>6-14 Figure 17: Avalanche Bayesian-Adjusted Historic Loss Ratio – Population</strong> ....................................... 6-15 Figure 18: Total Expected Annual Loss by County to Avalanche ........................................................ 6-17 Figure 19: Map of Counties Deemed Possible for ...",
+          "profile": {
+            "name": "FEMA",
+            "url": "https://www.fema.gov/sites/default/files/documents/fema_national-risk-index_technical-documentation.pdf",
+            "long_name": "fema.gov",
+            "img": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fema.gov",
+            "hostname": "www.fema.gov",
+            "favicon": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv",
+            "path": "› sites  › default  › files  › documents  › fema_national-risk-index_technical-documentation.pdf"
+          },
+          "content_type": "pdf",
+          "extra_snippets": [
+            "5-4 Table 6: Sample SHELDUS Peril Occurrence Data .............................................................................. 5-15 Table 7: Sample of County Urban-Rural Code Designations with Historic Loss Ratio usage Range 5-17 Table 8: Source Data Peril to National Risk Index Hazard Mapping...................................................",
+            "15.3. Inland Flooding Non-Spatial Data Processing ...................................................................... 15-3 · 15.3.1. | Historical Occurrence Count ......................................................................................",
+            "Appendix D – Fishnet Occurrence Count ........................................................................................... D-1 · Appendix E – Social Vulnerability Index .............................................................................................. E-1 · Appendix F – Community Resilience Variable Gathering: Technical Documentation ......................... F-1 ... Figure 1: Timeline of the Development of the National Risk Index ......................................................",
+            "6-14 Figure 17: Avalanche Bayesian-Adjusted Historic Loss Ratio – Population ....................................... 6-15 Figure 18: Total Expected Annual Loss by County to Avalanche ........................................................ 6-17 Figure 19: Map of Counties Deemed Possible for Coastal Flooding Occurrence ................................"
+          ]
+        },
+        {
+          "title": "National Risk Index Counties | Climate Mapping for Resilience and Adaptation",
+          "url": "https://resilience.climate.gov/datasets/FEMA::national-risk-index-counties/about",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "The National Risk Index data <strong>helps to illustrate the communities most at risk for 18 natural hazards across the United States and territories</strong>: avalanche, coastal flooding, cold wave, drought, earthquake, hail, heat wave, hurricane, ice storm, ...",
+          "page_age": "2021-11-01T00:00:00",
+          "profile": {
+            "name": "Climate",
+            "url": "https://resilience.climate.gov/datasets/FEMA::national-risk-index-counties/about",
+            "long_name": "resilience.climate.gov",
+            "img": "https://imgs.search.brave.com/3Gx_JNPKOfu_H2AAY2OUpX2ZzT80rLdFzCaA8rAAZLA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDZhZjcyMDZm/ZTQ1ZWM5OGIzMjRj/ODBmYTBiYTUyYTVi/YWZhNjM2NTNjMmE0/NWVhMDY2NGFkYTlj/ODNhMGY1Mi9yZXNp/bGllbmNlLmNsaW1h/dGUuZ292Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "creative_work",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "resilience.climate.gov",
+            "hostname": "resilience.climate.gov",
+            "favicon": "https://imgs.search.brave.com/3Gx_JNPKOfu_H2AAY2OUpX2ZzT80rLdFzCaA8rAAZLA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDZhZjcyMDZm/ZTQ1ZWM5OGIzMjRj/ODBmYTBiYTUyYTVi/YWZhNjM2NTNjMmE0/NWVhMDY2NGFkYTlj/ODNhMGY1Mi9yZXNp/bGllbmNlLmNsaW1h/dGUuZ292Lw",
+            "path": "› datasets  › FEMA::national-risk-index-counties  › about"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/u_9RABEhRX8MY-tBUkrH5jiaaJYOo2vDI9Ti31VHGHk/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/YXJjZ2lzLmNvbS9z/aGFyaW5nL3Jlc3Qv/Y29udGVudC9pdGVt/cy8zOTQ4NWU4MDM1/ZDQ0NmE1YmZmMDMy/NTk1MDhhZTM1NV8w/L2luZm8vdGh1bWJu/YWlsL3RodW1ibmFp/bDE2Nzk2MTk5NTk5/ODcucG5nP3c9NTAw",
+            "original": "https://www.arcgis.com/sharing/rest/content/items/39485e8035d446a5bff03259508ae355_0/info/thumbnail/thumbnail1679619959987.png?w=500",
+            "logo": false
+          },
+          "age": "November 1, 2021",
+          "creative_work": {
+            "name": "National Risk Index Counties",
+            "thumbnail": {
+              "src": "https://imgs.search.brave.com/8y9VQP11olbFRaM-yLaRPDZasOAJZXVyqjWXdzKWFaY/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/YXJjZ2lzLmNvbS9z/aGFyaW5nL3Jlc3Qv/Y29udGVudC9pdGVt/cy8zOTQ4NWU4MDM1/ZDQ0NmE1YmZmMDMy/NTk1MDhhZTM1NS9p/bmZvL3RodW1ibmFp/bC90aHVtYm5haWwx/Njc5NjE5OTU5OTg3/LnBuZw",
+              "original": "https://www.arcgis.com/sharing/rest/content/items/39485e8035d446a5bff03259508ae355/info/thumbnail/thumbnail1679619959987.png"
+            }
+          },
+          "extra_snippets": [
+            "The National Risk Index Counties feature layer contains county-level data for the Risk Index, Expected Annual Loss, Social Vulnerability, and Community Resilience. The National Risk Index data helps to illustrate the communities most at risk for 18 natural hazards across the United States and territories: avalanche, coastal flooding, cold wave, drought, earthquake, hail, heat wave, hurricane, ice storm, inland flooding, landslide, lightning, strong wind, tornado, tsunami, volcanic activity, wildfire, and winter weather.",
+            "Data for Social Vulnerability are provided by the U.S. Census Community Resilience Estimate, and data for Community Resilience are obtained from the University of South Carolina's Hazards and Vulnerability Research Institute’s 2020 Baseline Resilience Indicators for Communities. These obtained data were used to create a FEMA modified version of the Baseline Resilience Indicators for Communities for use in the National Risk Index dataset. The source of the boundaries for counties and Census tracts are based on the U.S."
+          ]
+        },
+        {
+          "title": "National Risk Index Counties | FEMA Disaster Resilience Hub",
+          "url": "https://resilience-fema.hub.arcgis.com/datasets/FEMA::national-risk-index-counties/about",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "The National Risk Index data <strong>helps to illustrate the communities most at risk for 18 natural hazards across the United States and territories</strong>: avalanche, coastal flooding, cold wave, drought, earthquake, hail, heat wave, hurricane, ice storm, ...",
+          "page_age": "2021-11-01T00:00:00",
+          "profile": {
+            "name": "Arcgis",
+            "url": "https://resilience-fema.hub.arcgis.com/datasets/FEMA::national-risk-index-counties/about",
+            "long_name": "resilience-fema.hub.arcgis.com",
+            "img": "https://imgs.search.brave.com/IegbD4R1DTV58dwC93bFNrfTB36eqdrtuP7G1Z6Jwr0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNjEyMGM1NjZk/ZDliNThjYTY4MWI2/MmFkYjhiMDI5ZDIx/ZDljYzUzMTMwYjQw/OTAyYjYxMjhjMGYx/NjJkYTA5Mi9yZXNp/bGllbmNlLWZlbWEu/aHViLmFyY2dpcy5j/b20v"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "creative_work",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "resilience-fema.hub.arcgis.com",
+            "hostname": "resilience-fema.hub.arcgis.com",
+            "favicon": "https://imgs.search.brave.com/IegbD4R1DTV58dwC93bFNrfTB36eqdrtuP7G1Z6Jwr0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNjEyMGM1NjZk/ZDliNThjYTY4MWI2/MmFkYjhiMDI5ZDIx/ZDljYzUzMTMwYjQw/OTAyYjYxMjhjMGYx/NjJkYTA5Mi9yZXNp/bGllbmNlLWZlbWEu/aHViLmFyY2dpcy5j/b20v",
+            "path": "› datasets  › FEMA::national-risk-index-counties  › about"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/u_9RABEhRX8MY-tBUkrH5jiaaJYOo2vDI9Ti31VHGHk/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/YXJjZ2lzLmNvbS9z/aGFyaW5nL3Jlc3Qv/Y29udGVudC9pdGVt/cy8zOTQ4NWU4MDM1/ZDQ0NmE1YmZmMDMy/NTk1MDhhZTM1NV8w/L2luZm8vdGh1bWJu/YWlsL3RodW1ibmFp/bDE2Nzk2MTk5NTk5/ODcucG5nP3c9NTAw",
+            "original": "https://www.arcgis.com/sharing/rest/content/items/39485e8035d446a5bff03259508ae355_0/info/thumbnail/thumbnail1679619959987.png?w=500",
+            "logo": false
+          },
+          "age": "November 1, 2021",
+          "creative_work": {
+            "name": "National Risk Index Counties",
+            "thumbnail": {
+              "src": "https://imgs.search.brave.com/8y9VQP11olbFRaM-yLaRPDZasOAJZXVyqjWXdzKWFaY/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/YXJjZ2lzLmNvbS9z/aGFyaW5nL3Jlc3Qv/Y29udGVudC9pdGVt/cy8zOTQ4NWU4MDM1/ZDQ0NmE1YmZmMDMy/NTk1MDhhZTM1NS9p/bmZvL3RodW1ibmFp/bC90aHVtYm5haWwx/Njc5NjE5OTU5OTg3/LnBuZw",
+              "original": "https://www.arcgis.com/sharing/rest/content/items/39485e8035d446a5bff03259508ae355/info/thumbnail/thumbnail1679619959987.png"
+            }
+          },
+          "extra_snippets": [
+            "The National Risk Index Counties feature layer contains county-level data for the Risk Index, Expected Annual Loss, Social Vulnerability, and Community Resilience. The National Risk Index data helps to illustrate the communities most at risk for 18 natural hazards across the United States and territories: avalanche, coastal flooding, cold wave, drought, earthquake, hail, heat wave, hurricane, ice storm, inland flooding, landslide, lightning, strong wind, tornado, tsunami, volcanic activity, wildfire, and winter weather.",
+            "Data for Social Vulnerability are provided by the U.S. Census Community Resilience Estimate, and data for Community Resilience are obtained from the University of South Carolina's Hazards and Vulnerability Research Institute’s 2020 Baseline Resilience Indicators for Communities. These obtained data were used to create a FEMA modified version of the Baseline Resilience Indicators for Communities for use in the National Risk Index dataset. The source of the boundaries for counties and Census tracts are based on the U.S.",
+            "For the Risk Index and Expected Annual Loss, values, scores and ratings can be viewed as a composite score for all hazards or individually for each of the 18 hazard types. ... U.S. Army Corps of Engineers’ Cold Regions Research and Engineering Laboratory · U.S. Census Bureau · U.S. Department of Agriculture's National Agricultural Statistics Service"
+          ]
+        },
+        {
+          "title": "National Risk Index Counties - Overview",
+          "url": "https://www.arcgis.com/home/item.html?id=39485e8035d446a5bff03259508ae355",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "The National Risk Index Counties feature layer <strong>contains county-level data for the Risk Index, Expected Annual Loss, Social Vulnerability, and Community Resilience</strong>. The National Risk Index data helps to illustrate the communities most at risk ...",
+          "profile": {
+            "name": "ArcGIS",
+            "url": "https://www.arcgis.com/home/item.html?id=39485e8035d446a5bff03259508ae355",
+            "long_name": "arcgis.com",
+            "img": "https://imgs.search.brave.com/DRI3URNjjOzRBzUvaAtUs6-0xHgpHPQh-60sS9CGj0M/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZGRmNTc0Y2Y5/YzEwNmU3MzU2MTAx/MGE1OTA2YzE2MzAy/MjU5ZGQ1YmNhMzQ4/ODQ3ODE4MTg0YzI1/NDlhM2VlMC93d3cu/YXJjZ2lzLmNvbS8"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "arcgis.com",
+            "hostname": "www.arcgis.com",
+            "favicon": "https://imgs.search.brave.com/DRI3URNjjOzRBzUvaAtUs6-0xHgpHPQh-60sS9CGj0M/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZGRmNTc0Y2Y5/YzEwNmU3MzU2MTAx/MGE1OTA2YzE2MzAy/MjU5ZGQ1YmNhMzQ4/ODQ3ODE4MTg0YzI1/NDlhM2VlMC93d3cu/YXJjZ2lzLmNvbS8",
+            "path": "› home  › item.html"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/-mrGGv58cs9RYh5fivsRkaR5uSuQvoeLGYJOvdrOrZY/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/YXJjZ2lzLmNvbS9z/aGFyaW5nL3Jlc3Qv/Y29udGVudC9pdGVt/cy8zOTQ4NWU4MDM1/ZDQ0NmE1YmZmMDMy/NTk1MDhhZTM1NS9p/bmZvL3RodW1ibmFp/bC90aHVtYm5haWwx/Njc5NjE5OTU5OTg3/LnBuZz9mPWpzb24",
+            "original": "https://www.arcgis.com/sharing/rest/content/items/39485e8035d446a5bff03259508ae355/info/thumbnail/thumbnail1679619959987.png?f=json",
+            "logo": false
+          },
+          "extra_snippets": [
+            "The National Risk Index Counties feature layer contains county-level data for the Risk Index, Expected Annual Loss, Social Vulnerability, and Community Resilience. The National Risk Index data helps to illustrate the communities most at risk for 18 natural hazards across the United States and territories.",
+            "As for the “Intersected Developed Area” data field, the value reported are similar those described above. The only difference is that, instead of the community boundary as whole, we intersect consider only a subset of the community’s area that is likely to contain buildings and people. For more details specific to each hazard type, please refer to Section 5.3 of our Technical Documentation (https://www.fema.gov/sites/default/files/documents/fema_national-risk-index_technical-documentation.pdf) and the Exposure subsection associated with any hazard of interest.",
+            "For more details regarding how we incorporate Social Vulnerability and Community Resilience into our Risk computations, please refer to Sections 2 and 3 of our Technical Documentation (https://www.fema.gov/sites/default/files/documents/fema_national-risk-index_technical-documentation.pdf). ... Item successfully created. ... ArcGIS Online is experiencing operational issues and has temporarily switched to read-only mode. Some capabilities may be limited. For the latest updates on when this will be resolved, visit the · ArcGIS Online Health Dashboard. ... Be cautious and keep your personal data safe.",
+            "For example, does the methodology differ between widespread hazards like heat waves and more localized hazards like riverine flooding? ... The methodology used to obtain “Exposure – Impacted Area (Sq Mi)” can differ across hazard types in the way that you describe. For some hazard types, like Heatwave, it represents that average intersected area between a community’s boundary and the historical event polygons obtained from our spatial source data that overlap it."
+          ]
+        },
+        {
+          "title": "December 2025 1 National Risk Index Data Version and Update Documentation",
+          "url": "https://www.fema.gov/sites/default/files/documents/fema_national-risk-index_data-version-update-documentation.pdf",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Learn more at https://www.fema.gov/flood-maps/products-tools/national-risk-index ... The Phase 1 release of the National Risk Index was on Nov. 16, 2020. The release contained the initial Risk Index, Expected Annual Loss, Social Vulnerability, and Community Resilience results for each county and Census tract in",
+          "page_age": "2025-12-01T00:00:00",
+          "profile": {
+            "name": "FEMA",
+            "url": "https://www.fema.gov/sites/default/files/documents/fema_national-risk-index_data-version-update-documentation.pdf",
+            "long_name": "fema.gov",
+            "img": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fema.gov",
+            "hostname": "www.fema.gov",
+            "favicon": "https://imgs.search.brave.com/kLVa5Tm_4ZHXgX-VSm3CZZuaWx7yXHWbt0h-jMSGbHw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmZmODc5ODIz/YjVlYzUzYWE3NWYz/MjE2ZWU1ODc0NDQy/MWQ0MWEzYzViNDVk/ZTk0MjUzODAzZDFl/NTJkODNlYS93d3cu/ZmVtYS5nb3Yv",
+            "path": "› sites  › default  › files  › documents  › fema_national-risk-index_data-version-update-documentation.pdf"
+          },
+          "age": "December 1, 2025",
+          "content_type": "pdf",
+          "extra_snippets": [
+            "Learn more at https://www.fema.gov/flood-maps/products-tools/national-risk-index ... The Phase 1 release of the National Risk Index was on Nov. 16, 2020. The release contained the initial Risk Index, Expected Annual Loss, Social Vulnerability, and Community Resilience results for each county and Census tract in",
+            "Learn more at https://www.fema.gov/flood-maps/products-tools/national-risk-index ... 2013 NCHS Urban-Rural Classification Scheme for Counties,11 and (2) all other counties (non-Large Central",
+            "Learn more at https://www.fema.gov/flood-maps/products-tools/national-risk-index ... The Geospatial Flood Risk Assessment is an internal Federal Emergency Management Agency product that divides · the country into a uniformly distributed grid and calculates an average annualized loss rate for flooding events",
+            "Learn more at https://www.fema.gov/flood-maps/products-tools/national-risk-index ... is then applied after Back testing to gradually adjust loss ratios in counties surrounding those that received an update"
+          ]
+        },
+        {
+          "title": "Natural Disaster Risk by County — FEMA National Risk Index",
+          "url": "https://disasterriskindex.com/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "The National Risk Index is a public dataset from the Federal Emergency Management Agency that <strong>rates every US county&#x27;s relative risk from 18 natural hazards</strong> — hurricanes, floods, wildfires, tornadoes, earthquakes, and more.",
+          "profile": {
+            "name": "Disasterriskindex",
+            "url": "https://disasterriskindex.com/",
+            "long_name": "disasterriskindex.com",
+            "img": "https://imgs.search.brave.com/M-KHfDAzxp-BpjjEXFAXS2bkd1x1-5lh2p4mUqILSo4/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTI4YjNhNjg5/NjEyNWMyYWMxM2Y1/MDczY2JlODVkY2M5/ZmIwNGViZDU2NDhk/NTlkNDFjYWRlOWQx/MGU3MjlhZi9kaXNh/c3RlcnJpc2tpbmRl/eC5jb20v"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "disasterriskindex.com",
+            "hostname": "disasterriskindex.com",
+            "favicon": "https://imgs.search.brave.com/M-KHfDAzxp-BpjjEXFAXS2bkd1x1-5lh2p4mUqILSo4/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTI4YjNhNjg5/NjEyNWMyYWMxM2Y1/MDczY2JlODVkY2M5/ZmIwNGViZDU2NDhk/NTlkNDFjYWRlOWQx/MGU3MjlhZi9kaXNh/c3RlcnJpc2tpbmRl/eC5jb20v",
+            "path": ""
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/XPl8PH15jIvrYErbo4ZzeJ4B4oBn9zjeRyP_cFcUWXs/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9kaXNh/c3RlcnJpc2tpbmRl/eC5jb20vb2ctZGVm/YXVsdC5wbmc",
+            "original": "https://disasterriskindex.com/og-default.png",
+            "logo": false
+          },
+          "extra_snippets": [
+            "Free natural disaster risk data for every US county, powered by FEMA's National Risk Index. 3,232 US counties covered · v1.20 · Updated December 2025 ... FEMA tracks 18 natural hazard types. Click any to see the riskiest US counties. Avalanche Coastal Flood Cold Wave Drought Earthquake Hail Heat Wave Hurricane Ice Storm Riverine Flood Landslide Lightning Strong Wind Tornado Tsunami Volcanic Activity Wildfire Winter Weather",
+            "And they're county-level: a Very High flood county still contains homes that will never flood. That makes the index best for comparing places and spotting which hazards deserve your attention, and worst for judging a specific address. This site publishes FEMA's numbers as-is and adds navigation, per-county disaster history, and human-written guides. Start with how the index works, or browse the hazard guides for what each risk means in practice and how to prepare. All risk data comes from the FEMA National Risk Index (NRI) v1.20, released December 2025 under OpenFEMA's public-domain terms.",
+            "The National Risk Index is a public dataset from the Federal Emergency Management Agency that rates every US county's relative risk from 18 natural hazards — hurricanes, floods, wildfires, tornadoes, earthquakes, and more."
+          ]
+        }
+      ],
+      "family_friendly": true
+    }
+  }
+}

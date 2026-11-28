@@ -73,6 +73,53 @@ Not a retry, not a raised timeout, not a skipped case.
 
 ---
 
+## Evals
+
+`server/eval/` holds two eval sets — `inspect/` for the link-inspection pass,
+`chat/` for the library chat. They are **scripts, not tests**, because every run
+is a real model call and costs money, and because a test cannot do their job at
+all: `chatLoop.test.ts` pins that the system prompt SAYS what it should and says
+nothing about whether the model acts on it. P13-5 found three defects that way,
+one of them a hard failure, and the suite was green through all of them.
+
+```bash
+cd server
+set -a; . ./.env; set +a                        # tsx does not load .env
+
+npm run eval:chat -- --fake oracle --runs 1     # free, offline, no model
+npm run eval:chat -- --dry-run --provider coop --model tinfoil/glm-5.3
+npm run eval:chat -- --provider anthropic --runs 3
+npm run eval:compare
+npm run eval:inspect -- --offline               # the inspect set's free half
+```
+
+**The offline halves ARE tests and run in `npm test`.** `eval/inspect/`'s
+harvest and golden tests, and `eval/chat/harness.test.ts` — which runs the whole
+chat corpus through the real loop twice, against an oracle fake and a text-only
+fake, and asserts every grader scores a right answer as right and a useless one
+as wrong. No network, no key, no spend: pg-mem for Postgres and a read-only S3
+over `server/library-data/` for the bucket (`eval/chat/library.ts`). The mirror
+is gitignored and may be absent; the harness says so and carries on, because the
+tool columns are about which tool was called rather than what came back.
+
+**Anything that can spend money must be a script.** Two mechanisms keep that
+true, and the second exists because the first was not enough:
+
+- `eval/chat/run.ts` runs `main()` only when it IS the command
+  (`import.meta.url === pathToFileURL(process.argv[1]).href`). While P16-10 was
+  being written, `harness.test.ts` imported one helper from it, the import ran
+  the eval under vitest, and two real Anthropic calls went out before anybody
+  noticed. A module that spends money when it is imported is a trap.
+- A paid run estimates its cost from a price table first and refuses anything
+  over $10 without `--yes`.
+
+A chat eval attempt also cannot write to the library: a write tool becomes a
+proposal and runs only on confirmation, the harness never confirms, and
+`assertNoWritePath()` refuses to start if any file under `eval/chat/` so much as
+imports the confirm path.
+
+---
+
 ## What is real and what is faked
 
 - **The network is faked, everything else is real.** `WorkingSetWorkspace.spec`

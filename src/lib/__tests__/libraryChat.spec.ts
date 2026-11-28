@@ -160,6 +160,46 @@ describe('sendMessage', () => {
     expect(released()).toBe(true)
   })
 
+  it('carries who answered on the done event (P16-6)', async () => {
+    const served = {
+      model: 'tinfoil/deepseek-v4-1-flash',
+      provider: 'coop',
+      servedModel: 'claude-sonnet-5',
+      servedProvider: 'anthropic',
+      fellBack: true,
+    }
+    const { res } = streamResponse([
+      `${JSON.stringify({ type: 'done', chatId: 1, messageId: 2, userMessageId: 1, served })}\n`,
+    ])
+    mockedFetch.mockResolvedValue(res)
+    const done = await sendMessage(1, 'hi', () => {})
+    expect(done.served).toEqual(served)
+  })
+
+  it('carries the restored answer on the done event (P16-26 follow-up)', async () => {
+    const restored = 'The [Organizations](/library/organizations) table lists three.'
+    const { res } = streamResponse([
+      `${JSON.stringify({ type: 'done', chatId: 1, messageId: 2, userMessageId: 1, text: restored })}\n`,
+    ])
+    mockedFetch.mockResolvedValue(res)
+    const done = await sendMessage(1, 'hi', () => {})
+    expect(done.text).toBe(restored)
+  })
+
+  it('treats an unrecognized field on a known event as safe to ignore, the way an unknown event type already is', async () => {
+    // The client whitelists event TYPES, not their keys (docs/CHAT.md §3) —
+    // a server ahead of this build can add a field here nobody has read yet
+    // and the event still comes through unharmed, same as `text` did before
+    // this page knew what it was.
+    const { res } = streamResponse([
+      `${JSON.stringify({ type: 'done', chatId: 1, messageId: 2, userMessageId: 1, somethingNewAndUnknown: 'future' })}\n`,
+    ])
+    mockedFetch.mockResolvedValue(res)
+    const events: ChatEvent[] = []
+    await expect(sendMessage(1, 'hi', e => events.push(e))).resolves.toMatchObject({ messageId: 2 })
+    expect(events.map(e => e.type)).toEqual(['done'])
+  })
+
   it('reads a terminal event that arrives without a trailing newline', async () => {
     const { res } = streamResponse(['{"type":"done","chatId":1,"messageId":2}'])
     mockedFetch.mockResolvedValue(res)
@@ -333,5 +373,57 @@ describe('openTargetFor', () => {
         toolCalls: [{ id: 'a1', tool: 'save_view', kind: 'write', status: 'proposed', summary: 'Save the map view', args: { name: 'Shelby' } }],
       }),
     ).toBeNull()
+  })
+})
+
+/**
+ * P16-9 — a web citation is a link out, never an "Open".
+ *
+ * `openTargetFor` already filters every candidate through `toAppPath`, so an
+ * off-site address cannot become an in-app route however its path reads. This
+ * pins that for the new citation kind, which is the one kind that is ALWAYS
+ * off-site.
+ */
+describe('openTargetFor and a web citation (P16-9)', () => {
+  const base: Pick<ChatMessage, 'text' | 'toolCalls' | 'citations'> = { text: '', toolCalls: [], citations: [] }
+
+  it('ignores it, even when its path reads like one of ours', () => {
+    const web = {
+      n: 2,
+      slug: 'farmers.gov',
+      kind: 'web',
+      title: 'Heirs Property Relending Program',
+      href: 'https://www.farmers.gov/place?geoid=47157',
+      url: 'https://www.farmers.gov/place?geoid=47157',
+      snippet: 'The second round began in March 2026.',
+      cited: true,
+    }
+    expect(openTargetFor({ ...base, text: 'The second round began [2].', citations: [web] })).toBeNull()
+  })
+})
+
+/**
+ * P16-26 — a reference the server restored is a link like any other.
+ *
+ * The stored answer is the restored one, so by the time this reads it the
+ * reference is ordinary markdown: nothing here knows, or needs to know, who
+ * wrote the link. Worth one case because the restore pass is the first thing
+ * that ever put a link into an answer the model had not written, and this
+ * function reads links out of that text to decide what **Open** opens.
+ */
+describe('openTargetFor and a restored reference (P16-26)', () => {
+  const base: Pick<ChatMessage, 'text' | 'toolCalls' | 'citations'> = { text: '', toolCalls: [], citations: [] }
+
+  it('opens the saved view a restored reference names', () => {
+    const target = openTargetFor({ ...base, text: 'Saved it as [Memphis siting](/views/memphis-siting).' })
+    expect(target).toEqual({
+      href: '/views/memphis-siting',
+      label: 'Open the saved view',
+      viewSlug: 'memphis-siting',
+    })
+  })
+
+  it('still offers nothing for a restored reference to an ordinary page', () => {
+    expect(openTargetFor({ ...base, text: 'See the [Water sources brief](/wiki/water-sources-brief).' })).toBeNull()
   })
 })

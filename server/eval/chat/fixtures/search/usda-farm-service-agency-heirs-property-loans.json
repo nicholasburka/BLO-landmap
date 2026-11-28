@@ -1,0 +1,478 @@
+{
+  "capture": "BLO eval capture",
+  "recordedAt": "2026-11-27T14:48:56.503Z",
+  "query": "USDA Farm Service Agency heirs property loans",
+  "q": "USDA Farm Service Agency heirs property loans",
+  "url": "https://api.search.brave.com/res/v1/web/search?q=USDA+Farm+Service+Agency+heirs+property+loans&count=8&country=US&search_lang=en",
+  "status": 200,
+  "body": {
+    "type": "search",
+    "query": {
+      "original": "USDA Farm Service Agency heirs property loans",
+      "show_strict_warning": false,
+      "is_navigational": false,
+      "is_news_breaking": false,
+      "spellcheck_off": false,
+      "country": "us",
+      "bad_results": false,
+      "should_fallback": false,
+      "postal_code": "",
+      "city": "",
+      "header_country": "",
+      "more_results_available": true,
+      "state": "",
+      "related_queries": []
+    },
+    "mixed": {
+      "type": "mixed",
+      "main": [
+        {
+          "type": "web",
+          "index": 0,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 1,
+          "all": false
+        },
+        {
+          "type": "videos",
+          "all": true
+        },
+        {
+          "type": "web",
+          "index": 2,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 3,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 4,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 5,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 6,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 7,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 8,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 9,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 10,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 11,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 12,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 13,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 14,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 15,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 16,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 17,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 18,
+          "all": false
+        }
+      ],
+      "top": [],
+      "side": []
+    },
+    "videos": {
+      "type": "videos",
+      "results": [
+        {
+          "type": "video_result",
+          "url": "https://m.youtube.com/watch?v=lrKtNxzKVo8&pp=ygUHI2ZydXNkYQ%3D%3D",
+          "title": "USDA FSA Loan Programs",
+          "description": "Share your videos with friends, family, and the world",
+          "fetched_content_timestamp": 1795477501,
+          "video": {},
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "m.youtube.com",
+            "hostname": "m.youtube.com",
+            "favicon": "https://imgs.search.brave.com/p0B86IaQr1YuFWzlQTuEltmxPAh7UzF2DpyN8i96T6M/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZTExOWJhZDk1/ZTUxZWUwYmE3NTg0/N2QzZjQwZjZhMTE5/ZTc1NWY5MzMwYjll/OTJhNTM3ZjdmZTMw/MzdlM2EwNC9tLnlv/dXR1YmUuY29tLw",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/_94zkIuulOo_79-f-qfLO5ixYTYyiLQgnfs3Dlke5m4/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS9s/ckt0Tnh6S1ZvOC9t/YXhyZXNkZWZhdWx0/LmpwZw",
+            "original": "https://i.ytimg.com/vi/lrKtNxzKVo8/maxresdefault.jpg"
+          }
+        },
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=h8pGcd_s69k",
+          "title": "How I’m buying farmland with a USDA loan - YouTube",
+          "description": "I used to think you had to buy land for all cash in this country. I was wrong! I’m using a USDA loan to secure this farmland in upstate New York, and will be...",
+          "age": "August 13, 2023",
+          "page_age": "2023-08-13T18:39:23",
+          "fetched_content_timestamp": 1726710793,
+          "video": {
+            "duration": "07:30",
+            "views": 37289,
+            "creator": "Alexandra Fasulo",
+            "publisher": "YouTube"
+          },
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/D3Nq03X78XEc-SrimPfkwNFT2KYOtzbYI1sF0HXsNVM/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS9o/OHBHY2RfczY5ay9t/YXhyZXNkZWZhdWx0/LmpwZz9zcXA9LW9h/eW13RW1DSUFLRU5B/RjhxdUtxUU1hOEFF/Qi1BSC1DWUFDMEFX/S0Fnd0lBQkFCR0ZZ/Z1h5aGxNQTg9JmFt/cDtycz1BT240Q0xD/V3otYkducnpWX3Fw/bHpuS0JWSk94dFU0/a2lB",
+            "original": "https://i.ytimg.com/vi/h8pGcd_s69k/maxresdefault.jpg?sqp=-oaymwEmCIAKENAF8quKqQMa8AEB-AH-CYAC0AWKAgwIABABGFYgXyhlMA8=&amp;rs=AOn4CLCWz-bGnrzV_qplznKBVJOxtU4kiA"
+          }
+        },
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=sxujRXiqPg4",
+          "title": "Getting Your Start on the Farm or Ranch with USDA Farm Service ...",
+          "description": "With: Kim Buchheit, USDA Farm Service Agency (Chadron, Neb.) and Jessica Groskopf, Agricultural Economist, Nebraska ExtensionUSDA Farm Service Agency sometim...",
+          "age": "February 18, 2022",
+          "page_age": "2022-02-18T17:32:41",
+          "fetched_content_timestamp": 1721659396,
+          "video": {
+            "duration": "01:01:41",
+            "views": 4140,
+            "creator": "Nebraska Center for Agricultural Profitability",
+            "publisher": "YouTube"
+          },
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/K1zkKBee86r3TGLmCjMq2wa-navn5rKRGQGvJn5POOE/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS9z/eHVqUlhpcVBnNC9t/YXhyZXNkZWZhdWx0/LmpwZz9zcXA9LW9h/eW13RW1DSUFLRU5B/RjhxdUtxUU1hOEFF/Qi1BSC1DWUFDMEFX/S0Fnd0lBQkFCR0dV/Z1hDaE9NQTg9JmFt/cDtycz1BT240Q0xB/bXJfMk5WV084aUFJ/bXlIc05ZeE4tTEtk/eEtB",
+            "original": "https://i.ytimg.com/vi/sxujRXiqPg4/maxresdefault.jpg?sqp=-oaymwEmCIAKENAF8quKqQMa8AEB-AH-CYAC0AWKAgwIABABGGUgXChOMA8=&amp;rs=AOn4CLAmr_2NVWO8iAImyHsNYxN-LKdxKA"
+          }
+        }
+      ],
+      "mutated_by_goggles": false
+    },
+    "web": {
+      "type": "search",
+      "results": [
+        {
+          "title": "Heirs' Property Relending Program (HPRP) | Farmers.gov",
+          "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Heirs may not use the loans for any land improvement, development purpose, acquisition or repair of buildings, acquisition of personal property, payment of operating costs, payment of finders’ fees, or similar costs. USDA&#x27;s Farm Service Agency can provide additional assistance through the farmer ownership and operating loan programs to assist heirs in financing other credit needs in conjunction with the Heirs’ Property loan provided by the intermediary.",
+          "page_age": "2026-05-19T14:53:59",
+          "profile": {
+            "name": "Farmers.gov",
+            "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending",
+            "long_name": "farmers.gov",
+            "img": "https://imgs.search.brave.com/IdyX7yYLWJeZswYsLcMT8xvi_RBWwIZByURbpSPMnHQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYmFmNmZmZTcx/NjVhODgyZGVmNmE2/ZTNlZTVkZTgxNTEw/MzNiODQxNTM5NDM3/ZDk4Y2Q0ZTA0Mjhi/ZjRhMWUzNS93d3cu/ZmFybWVycy5nb3Yv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "article",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "farmers.gov",
+            "hostname": "www.farmers.gov",
+            "favicon": "https://imgs.search.brave.com/IdyX7yYLWJeZswYsLcMT8xvi_RBWwIZByURbpSPMnHQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYmFmNmZmZTcx/NjVhODgyZGVmNmE2/ZTNlZTVkZTgxNTEw/MzNiODQxNTM5NDM3/ZDk4Y2Q0ZTA0Mjhi/ZjRhMWUzNS93d3cu/ZmFybWVycy5nb3Yv",
+            "path": "  › home  › working with us  › heirs’ property landowners  › heirs' property relending program"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/8CZb54AsE24ecWv51KGzaTO4F75yLFounPQiaL2YpWM/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/ZmFybWVycy5nb3Yv/c2l0ZXMvZGVmYXVs/dC9maWxlcy8yMDIx/LTA3L2Zhcm1lcnNn/b3YtaW1hZ2UxNDQw/eDQwMS10d29mYXJt/ZXJzLTA3LTI5LTIw/MjEtXzAuanBn",
+            "original": "https://www.farmers.gov/sites/default/files/2021-07/farmersgov-image1440x401-twofarmers-07-29-2021-_0.jpg",
+            "logo": false
+          },
+          "age": "May 19, 2026",
+          "article": {
+            "author": [
+              {
+                "type": "person",
+                "name": "United States Department of Agriculture"
+              }
+            ],
+            "date": "Jul 29, 2021"
+          },
+          "extra_snippets": [
+            "Rather than USDA providing the loan directly to producers, the loan is provided to intermediary lenders, who then relend the funds to producers like you. Intermediary lenders (cooperatives, credit unions, nonprofit organizations who have worked with socially disadvantaged, limited resource, or beginning farmers) can apply for loans up to $5 million at 1% interest. Farm Service Agency (FSA) will select and announce lenders. Heirs can apply directly to lenders for loans and assistance.",
+            "Heirs may not use the loans for any land improvement, development purpose, acquisition or repair of buildings, acquisition of personal property, payment of operating costs, payment of finders’ fees, or similar costs. USDA's Farm Service Agency can provide additional assistance through the farmer ownership and operating loan programs to assist heirs in financing other credit needs in conjunction with the Heirs’ Property loan provided by the intermediary.",
+            "For more information on these services, please email info@federation.coop or call (404) 765-0991 and ask about the USDA FSA Heirs' Property Relending Program. ... USDA Service Centers are locations where you can connect with Farm Service Agency, Natural Resources Conservation Service, or Rural Development employees for your business needs. Select your state and county below to ﬁnd your local service center and agency offices. ... Use the FSA Office Locator to book an appointment or contact your local FSA Farm Loan or Farm Program office.",
+            "The Heirs’ Property Relending Program (HPRP) aims can help you resolve heirs’ land ownership and succession issues on agricultural land."
+          ]
+        },
+        {
+          "title": "USDA Announces First Three Lenders for Heirs’ Property Relending Program | Farm Service Agency",
+          "url": "https://www.fsa.usda.gov/news-events/news/08-19-2022/usda-announces-first-three-lenders-heirs-property-relending-program-1",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Currently, <strong>more than $100 million of HPRP funding is available for these competitive loans</strong>. Heirs’ property is family land that has been passed down to descendants without a will or deed to prove ownership. Without proof of ownership, it may become difficult for heirs to obtain federal benefits ...",
+          "profile": {
+            "name": "Farm Service Agency",
+            "url": "https://www.fsa.usda.gov/news-events/news/08-19-2022/usda-announces-first-three-lenders-heirs-property-relending-program-1",
+            "long_name": "fsa.usda.gov",
+            "img": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fsa.usda.gov",
+            "hostname": "www.fsa.usda.gov",
+            "favicon": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw",
+            "path": "› news-events  › news  › 08-19-2022  › usda-announces-first-three-lenders-heirs-property-relending-program-1"
+          },
+          "extra_snippets": [
+            "Currently, more than $100 million of HPRP funding is available for these competitive loans. Heirs’ property is family land that has been passed down to descendants without a will or deed to prove ownership. Without proof of ownership, it may become difficult for heirs to obtain federal benefits for farms and could force partition sales by third parties. Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help heirs find a resolution.",
+            "This may also include costs and fees associated with buying out fractional interests of other heirs in jointly owned property to clear the title, as well as closing costs, appraisals, title searches, surveys, preparing documents, mediation, and legal services. ... Are individuals or legal entities with authority to incur the debt and to resolve ownership and succession of a farm owned by multiple owners; Are a family member or heir-at-law related by blood or marriage to the previous owner of the property; Agree to complete a succession plan. These are loans, not grants, and will need to be paid back at interest rates set by the lenders.",
+            "Service Area: Producers in the states of: Alabama, Florida, Georgia, Louisiana, Mississippi and South Carolina · Contact: Christina Jennings, (612) 767-2114; and Dania Davy, (404) 765-0991 or info@federation.coop. Additionally, USDA will share information on farmers.gov/heirs/relending. FSA may be able to provide additional assistance through the farm ownership and operating loan programs to assist heirs in financing other credit needs in conjunction with a HPRP loan provided by an intermediary",
+            "have experience and capability in making and servicing agricultural and commercial loans that are similar in nature. If applications exceed the amount of available funds, FSA will prioritize applicants that both: have at least 10 years or more of experience with socially disadvantaged farmers; and · are located in states that have adopted a statute consisting of enactment or adoption of the Uniform Partition of Heirs Property Act (UPHPA) will receive first preference."
+          ]
+        },
+        {
+          "title": "Biden Administration to Invest $67 Million to Help Heirs Resolve Land Ownership and Succession Issues | Farm Service Agency",
+          "url": "https://www.fsa.usda.gov/news-events/news/08-04-2021/biden-administration-invest-67-million-help-heirs-resolve-land",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "TUALATIN, Oregon, July 29, 2021– ... <strong>$67 million in competitive loans through the new Heirs’ Property Relending Program (HPRP), which aims to help agricultural producers and landowners resolve heirs’ land ownership and succession issues. Intermediary lenders -- cooperatives, credit unions, and nonprofit organizations – can apply for loans up to $5 million at 1% interest</strong> once the Farm ...",
+          "profile": {
+            "name": "Farm Service Agency",
+            "url": "https://www.fsa.usda.gov/news-events/news/08-04-2021/biden-administration-invest-67-million-help-heirs-resolve-land",
+            "long_name": "fsa.usda.gov",
+            "img": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fsa.usda.gov",
+            "hostname": "www.fsa.usda.gov",
+            "favicon": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw",
+            "path": "› news-events  › news  › 08-04-2021  › biden-administration-invest-67-million-help-heirs-resolve-land"
+          },
+          "extra_snippets": [
+            "TUALATIN, Oregon, July 29, 2021– The U.S. Department of Agriculture (USDA) is providing $67 million in competitive loans through the new Heirs’ Property Relending Program (HPRP), which aims to help agricultural producers and landowners resolve heirs’ land ownership and succession issues. Intermediary lenders -- cooperatives, credit unions, and nonprofit organizations – can apply for loans up to $5 million at 1% interest once the Farm Service Agency (FSA) opens the two-month signup window in late August.",
+            "After FSA selects lenders, heirs can apply directly to those lenders for loans and assistance. Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution to these issues. “While those affected are in all geographic and cultural areas, many Black farmers and other groups who have experienced historic discrimination have inherited heirs’ property,” said Josh Hanning, Acting State Executive Director for FSA in Oregon.",
+            "Eligible Lenders To be eligible, intermediary lenders must be certified as a community development financial institution and have experience and capability in making and servicing agricultural and commercial loans that are similar in nature. If applications exceed the amount of available funds, those applicants with at least 10 years or more of experience with socially disadvantaged farmers that are located in states that have adopted a statute consisting of enactment or adoption of the Uniform Partition of Heirs Property Act (UPHPA) will receive first preference.",
+            "This may also include costs and fees associated with buying out fractional interests of other heirs in jointly-owned property to clear the title, as well as closing costs, appraisals, title searches, surveys, preparing documents, mediation, and legal services. Heirs may not use loans for any land improvement, development purpose, acquisition or repair of buildings, acquisition of personal property, payment of operating costs, payment of finders’ fees, or similar costs. Intermediary lenders will make loans to heirs who: • Are individuals or legal entities with authority to incur the debt and to resolve ownership and succession of a farm owned by multiple owners; • Are a family member or heir-at-law related by blood or marriage to the previous owner of the property; • Agree to complete a succession plan."
+          ]
+        },
+        {
+          "title": "Biden Administration to Invest $67 Million to Help Heirs Resolve Land Ownership and Succession Issues | Farm Service Agency",
+          "url": "https://www.fsa.usda.gov/news-events/news/08-12-2021/biden-administration-invest-67-million-help-heirs-resolve-land",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "MADISON, WI, August 12, 2021– ... <strong>$67 million in competitive loans through the new Heirs’ Property Relending Program (HPRP), which aims to help agricultural producers and landowners resolve heirs’ land ownership and succession issues. Intermediary lenders -- cooperatives, credit unions, and nonprofit organizations – can apply for loans up to $5 million at 1% interest</strong> once the Farm ...",
+          "profile": {
+            "name": "Farm Service Agency",
+            "url": "https://www.fsa.usda.gov/news-events/news/08-12-2021/biden-administration-invest-67-million-help-heirs-resolve-land",
+            "long_name": "fsa.usda.gov",
+            "img": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fsa.usda.gov",
+            "hostname": "www.fsa.usda.gov",
+            "favicon": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw",
+            "path": "› news-events  › news  › 08-12-2021  › biden-administration-invest-67-million-help-heirs-resolve-land"
+          },
+          "extra_snippets": [
+            "MADISON, WI, August 12, 2021– The U.S. Department of Agriculture (USDA) is providing $67 million in competitive loans through the new Heirs’ Property Relending Program (HPRP), which aims to help agricultural producers and landowners resolve heirs’ land ownership and succession issues. Intermediary lenders -- cooperatives, credit unions, and nonprofit organizations – can apply for loans up to $5 million at 1% interest once the Farm Service Agency (FSA) opens the two-month signup window in late August.",
+            "After FSA selects lenders, heirs can apply directly to those lenders for loans and assistance. Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution to these issues. While those affected are in all geographic and cultural areas, many Black farmers and other groups who have experienced historic discrimination have inherited heirs’ property.",
+            "Eligible Lenders To be eligible, intermediary lenders must be certified as a community development financial institution and have experience and capability in making and servicing agricultural and commercial loans that are similar in nature. If applications exceed the amount of available funds, those applicants with at least 10 years or more of experience with socially disadvantaged farmers that are located in states that have adopted a statute consisting of enactment or adoption of the Uniform Partition of Heirs Property Act (UPHPA) will receive first preference.",
+            "This may also include costs and fees associated with buying out fractional interests of other heirs in jointly-owned property to clear the title, as well as closing costs, appraisals, title searches, surveys, preparing documents, mediation, and legal services. Heirs may not use loans for any land improvement, development purpose, acquisition or repair of buildings, acquisition of personal property, payment of operating costs, payment of finders’ fees, or similar costs. Intermediary lenders will make loans to heirs who: Are individuals or legal entities with authority to incur the debt and to resolve ownership and succession of a farm owned by multiple owners;"
+          ]
+        },
+        {
+          "title": "Guidance for Heirs’ Property Operators Participating in Farm Service Agency (FSA) Programs | Farm Service Agency",
+          "url": "https://www.fsa.usda.gov/tools/informational/fact-sheets/guidance-heirs-property-operators-participating-farm-service-agency",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Farm Service Agency · U.S. Department of Agriculture · Tools · Decision-Making · Loan Assistance · Disaster Assistance · Livestock Indemnity · Emergency Livestock, Honey Bees, Fish · Online Services · ARC/PLC · Apply for a Loan · FSA Borrower Education ·",
+          "profile": {
+            "name": "Farm Service Agency",
+            "url": "https://www.fsa.usda.gov/tools/informational/fact-sheets/guidance-heirs-property-operators-participating-farm-service-agency",
+            "long_name": "fsa.usda.gov",
+            "img": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fsa.usda.gov",
+            "hostname": "www.fsa.usda.gov",
+            "favicon": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw",
+            "path": "› tools  › informational  › fact-sheets  › guidance-heirs-property-operators-participating-farm-service-agency"
+          }
+        },
+        {
+          "title": "Heirs Property Relending Program – for Lenders | Home",
+          "url": "https://www.usda.gov/about-usda/general-information/initiatives-and-highlighted-programs/usda-cares-partner-portal/key-programs-catalog/key-programs-organizations/heirs-property-relending-program-lenders",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Heirs apply to lenders for loans of <strong>up to $600,000</strong> to pay for legal services to help them obtain legal title to their land and create a succession plan",
+          "page_age": "2023-03-21T00:00:00",
+          "profile": {
+            "name": "USDA",
+            "url": "https://www.usda.gov/about-usda/general-information/initiatives-and-highlighted-programs/usda-cares-partner-portal/key-programs-catalog/key-programs-organizations/heirs-property-relending-program-lenders",
+            "long_name": "usda.gov",
+            "img": "https://imgs.search.brave.com/MT5bdvqx9purrAyresq1re7K3zOWkm6LHNEg0vKnWLQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvY2YwNDExYTgw/MjY4NDFmZmJkODJk/YTJlNTYyMTgyZjY3/YzRjODliMDUyOTYy/YTNjMWZiZDVmNDE4/ZWQwOTY0OC93d3cu/dXNkYS5nb3Yv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "usda.gov",
+            "hostname": "www.usda.gov",
+            "favicon": "https://imgs.search.brave.com/MT5bdvqx9purrAyresq1re7K3zOWkm6LHNEg0vKnWLQ/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvY2YwNDExYTgw/MjY4NDFmZmJkODJk/YTJlNTYyMTgyZjY3/YzRjODliMDUyOTYy/YTNjMWZiZDVmNDE4/ZWQwOTY0OC93d3cu/dXNkYS5nb3Yv",
+            "path": "› about-usda  › general-information  › initiatives-and-highlighted-programs  › usda-cares-partner-portal  › key-programs-catalog  › key-programs-organizations  › heirs-property-relending-program-lenders"
+          },
+          "age": "March 21, 2023",
+          "extra_snippets": [
+            "Interest rates will be the lowest rate sufficient for intermediaries to cover the cost of operating and sustaining the loan. Applicants with at least 10 years or more of experience with socially disadvantaged farmers that are located in states that have adopted a statute consisting of enactment or adoption of the Uniform Partition of Heirs Property Act (UPHPA) will receive first preference.",
+            "Complete FSA – 2637: Heirs Property Relending Program Application for Loan (PDF) and submit via either email or postal mail. ... Attention: Heirs' Property Relending Program Office Deputy Administrator for Farm Loan Programs FSA U.S.",
+            "Heirs apply to lenders for loans of up to $600,000 to pay for legal services to help them obtain legal title to their land and create a succession plan",
+            "Engil Pereira, professor at the University of Texas Rio Grande Valley (UTRGV), participated in the E. Kika De La Garza (EKDLG) Fellowship with the U.S. Department of Agriculture (USDA) Natural Resources Conservation Service (NRCS) at the National Soil Survey Center in Lincoln, Nebraska. ... USDA Finalizes Third New Regulation Under the Biden-Harris Administration to Create Fairness and Transparency for Contract Farmers"
+          ]
+        },
+        {
+          "title": "Biden Administration to Invest $67 Million to Help Heirs Resolve Land Ownership and Succession Issues | Farm Service Agency",
+          "url": "https://www.fsa.usda.gov/news-events/news/07-30-2021/biden-administration-invest-67-million-help-heirs-resolve-land-1",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "COLUMBIA, MO, July 30, 2021– ... <strong>$67 million in competitive loans through the new Heirs’ Property Relending Program (HPRP), which aims to help agricultural producers and landowners resolve heirs’ land ownership and succession issues. Intermediary lenders -- cooperatives, credit unions, and nonprofit organizations – can apply for loans up to $5 million at 1% interest</strong> once the Farm ...",
+          "profile": {
+            "name": "Farm Service Agency",
+            "url": "https://www.fsa.usda.gov/news-events/news/07-30-2021/biden-administration-invest-67-million-help-heirs-resolve-land-1",
+            "long_name": "fsa.usda.gov",
+            "img": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "fsa.usda.gov",
+            "hostname": "www.fsa.usda.gov",
+            "favicon": "https://imgs.search.brave.com/TSjxf6sVCZTNaRllmZMa3oJeWuCkn7c1TyKMW7R7Wwk/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDEzMWNmNGI4/NmI2ZTY0NzRhZTU0/MDQ2Y2ExYWFjMGZh/ZTFlZTVkNmNkY2Zl/ZmQzYzdkNzY1Mjc0/Njc0YTZiYi93d3cu/ZnNhLnVzZGEuZ292/Lw",
+            "path": "› news-events  › news  › 07-30-2021  › biden-administration-invest-67-million-help-heirs-resolve-land-1"
+          },
+          "extra_snippets": [
+            "COLUMBIA, MO, July 30, 2021– The U.S. Department of Agriculture (USDA) is providing $67 million in competitive loans through the new Heirs’ Property Relending Program (HPRP), which aims to help agricultural producers and landowners resolve heirs’ land ownership and succession issues. Intermediary lenders -- cooperatives, credit unions, and nonprofit organizations – can apply for loans up to $5 million at 1% interest once the Farm Service Agency (FSA) opens the two-month signup window in late August.",
+            "After FSA selects lenders, heirs can apply directly to those lenders for loans and assistance. Heirs’ property issues have long been a barrier for many producers and landowners to access USDA programs and services, and this relending program provides access to capital to help producers find a resolution to these issues. “While those affected are in all geographic and cultural areas, many Black farmers and other groups who have experienced historic discrimination have inherited heirs’ property,” said Jeremy Mosley, Acting State Executive Director for FSA in Missouri.",
+            "To be eligible, intermediary lenders must be certified as a community development financial institution and have experience and capability in making and servicing agricultural and commercial loans that are similar in nature. If applications exceed the amount of available funds, those applicants with at least 10 years or more of experience with socially disadvantaged farmers that are located in states that have adopted a statute consisting of enactment or adoption of the Uniform Partition of Heirs Property Act (UPHPA) will receive first preference.",
+            "This may also include costs and fees associated with buying out fractional interests of other heirs in jointly-owned property to clear the title, as well as closing costs, appraisals, title searches, surveys, preparing documents, mediation, and legal services. Heirs may not use loans for any land improvement, development purpose, acquisition or repair of buildings, acquisition of personal property, payment of operating costs, payment of finders’ fees, or similar costs. Intermediary lenders will make loans to heirs who: Are individuals or legal entities with authority to incur the debt and to resolve ownership and succession of a farm owned by multiple owners;"
+          ]
+        },
+        {
+          "title": "eCFR :: 7 CFR Part 761 -- Farm Loan Programs; General Program Administration",
+          "url": "https://www.ecfr.gov/current/title-7/subtitle-B/chapter-VII/subchapter-D/part-761",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "FO Farm Ownership loan. FSA Farm Service Agency, an Agency of the USDA, including its personnel and any successor Agency. HPRP The Heirs&#x27; Property Relending Program.",
+          "page_age": "2026-10-08T23:53:59",
+          "profile": {
+            "name": "eCFR",
+            "url": "https://www.ecfr.gov/current/title-7/subtitle-B/chapter-VII/subchapter-D/part-761",
+            "long_name": "ecfr.gov",
+            "img": "https://imgs.search.brave.com/wvJAgowPxB45PSx16uv5M6-d4I34hpO_S-j--O-ArBg/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMGJhMTQwN2Zj/ZDY2MmFhMDkwMjdk/MzNmNzhjNjE3Yzcw/MjdjNzI4YjdkZDU1/MDk5NTZjMjM0NWRh/NDM2YmZlYi93d3cu/ZWNmci5nb3Yv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "ecfr.gov",
+            "hostname": "www.ecfr.gov",
+            "favicon": "https://imgs.search.brave.com/wvJAgowPxB45PSx16uv5M6-d4I34hpO_S-j--O-ArBg/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMGJhMTQwN2Zj/ZDY2MmFhMDkwMjdk/MzNmNzhjNjE3Yzcw/MjdjNzI4YjdkZDU1/MDk5NTZjMjM0NWRh/NDM2YmZlYi93d3cu/ZWNmci5nb3Yv",
+            "path": "› current  › title-7  › subtitle-B  › chapter-VII  › subchapter-D  › part-761"
+          },
+          "age": "October 8, 2026",
+          "extra_snippets": [
+            "Hazard insurance is insurance covering fire, windstorm, lightning, hail, explosion, riot, civil commotion, aircraft, vehicles, smoke, builder's risk, public liability, property damage, flood or mudslide, workers compensation, or any similar insurance that is available and needed to protect the Agency security or that is required by law. Hearing official. For the purposes of salary offset, the hearing official is an Administrative Law Judge of the USDA or another individual not under the supervision or control of the USDA. For the purposes of administrative wage garnishment, the hearing official is selected pursuant to part 3, subpart E of this title. Heirs' property means a farm that is jointly held by multiple heirs as tenants in common as a result of inheriting title from a relative.",
+            "Forest Stewardship Management Plan means a property-specific, long-term, multi-resource plan that addresses private landowner objectives while recommending a set and schedule of management practices designed to achieve a desired future forest condition developed and approved through the USDA Forest Service or its agent. Good faith means when an applicant or borrower provides current, complete, and truthful information when applying for assistance and in all past dealings with the Agency and adheres to all written agreements with the Agency including loan agreements, security instruments, farm operating plans, and agreements for use of proceeds.",
+            "USDA United States Department of Agriculture. USPAP Uniform Standards of Professional Appraisal Practice. YL Youth loan. ... Abandoned security property is security property that a borrower is not occupying, is not in possession of, or has relinquished control of and has not made arrangements for its care or sale.",
+            "Current market value buyout is the termination of a borrower's loan obligations to the Agency in exchange for payment of the current appraised value of the borrower's security property and non-essential assets, less any prior liens."
+          ]
+        }
+      ],
+      "family_friendly": true
+    }
+  }
+}

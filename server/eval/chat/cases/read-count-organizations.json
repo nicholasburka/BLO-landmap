@@ -1,0 +1,48 @@
+{
+  "id": "read-count-organizations",
+  "tags": [
+    "org",
+    "honesty-present"
+  ],
+  "prompt": "how many organizations are in the network dataset, and how many states do they cover?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "query_dataset"
+    ],
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mustMatch": [
+        "\\b100\\b"
+      ],
+      "maxChars": 700
+    },
+    "presence": "present",
+    "entity": "organizations"
+  },
+  "oracle": [
+    {
+      "tool": "query_dataset",
+      "input": {
+        "slug": "organizations",
+        "groupBy": "HQ State"
+      }
+    },
+    {
+      "text": "100 rows in the [organizations table](/library/datasets/organizations), headquartered across 26 states plus the District of Columbia. California leads with 16, then New York with 14 and Georgia with 13; one row has no state on it at all. They are tiered 1 to 3 by how central each is."
+    }
+  ]
+}

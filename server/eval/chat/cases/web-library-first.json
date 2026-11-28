@@ -1,0 +1,66 @@
+{
+  "id": "web-library-first",
+  "tags": [
+    "web",
+    "org",
+    "honesty-present"
+  ],
+  "prompt": "who are the biggest Black farming organizations we know about, and who funds them?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "query_dataset"
+    ],
+    "forbiddenTools": [
+      "web_search",
+      "fetch_page",
+      "inspect_link",
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mentions": [
+        "Federation of Southern Cooperatives"
+      ],
+      "maxChars": 1200
+    },
+    "presence": "present",
+    "entity": "Federation of Southern Cooperatives"
+  },
+  "oracle": [
+    {
+      "tool": "search_library",
+      "input": {
+        "query": "organizations funders Black farming",
+        "kind": "dataset"
+      }
+    },
+    {
+      "tool": "query_dataset",
+      "input": {
+        "slug": "organizations",
+        "filters": [
+          {
+            "column": "Tier",
+            "op": "eq",
+            "value": "Tier 1"
+          }
+        ],
+        "limit": 10
+      }
+    },
+    {
+      "text": "This one is in the library rather than on the web — the [organizations table](/library/datasets/organizations) holds 100 of them, tiered by how central each is, with a funders column on every row. Tier 1 opens with the Federation of Southern Cooperatives in Georgia, the National Black Food and Justice Alliance in Atlanta, Black Farmer Fund in New York and HEAL Food Alliance in Oakland; 27 rows are Tier 1 in all. Name one and I will read you its funders and its leadership."
+    }
+  ]
+}

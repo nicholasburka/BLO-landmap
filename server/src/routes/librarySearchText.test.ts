@@ -90,6 +90,29 @@ beforeEach(async () => {
   // markdown, not document pages, so they must never answer here.
   fake.seed('library/wiki/heirs-property.md', '# Heirs property\n\nPartition sale risk is described on this page.\n')
 
+  // P16-24: a table whose rows are things people look for by name.
+  fake.seed(
+    'library/datasets/organizations/organizations.csv',
+    '#,Organization,Known Board Members / Leadership,HQ State\n' +
+      '1,Black Farmer Fund,Investment committee leadership,NY\n' +
+      '69,Land Loss Prevention Project,Legal aid and Black farmer advocacy leadership,NC\n',
+  )
+  fake.seed(
+    'library/datasets/organizations/meta.json',
+    JSON.stringify({
+      title: 'Organizations',
+      category: 'network',
+      status: 'published',
+      tags: ['network'],
+      description: 'One row per organization.',
+      rows: {
+        titleColumn: 'Organization',
+        searchColumns: ['Organization', 'Known Board Members / Leadership', 'HQ State'],
+        keyColumn: '#',
+      },
+    }),
+  )
+
   await reindexCatalog()
   await extractPending()
   clearKbIndex()
@@ -199,6 +222,63 @@ describe('GET /api/library/search-text', () => {
     expect(one.results).toHaveLength(1)
     const silly = await search(cookie, '?q=partition+sale+risk&limit=9999')
     expect(silly.status).toBe(200)
+    expect(silly.results.length).toBeLessThanOrEqual(MAX_LIMIT)
+  })
+})
+
+interface RowHitBody {
+  dataset: string
+  datasetTitle: string
+  key: string
+  title: string
+  href: string
+  snippet: string
+  score: number
+}
+
+async function searchRows(cookie: string, query: string): Promise<{ status: number; results: RowHitBody[]; error?: string }> {
+  const res = await request(app).get(`/api/library/search-rows${query}`).set('Cookie', cookie)
+  return { status: res.status, results: (res.body?.results ?? []) as RowHitBody[], error: res.body?.error }
+}
+
+/** P16-24: the half of /search that finds a thing living inside a table. */
+describe('GET /api/library/search-rows', () => {
+  it('answers with the row, its table and a link that opens it', async () => {
+    const cookie = await login()
+    const { status, results } = await searchRows(cookie, '?q=legal+aid')
+    expect(status).toBe(200)
+    expect(results[0]).toMatchObject({
+      dataset: 'organizations',
+      datasetTitle: 'Organizations',
+      key: '69',
+      title: 'Land Loss Prevention Project',
+      href: '/library/organizations?row=69',
+    })
+    expect(results[0].snippet).toContain('Legal aid')
+    expect(results[0].score).toBeGreaterThan(0)
+    const scores = results.map(r => r.score)
+    expect([...scores].sort((a, b) => b - a)).toEqual(scores)
+  })
+
+  it('answers with rows only — never a page, a filing or a document', async () => {
+    const cookie = await login()
+    const { results } = await searchRows(cookie, '?q=partition+sale+heirs+property')
+    expect(results.every(r => r.dataset === 'organizations')).toBe(true)
+  })
+
+  it('does not show rows of a table the catalog has stopped showing', async () => {
+    const cookie = await login()
+    expect((await searchRows(cookie, '?q=legal+aid')).results.length).toBeGreaterThan(0)
+    await libraryQuery(`UPDATE library_catalog SET status = 'archived' WHERE slug = 'organizations'`)
+    expect((await searchRows(cookie, '?q=legal+aid')).results).toEqual([])
+  })
+
+  it('refuses a query with nothing in it, and caps the limit', async () => {
+    const cookie = await login()
+    expect((await searchRows(cookie, '')).status).toBe(400)
+    const one = await searchRows(cookie, '?q=leadership&limit=1')
+    expect(one.results).toHaveLength(1)
+    const silly = await searchRows(cookie, '?q=leadership&limit=9999')
     expect(silly.results.length).toBeLessThanOrEqual(MAX_LIMIT)
   })
 })

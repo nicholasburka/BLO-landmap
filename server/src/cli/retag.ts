@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
-import { callAssistant, hasApiKey, isAssistantError, jsonObjectIn, type AnthropicLike } from '../services/assistantCall.js'
+import { callAssistant, hasApiKey, isAssistantError, jsonObjectIn } from '../services/assistantCall.js'
+import type { ModelClient } from '../services/modelClient.js'
 import {
   CATEGORY_IDS,
   TOPICS,
@@ -335,7 +336,7 @@ export interface TopicProposals {
   error?: string
 }
 
-export async function proposeTopicsFromTitles(rows: RetagCandidate[], client?: AnthropicLike): Promise<TopicProposals> {
+export async function proposeTopicsFromTitles(rows: RetagCandidate[], client?: ModelClient): Promise<TopicProposals> {
   if (!rows.length) return { topics: {} }
   const answer = await callAssistant({
     label: `retag topics for ${rows.length} entries`,
@@ -369,7 +370,7 @@ export interface RetagOptions {
   /** P6-19: run the coverage pass and write its report. Never applied. */
   coverage?: boolean
   /** Injected by the tests; production uses the configured client. */
-  client?: AnthropicLike
+  client?: ModelClient
 }
 
 export async function retagLibrary(localDir: string, options: RetagOptions = {}): Promise<RetagResult> {

@@ -343,6 +343,95 @@ Two separate auth surfaces, easily confused:
 
 The beta gate alone does not reach datasets, layers or working sets.
 
+### Railway variables: which model answers which route (P16-6, P16-6b)
+
+One variable per route, and a model id that carries its provider —
+`anthropic:claude-sonnet-5`, `coop:tinfoil/deepseek-v4-1-flash`. A bare id
+means `anthropic:`, so every value already set on the service keeps working.
+Use **canonical** ids: the co-op lists its aliases (`deepseek-flash-tee`,
+`glm-tee`) as separate model ids and nothing resolves them, so an alias makes
+the served-model check report a mismatch on every call.
+
+| Variable | Default | What it moves |
+|---|---|---|
+| `LIBRARY_CHAT_MODEL` | `anthropic:claude-sonnet-5` | `/chat`, the library's conversation |
+| `LIBRARY_ASK_MODEL` | `anthropic:claude-sonnet-5` | `/ask` |
+| `ASSISTANT_MODEL` | `anthropic:claude-sonnet-5` | the single-shot passes: annotation, filing suggestion, link prune, compaction |
+| `PUBLIC_CHAT_MODEL` | `anthropic:claude-haiku-4-5` | the public map (`POST /api/chat`, `POST /api/query`) |
+| `LIBRARY_CHAT_MAX_TOKENS` | `4000` | that route's output ceiling per call |
+| `LIBRARY_ASK_MAX_TOKENS` | `1500` | " |
+| `ASSISTANT_MAX_TOKENS` | `1500` | " (only for a pass that names no cap of its own) |
+| `PUBLIC_CHAT_MAX_TOKENS` | `2048` | " (both of the public map's calls) |
+| `MODEL_FALLBACK` | unset | the shared default: who catches a route that names no fallback of its own |
+| `LIBRARY_CHAT_FALLBACK` | unset | `/chat`'s own fallback — overrides `MODEL_FALLBACK` when set |
+| `LIBRARY_ASK_FALLBACK` | unset | `/ask`'s own fallback — overrides `MODEL_FALLBACK` when set |
+| `ASSISTANT_FALLBACK` | unset | the single-shot passes' own fallback — overrides `MODEL_FALLBACK` when set |
+| `PUBLIC_CHAT_FALLBACK` | unset | the public map's own fallback — overrides `MODEL_FALLBACK` when set |
+| `INFERENCE_COOP_API_KEY` | unset | required when any route or any fallback names `coop:` |
+| `INFERENCE_COOP_BASE_URL` | `https://gateway.inference.coop/v1` | the gateway |
+
+Three things worth knowing before moving a route:
+
+- **Raise the cap with the model.** On an open model `max_tokens` is spent by
+  the thinking as well as the answer — P16-0 watched two co-op models spend a
+  whole 300-token cap on reasoning and return empty text — so a co-op route
+  wants a *higher* ceiling than the same route on Claude, not the same one.
+- **The fallback is checked per route, then shared.** `resolveRoute` reads
+  that route's own fallback variable (`LIBRARY_CHAT_FALLBACK`, …) first; if
+  that is unset, it reads `MODEL_FALLBACK`; if that is also unset, the route
+  has no fallback. A paused budget, a rate limit, an unavailable provider or a
+  timeout re-sends the same request once to whichever one that resolves to,
+  on any round of a turn, and the stored answer records that it fell back
+  (`meta.served.fellBack`). Nothing else is retried: a refused key is a
+  failure a second provider reproduces, slower. With no fallback a paused
+  budget reaches the reader as *"The assistant's monthly allowance with its
+  provider is used up."* A fallback naming the same provider and model as the
+  route's own primary is ignored — asking the same model again is a retry,
+  not a fallback.
+- **Why per-route (P16-6b):** `MODEL_FALLBACK` is one variable shared by every
+  route. That is fine only as long as no route's own PRIMARY is the model you
+  want the others to fall back to. Put the assistant route on the co-op with
+  `MODEL_FALLBACK=anthropic:claude-sonnet-5` and the library chat and Ask
+  routes — already on Claude — are left with no co-op safety net, because
+  they share that one variable with the assistant route. The per-route
+  variables break the tie: set one only where a route needs a fallback other
+  than the shared default.
+- **The boot gate names the route and the slot.** The server refuses to start
+  when a configured route's provider — primary OR fallback — has no key,
+  naming which route, whether it's the route's own model or its fallback, and
+  which variable to set. `ANTHROPIC_API_KEY` is no longer unconditional: a
+  deployment with every route on the co-op boots with `INFERENCE_COOP_API_KEY`
+  alone. A configured fallback with no key for its provider is caught at boot
+  rather than during the outage it exists for.
+
+**The recommended production recipe (P16-14, decided 2026-11-27):**
+
+```
+ASSISTANT_MODEL=coop:tinfoil/deepseek-v4-1-flash
+ASSISTANT_FALLBACK=anthropic:claude-sonnet-5
+LIBRARY_CHAT_MODEL=anthropic:claude-sonnet-5
+LIBRARY_CHAT_FALLBACK=coop:tinfoil/deepseek-v4-1-flash
+LIBRARY_ASK_MODEL=anthropic:claude-sonnet-5
+LIBRARY_ASK_FALLBACK=coop:tinfoil/deepseek-v4-1-flash
+PUBLIC_CHAT_MODEL=anthropic:claude-haiku-4-5
+PUBLIC_CHAT_FALLBACK=coop:tinfoil/deepseek-v4-1-flash
+```
+
+The single-shot assistant passes move to the co-op (cheap, high volume, each
+call independent) with Claude behind them; the library chat and Ask stay on
+Claude (quality-sensitive, conversational) but gain the co-op as *their*
+fallback — the gap P16-6b closes, and exactly the case an Anthropic credit
+outage would otherwise hit with no net. `MODEL_FALLBACK` is deliberately left
+unset in this recipe: every route already names its own.
+
+**Rollback is unsetting the route's variable.** Delete
+`LIBRARY_CHAT_MODEL` (or set it back to `anthropic:claude-sonnet-5`) and the
+route is on Claude at the next restart — no redeploy, no code change. The same
+goes for a fallback: delete `LIBRARY_CHAT_FALLBACK` and that route falls back
+to `MODEL_FALLBACK` (or to nothing) instead. Nothing else moves: the variables
+are per route by design, so a bad co-op run on the library chat never touched
+Ask or the public map.
+
 ---
 
 ## 7. Push protection: squash before you rewrite

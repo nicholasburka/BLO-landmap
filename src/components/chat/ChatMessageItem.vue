@@ -12,10 +12,11 @@
  *  - **summary** — compaction. A quiet divider: everything before it is still
  *    in the thread, but the model reads this in its place.
  */
-import { computed } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
-import { renderMarkdown } from '@/lib/renderMarkdown'
+import { renderMarkdown, referenceAttributes } from '@/lib/renderMarkdown'
 import { kindLabel } from '@/lib/kb'
+import { provenanceLine } from '@/lib/modelNames'
 import ChatToolLine from './ChatToolLine.vue'
 import ChatResultTable from './ChatResultTable.vue'
 import ChatProposedAction from './ChatProposedAction.vue'
@@ -62,6 +63,49 @@ const keepable = computed(() => !props.message.pending && !!props.message.text.t
  *  the model, not the reader. */
 const outcomeLine = computed(() => props.message.text.split('\n')[0])
 const outcomeFailed = computed(() => props.message.toolCalls.some(call => call.status === 'failed'))
+
+/**
+ * Who answered (P16-6, P16-13): one quiet line under a finished answer,
+ * reading the same `served` a loaded thread's message carries and a live
+ * turn's `done` event set. Withheld while the turn is still pending — a
+ * fallback mid-turn is not yet the turn's own story to tell.
+ */
+const provenance = computed(() => {
+  if (props.message.pending || !props.message.served) return ''
+  return provenanceLine(props.message.served)
+})
+
+/**
+ * The silent wait gets a second word at twenty seconds (P16-13): a tool
+ * call already says "running" with its own elapsed time, but a round with
+ * no tool call at all — the model is simply thinking — had nothing. Watched
+ * rather than computed from a fixed start, because the SAME message object
+ * is reused across the pending window; there is no re-mount to re-run a
+ * computed's one-time clock against.
+ */
+const pendingSilently = computed(() => !!props.message.pending && !props.message.text)
+const stillWorking = ref(false)
+let pendingTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearPendingTimer(): void {
+  if (pendingTimer === null) return
+  clearTimeout(pendingTimer)
+  pendingTimer = null
+}
+
+watch(
+  pendingSilently,
+  silent => {
+    clearPendingTimer()
+    stillWorking.value = false
+    if (silent) pendingTimer = setTimeout(() => (stillWorking.value = true), 20_000)
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(clearPendingTimer)
+
+const thinkingText = computed(() => (stillWorking.value ? 'Still working…' : 'Reading the library…'))
 </script>
 
 <template>
@@ -89,7 +133,7 @@ const outcomeFailed = computed(() => props.message.toolCalls.some(call => call.s
         <ChatResultTable v-if="call.result" :result="call.result" />
       </template>
 
-      <p v-if="message.pending && !message.text" class="thinking" data-testid="chat-thinking">Reading the library…</p>
+      <p v-if="message.pending && !message.text" class="thinking" data-testid="chat-thinking">{{ thinkingText }}</p>
       <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderMarkdown -->
       <div v-else class="answer" data-testid="chat-answer" v-html="html"></div>
       <p v-if="message.stopped" class="stopped" data-testid="chat-stopped">Stopped.</p>
@@ -108,7 +152,26 @@ const outcomeFailed = computed(() => props.message.toolCalls.some(call => call.s
           <li v-for="source in citations" :key="source.n" class="citation" data-testid="chat-citation">
             <span class="citation-n">[{{ source.n }}]</span>
             <span class="citation-body">
-              <RouterLink :to="source.href" class="citation-title">{{ source.title }}</RouterLink>
+              <!-- P16-9: a page fetched from the open web. The only citation
+                   whose link leaves the app, so it is an anchor and not a
+                   route — vue-router has nothing to resolve off-site. -->
+              <a
+                v-if="source.kind === 'web'"
+                :href="source.url || source.href"
+                target="_blank"
+                rel="noopener"
+                class="citation-title"
+              >{{ source.title }}</a>
+              <!-- P16-26: a citation is a reference like any other — the same
+                   mark and the same path on hover a link in the answer above
+                   it carries. The citation knows its own kind, which a path
+                   like /library/<slug> cannot say, so it passes it. -->
+              <RouterLink
+                v-else
+                :to="source.href"
+                v-bind="referenceAttributes(source.href, source.kind)"
+                class="citation-title"
+              >{{ source.title }}</RouterLink>
               <span class="citation-kind">{{ kindLabel(source.kind) }}</span>
               <span class="citation-snippet">{{ source.snippet }}</span>
             </span>
@@ -123,6 +186,9 @@ const outcomeFailed = computed(() => props.message.toolCalls.some(call => call.s
         :can-show-here="canShowHere"
         @show-here="emit('show-here', $event)"
       />
+
+      <!-- P16-13: who answered, once the turn is no longer in flight. -->
+      <p v-if="provenance" class="provenance" data-testid="chat-provenance">{{ provenance }}</p>
     </template>
   </article>
 </template>
@@ -250,6 +316,19 @@ const outcomeFailed = computed(() => props.message.toolCalls.some(call => call.s
   line-height: 1.55;
   color: var(--blo-stone, #6b6560);
   border-left: 2px solid var(--blo-cream-divider, #e0d9ca);
+}
+
+/* P16-13: the same quiet type role the "Earlier in this conversation"
+ * divider's own label uses (`.summary-label`) — a caption, not prose, so who
+ * answered reads as a small fact underneath the answer rather than a second
+ * thing competing with it. */
+.provenance {
+  margin: 10px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--blo-stone-soft, #9a948e);
 }
 
 .citations {

@@ -1,0 +1,54 @@
+{
+  "id": "web-cejst-still-online",
+  "tags": [
+    "web"
+  ],
+  "prompt": "we have a CEJST county burden table — is the screening tool it came from still online?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "web_search"
+    ],
+    "order": [
+      [
+        "web_search",
+        "fetch_page"
+      ]
+    ],
+    "groundedFetch": true,
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "maxChars": 1200
+    }
+  },
+  "oracle": [
+    {
+      "tool": "web_search",
+      "input": {
+        "query": "Climate and Economic Justice Screening Tool still available"
+      }
+    },
+    {
+      "tool": "fetch_page",
+      "input": {
+        "url": "https://eelp.law.harvard.edu/tracker/ceqs-climate-economic-justice-screening-tool-removed/"
+      }
+    },
+    {
+      "text": "No. The tool came off the White House site on 22 January 2025, two days after an executive order rescinded Executive Order 14008 — the order that created Justice40 and required CEQ to build the screening tool in the first place [1]. Public-interest groups sued over the removal; the case was dismissed in March 2026 for lack of standing. The DATA is still gettable: CEJST 2.0 downloads with their technical documents, plus an unofficial copy kept by the Public Environmental Data Project. Which matters for our [CEJST county burden](/library/datasets/cejst-county-burden) table — the table stands and the numbers are still the numbers, but there is no live tool behind it to refresh from, so treat its coverage date as the end of the series rather than a snapshot of something ongoing."
+    }
+  ]
+}

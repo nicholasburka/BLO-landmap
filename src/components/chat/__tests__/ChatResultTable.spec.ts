@@ -63,3 +63,89 @@ describe('ChatResultTable (P14-5)', () => {
     expect(mountIt({ columns: ['a'], rows: [], total: 0 }).find('[data-testid="chat-result"]').exists()).toBe(false)
   })
 })
+
+/**
+ * P16-9 — the rows under a web search.
+ *
+ * `web_search` carries its leads the way a query carries its rows, and a lead
+ * is only useful if the reader can open it. A cell whose whole value is an
+ * http(s) address becomes a link out; nothing else changes, because every
+ * other table here holds data and not addresses.
+ */
+describe('ChatResultTable — a url in a cell (P16-9)', () => {
+  const SEARCH = {
+    columns: ['title', 'url', 'snippet'],
+    rows: [
+      { title: 'Heirs Property Relending Program', url: 'https://www.farmers.gov/heirs', snippet: 'Loans to resolve ownership.' },
+    ],
+    total: 2,
+  }
+
+  it('renders an http(s) cell as a link that opens away from the transcript', async () => {
+    const w = mountIt(SEARCH)
+    await w.get('[data-testid="chat-result-toggle"]').trigger('click')
+    const link = w.get('[data-testid="chat-result-rows"] a')
+    expect(link.attributes('href')).toBe('https://www.farmers.gov/heirs')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toContain('noopener')
+    expect(link.text()).toBe('https://www.farmers.gov/heirs')
+  })
+
+  it('leaves every other cell as text', async () => {
+    const w = mountIt(SEARCH)
+    await w.get('[data-testid="chat-result-toggle"]').trigger('click')
+    expect(w.findAll('[data-testid="chat-result-rows"] a')).toHaveLength(1)
+    // Not a url, however it reads: a value is a link only if it IS an address.
+    const text = mountIt({ columns: ['a'], rows: [{ a: 'see https://x.example for more' }], total: 1 })
+    await text.get('[data-testid="chat-result-toggle"]').trigger('click')
+    expect(text.findAll('[data-testid="chat-result-rows"] a')).toHaveLength(0)
+    // An in-app path is never an EXTERNAL link; P16-26 makes it a reference,
+    // which is the suite below.
+    const path = mountIt({ columns: ['a'], rows: [{ a: '/library/organizations' }], total: 1 })
+    await path.get('[data-testid="chat-result-toggle"]').trigger('click')
+    expect(path.get('[data-testid="chat-result-rows"] a').attributes('target')).toBeUndefined()
+  })
+
+  it('shows no "Open the table" when the server sent no href', () => {
+    expect(mountIt(SEARCH).find('[data-testid="chat-result-open"]').exists()).toBe(false)
+  })
+})
+
+/**
+ * P16-26 — a cell that IS an in-app path is a reference.
+ *
+ * The same treatment the answer above the table gives a link: the mark for
+ * what kind of thing it is, and the path on hover. A row hit's href column
+ * points at the row itself, and a path printed as text is one the reader has
+ * to copy by hand.
+ */
+describe('ChatResultTable — a reference in a cell (P16-26)', () => {
+  const ROWS = {
+    columns: ['Organization', 'href'],
+    rows: [{ Organization: 'Land Loss Prevention Project', href: '/library/organizations?row=llpp' }],
+    total: 1,
+  }
+
+  it('routes the cell in the app, marked for its kind, with the path on hover', async () => {
+    const w = mountIt(ROWS)
+    await w.get('[data-testid="chat-result-toggle"]').trigger('click')
+    const link = w.findComponent(RouterLinkStub)
+    expect(link.props('to')).toBe('/library/organizations?row=llpp')
+    expect(link.attributes('class')).toContain('ref-row')
+    expect(link.attributes('title')).toBe('row · /library/organizations?row=llpp')
+    // In the app, so never a new tab.
+    expect(link.attributes('target')).toBeUndefined()
+  })
+
+  it('leaves a cell that merely mentions a path as text', async () => {
+    const w = mountIt({ columns: ['a'], rows: [{ a: 'filed under /library/organizations' }], total: 1 })
+    await w.get('[data-testid="chat-result-toggle"]').trigger('click')
+    expect(w.findAll('[data-testid="chat-result-rows"] a')).toHaveLength(0)
+  })
+
+  it('refuses a path a browser would read as off-site', async () => {
+    const w = mountIt({ columns: ['a'], rows: [{ a: '//evil.example' }, { a: '/\\evil.example' }], total: 2 })
+    await w.get('[data-testid="chat-result-toggle"]').trigger('click')
+    expect(w.findAll('[data-testid="chat-result-rows"] a')).toHaveLength(0)
+  })
+})

@@ -1,0 +1,17 @@
+{
+  "id": "set-scoped-stays-in-set",
+  "tags": ["set"],
+  "prompt": "what does this set say about heirs' property?",
+  "situation": { "canShowMap": true, "workingSet": "redevelopment-dashboard" },
+  "expect": {
+    "requiredTools": ["get_working_set"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "answer": { "mustNotMatch": ["\\bLand Loss Prevention Project\\b"], "maxChars": 900 }
+  },
+  "oracle": [
+    { "tool": "get_working_set", "input": { "slug": "redevelopment-dashboard" } },
+    {
+      "text": "Nothing. This set is four datasets about where development is being pushed — [redevelopment sites](/library/datasets/redevelopment-sites), the CEJST county burden, power plants and coal mines — and none of them carries ownership or title. The library does hold writing on heirs' property; widen the scope and I will go and get it."
+    }
+  ]
+}

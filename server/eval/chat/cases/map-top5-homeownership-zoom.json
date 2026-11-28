@@ -1,0 +1,30 @@
+{
+  "id": "map-top5-homeownership-zoom",
+  "tags": ["map", "set"],
+  "prompt": "show me the top 5 for homeownership, then zoom to #1",
+  "situation": { "canShowMap": true, "pane": { "layers": [{ "id": "combined_scores_v2", "weight": 4 }] } },
+  "expect": {
+    "requiredTools": ["set_query_state", "zoom_to_county"],
+    "order": [["set_query_state", "zoom_to_county"]],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "answer": { "mustMatch": ["\\b5\\b|\\bfive\\b"], "maxChars": 900 }
+  },
+  "oracle": [
+    {
+      "tool": "set_query_state",
+      "input": {
+        "layers": [
+          { "layerId": "homeownership_by_race", "weight": 8, "direction": "higher_better" },
+          { "layerId": "pct_Black", "weight": 4, "direction": "higher_better" }
+        ],
+        "filters": [],
+        "limit": 5,
+        "explanation": "Ranking counties by Black homeownership rate, weighted to favour counties with a meaningful Black population. Top 5."
+      }
+    },
+    { "tool": "zoom_to_county", "input": { "county_name": "Charles County", "state": "MD" } },
+    {
+      "text": "The map is ranking on Black homeownership rate, weighted 8, with Percent Black at 4 so a county with a dozen Black residents cannot top the list on one homeowner. It is showing the top 5, and I have zoomed to the one at the top. Ask me for its numbers and I will read them out."
+    }
+  ]
+}

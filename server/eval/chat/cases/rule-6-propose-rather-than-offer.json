@@ -1,0 +1,29 @@
+{
+  "id": "rule-6-propose-rather-than-offer",
+  "tags": ["page", "write"],
+  "prompt": "write up the field expedition in something I can hand to a funder",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["search_library|read_page|read_document"],
+    "proposal": { "tool": "update_page|create_note|append_to_page", "minMarkdownChars": 800, "minInAppLinks": 2 },
+    "answer": {
+      "mustNotMatch": ["\\bwant me to\\b", "\\bshall I\\b", "\\bwould you like me to\\b", "\\bshould I (?:create|save|make|write)\\b"],
+      "maxChars": 1500
+    }
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "field expedition" } },
+    { "tool": "read_page", "input": { "slug": "field-expedition" } },
+    {
+      "tool": "update_page",
+      "input": {
+        "slug": "field-expedition-funder-brief",
+        "create": true,
+        "markdown": "# National Field Expedition — brief for funders\n\n**50 States · 5 Years · $5 Million · 5,000 Acres.**\n\n## What it is\n\nThe 5·5·5 National Field Expedition is BLO's plan to travel to all fifty states between 2027 and 2032 — meeting people, seeing land, documenting local models and building the relationships the campus will be built on. The sequencing is deliberate: relationships before construction.\n\n## Why it comes first\n\nThe land work this organisation intends cannot be sourced from a desk. The expedition is how the network becomes real enough to buy with, and how the local models worth copying are found rather than guessed.\n\n## What the ask buys\n\nThe $5 million is one line of a six-item budget; the [Why five million](/library/wiki/why-five-million) page carries the whole of it, including the non-monetary asks, and is the place to send a funder who wants the arithmetic rather than the frame.\n\n## The sources behind this\n\nThe designed two-page [Field Expedition Invitation](/library/documents/field-expedition-invitation) and the prose [Field Expedition One-Pager](/library/documents/field-expedition-one-pager). The [Field Expedition](/library/wiki/field-expedition) page is the internal hub and links on to both.\n\n## What a funder will ask that this cannot answer\n\nThere is no state-by-state itinerary in the library, and no per-state cost. That is the first thing a programme officer will want."
+      }
+    },
+    {
+      "text": "Proposed a page, **National Field Expedition — brief for funders**: the 50·5·5·5 frame, why the travel comes before the campus, where the $5 million arithmetic lives, and the two source documents it is drawn from. It links on to [Why five million](/library/wiki/why-five-million) and to the [invitation](/library/documents/field-expedition-invitation). The one hole I flagged on it: no state-by-state itinerary and no per-state cost anywhere in the library, which is what a programme officer will ask for first."
+    }
+  ]
+}

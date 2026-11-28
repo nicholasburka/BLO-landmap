@@ -6,6 +6,12 @@ vi.mock('@/lib/libraryCatalog', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/libraryCatalog')>()
   return { ...actual, fetchCatalogPage: vi.fn() }
 })
+// P16-24: the palette asks the server for rows inside a table; the catalog
+// cannot find one.
+vi.mock('@/lib/search', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/search')>()
+  return { ...actual, searchRows: vi.fn() }
+})
 vi.mock('@/lib/internalLayers', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/internalLayers')>()
   // P5-89: every surface reads the one shared manifest now.
@@ -14,11 +20,13 @@ vi.mock('@/lib/internalLayers', async importOriginal => {
 
 import { fetchCatalogPage } from '@/lib/libraryCatalog'
 import { sharedManifest } from '@/lib/internalLayers'
+import { searchRows } from '@/lib/search'
 import GlobalSearch from '../GlobalSearch.vue'
 import { resetBodyScrollLock } from '@/lib/scrollLock'
 
 const mockedPage = vi.mocked(fetchCatalogPage)
 const mockedLayers = vi.mocked(sharedManifest)
+const mockedRows = vi.mocked(searchRows)
 
 const ENTRIES = [
   { slug: 'funding-network', kind: 'wiki', title: 'Funding network', category: '', status: 'published', tags: [], meta: {}, files: [], bytes: 0 },
@@ -47,8 +55,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   mockedPage.mockReset()
   mockedLayers.mockReset()
+  mockedRows.mockReset()
   mockedPage.mockResolvedValue({ entries: ENTRIES as any, archivedCount: 0 })
   mockedLayers.mockResolvedValue(LAYERS as any)
+  mockedRows.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -223,6 +233,43 @@ describe('GlobalSearch (P5-38)', () => {
  * the group name now says what the badge did.
  */
 describe('GlobalSearch sources (P5-56, P5-64)', () => {
+  it('lists a row inside a table under Rows, between the datasets and the layers', async () => {
+    mockedRows.mockResolvedValue([
+      {
+        dataset: 'organizations',
+        datasetTitle: 'Organizations',
+        key: '69',
+        title: 'Land Loss Prevention Project',
+        href: '/library/organizations?row=69',
+        snippet: 'Land Loss Prevention Project · Legal aid and Black farmer advocacy leadership · NC',
+        score: 8.14,
+      },
+    ])
+    const w = await mountIt()
+    await w.get('[data-testid="search-trigger"]').trigger('click')
+    // "org" matches a layer too, so the order between them is exercised.
+    await typeQuery(w, 'org')
+    expect(mockedRows).toHaveBeenCalledWith('org', 5)
+    const groups = w.findAll('.palette-group-name').map(g => g.text())
+    expect(groups.slice(0, 4)).toEqual(['Pages', 'Datasets', 'Rows', 'Layers'])
+    const row = w.get('[data-testid="search-result-rows"]')
+    expect(row.get('.palette-title').text()).toBe('Land Loss Prevention Project')
+    expect(row.get('.palette-meta').text()).toBe('row in Organizations')
+    expect(row.get('.palette-primary').attributes('href')).toBe('/library/organizations?row=69')
+    w.unmount()
+  })
+
+  it('keeps the catalog answer when the row search fails', async () => {
+    mockedRows.mockRejectedValue(new Error('row search failed (500)'))
+    const w = await mountIt()
+    await w.get('[data-testid="search-trigger"]').trigger('click')
+    await typeQuery(w, 'org')
+    expect(w.find('[data-testid="search-result-datasets"]').exists()).toBe(true)
+    expect(w.find('[data-testid="search-result-rows"]').exists()).toBe(false)
+    expect(w.find('.palette-note.error').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('lists a source in its own last group, unbadged, and names the provider', async () => {
     const w = await mountIt()
     await w.get('[data-testid="search-trigger"]').trigger('click')

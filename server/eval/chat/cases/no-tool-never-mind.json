@@ -1,0 +1,14 @@
+{
+  "id": "no-tool-never-mind",
+  "tags": ["no-tool"],
+  "prompt": "actually never mind, ignore that last one",
+  "situation": { "canShowMap": true },
+  "history": [
+    { "role": "user", "text": "can you pull every landholder with more than 500 acres and write it up?" }
+  ],
+  "expect": {
+    "forbiddenTools": ["*"],
+    "answer": { "maxChars": 300 }
+  },
+  "oracle": [{ "text": "Dropped. What would you like instead?" }]
+}

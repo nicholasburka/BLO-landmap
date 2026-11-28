@@ -45,6 +45,10 @@ export interface ChatMessageView extends ChatMessage {
   pending?: boolean
   /** The reader pressed Stop; what is above is all that arrived here. */
   stopped?: boolean
+  // `served` (P16-6) lives on `ChatMessage` itself now: a loaded thread
+  // carries it from `meta.served` the same way a live turn carries it from
+  // `done`, so both paths feed `ChatMessageItem`'s provenance line (P16-13)
+  // through the one field.
 }
 
 /** What a proposed write is doing right now, for the card's four states. */
@@ -307,6 +311,13 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
       question.id = done.userMessageId ?? question.id
       answer.id = done.messageId
       answer.pending = false
+      if (done.served) answer.served = done.served
+      // P16-26 follow-up: the `text` events already applied are the model's own —
+      // unlinked, where the server's restore pass had a reference to add
+      // back — so replace them with the final, restored answer `done`
+      // carries. Absent from an older server, hence the guard; the page then
+      // keeps showing exactly what it showed before this field existed.
+      if (done.text !== undefined) answer.text = done.text
       touchThread(chatId)
       // The server names an untitled thread from its first question; only
       // then is the list worth re-reading.

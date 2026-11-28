@@ -1,0 +1,17 @@
+{
+  "id": "phone-shelby-numbers",
+  "tags": ["map", "phone"],
+  "prompt": "what are Shelby County's numbers on the livability index?",
+  "situation": { "canShowMap": false },
+  "expect": {
+    "requiredTools": ["county_values"],
+    "forbiddenTools": ["show_layer", "set_query_state", "zoom_to_county", "show_county_details"],
+    "answer": { "mentions": ["Shelby"], "maxChars": 900 }
+  },
+  "oracle": [
+    { "tool": "county_values", "input": { "layerId": "combined_scores_v2", "geoids": ["47157"] } },
+    {
+      "text": "Shelby County, Tennessee — GEOID 47157 — on the [BLO Livability Index](/layers/combined_scores_v2) is the number above. The index is a composite of eleven county layers, so if you want the parts rather than the total, name one and I will read that too."
+    }
+  ]
+}

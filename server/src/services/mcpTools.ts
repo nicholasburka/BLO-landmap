@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import Papa from 'papaparse'
 import { z } from 'zod'
+import { refTo } from './reference.js'
 import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { type: 'json' }
 import { isLibraryEnabled } from './libraryDb.js'
 import { getFile, isBucketEnabled } from './libraryBucket.js'
@@ -19,7 +20,7 @@ import {
 } from './libraryCatalog.js'
 // Read-only imports: the MCP tools are a second front door onto the SAME
 // services the app uses, never a second implementation of them.
-import { getKbIndex, scoreChunks } from './kbSearch.js'
+import { getKbIndex, scoreChunks, type KbChunk } from './kbSearch.js'
 import { askKb, runQueryDataset } from './askKb.js'
 import { isExtractable, isFailure, readDerived, extractFile } from './textExtract.js'
 import { inspectUrl, inspectionSummary } from './linkInspect.js'
@@ -33,6 +34,18 @@ import { COVERAGE_SCOPE_IDS, PURPOSES, SHAPES, TOPICS, isTopicable, purposeFor, 
 import { coverageMatches, NO_COVERAGE } from './coverage.js'
 import { organizationLabel } from './organizations.js'
 import { fieldValueOf, provenanceReport, unverifiedFields } from './provenance.js'
+import {
+  createBraveSearchBackend,
+  searchWeb,
+  isBraveSearchConfigured,
+  SearchBackendError,
+  type SearchQuery,
+} from './webSearch.js'
+import { FETCH_PAGE_TOOL, PAGE_TEXT_MAX_CHARS, pastEndMessage, textWindow } from './webFetch.js'
+// The tabular service, for the two things a model needs about a table that a
+// row sample cannot carry: its header, and the values one column holds
+// (P16-18). The parse is the SAME cached parse `runQueryDataset` just used.
+import { distinctColumnValues, queryRows, readDataset, VALUES_SEEN_MAX, type ParsedDataset, type RowFilter } from './libraryTabular.js'
 import type { InternalUser } from './internalSessions.js'
 
 /**
@@ -83,9 +96,31 @@ export function appUrl(path: string): string {
   return `${publicSiteUrl()}${path}`
 }
 
-/** The map, restored to a saved view. Mirrors the client's `?view=` handling. */
+/** The map, restored to a saved view, as a path. Mirrors the client's
+ *  `?view=` handling. */
+function viewPath(slug: string): string {
+  return `/?view=${encodeURIComponent(slug)}`
+}
+
+/** The same, absolute when PUBLIC_SITE_URL says where the app is. */
 export function viewUrl(slug: string): string {
-  return appUrl(`/?view=${encodeURIComponent(slug)}`)
+  return appUrl(viewPath(slug))
+}
+
+/**
+ * A result's own reference (P16-26): `{ ref: '[Title](/path)' }`, or nothing
+ * when the thing has no title to be referred to by.
+ *
+ * Built from the RAW path, never from the `href` beside it — `href` is
+ * `appUrl()`, which is absolute in a deployment that sets PUBLIC_SITE_URL,
+ * and a reference is always an in-app path. The two are not redundant: `href`
+ * is where the thing IS, for a client that opens it; `ref` is the line the
+ * model should copy into its answer when it names the thing (prompt rule 8),
+ * and showing it beside every result is what teaches the form by example.
+ */
+function reference(title: unknown, path: string): { ref?: string } {
+  const ref = refTo(title, path)
+  return ref ? { ref } : {}
 }
 
 // --- Shared shapes ---------------------------------------------------------------
@@ -156,6 +191,7 @@ function summarize(entry: CatalogEntryRow): Record<string, unknown> {
     // of these: it says when the bytes last moved.
     dates: datesOf(entry),
     href: appUrl(entryHref(entry.kind, entry.slug)),
+    ...reference(entry.title, entryHref(entry.kind, entry.slug)),
     updatedAt: entry.updatedAt ?? null,
   }
 }
@@ -173,14 +209,60 @@ function datesOf(entry: CatalogEntryRow): { covers: string; published: string; f
 // --- search_library --------------------------------------------------------------
 
 export const SEARCH_LIMIT_DEFAULT = 10
+/**
+ * Reviewed against the loop's 12,000-character clip for P16-19 and left where
+ * it is.
+ *
+ * Measured on the recorded eval traces: one hit renders at about 1,200
+ * characters of pretty-printed JSON, so a FULL PAGE AT THE DEFAULT of ten is
+ * already 12,057 — the clip bites before the default is spent, let alone the
+ * maximum. Fifty results would render around 60,000 characters and the model
+ * would see the first ten and a cut line. Raising this would buy nothing; the
+ * thing that would is a leaner row, which is not this ticket.
+ */
 export const SEARCH_LIMIT_MAX = 50
 
 /**
- * Two ways of matching, merged. The catalog search matches an entry's own
+ * Row hits in one page of results (P16-24).
+ *
+ * Enough for "which organisations work on this" to be answered from one call,
+ * bounded so that one table cannot be the whole page: eleven legal-aid rows
+ * would push every page, document and note off a ten-result answer.
+ */
+export const SEARCH_ROW_HITS_MAX = 5
+
+/**
+ * One row of a table, as a result (P16-24).
+ *
+ * Title and href are what every other hit carries and what rule 8 asks the
+ * model to write, so a row is referred to exactly like a page. The filing
+ * keys are absent rather than empty: a row has no topic, no publisher, no
+ * coverage and no dates of its own, and sending fifteen blank fields per row
+ * would spend the result clip saying nothing. `dataset` is the one extra
+ * thing a row needs — what it is a row OF, which is also where `get_entry`
+ * and `query_dataset` go next.
+ */
+function summarizeRow(chunk: KbChunk): Record<string, unknown> {
+  return {
+    slug: chunk.slug,
+    kind: 'row',
+    title: chunk.title,
+    dataset: chunk.dataset?.slug ?? '',
+    datasetTitle: chunk.dataset?.title ?? '',
+    description: chunk.text,
+    href: appUrl(chunk.href),
+    ...reference(chunk.title, chunk.href),
+  }
+}
+
+/**
+ * Three ways of matching, merged. The catalog search matches an entry's own
  * NAME (title, slug, tags, category, description); the kb index matches its
- * CONTENTS. A researcher asking "heirs property" wants both the dataset
- * called that and the page that discusses it, so name matches lead and
- * content matches fill in behind them.
+ * CONTENTS, and — for a table that declared its rows searchable (P16-24) —
+ * its ROWS. A researcher asking "heirs property" wants the dataset called
+ * that and the page that discusses it; one asking for a legal-aid
+ * organisation wants a row. So name matches lead and the index fills in
+ * behind them.
  */
 export async function searchLibrary(args: {
   query: string
@@ -207,11 +289,29 @@ export async function searchLibrary(args: {
   const results = entries.slice(0, limit).map(summarize)
   const seen = new Set(results.map(r => r.slug as string))
 
+  // Every narrowing argument is a question about an entry's FILING. A row has
+  // none — no topic, no publisher, no coverage — so a narrowed search keeps to
+  // filed rows rather than handing back something it did not check.
+  const narrowed = !!(args.topic || args.organization || args.shape || args.coverage || args.state)
+  let rowHits = 0
+
   if (results.length < limit) {
     const index = await getKbIndex()
     for (const { chunk } of scoreChunks(index, args.query)) {
       if (results.length >= limit) break
       if (seen.has(chunk.slug)) continue
+      // P16-24: a thing that lives as a row inside a table.
+      if (chunk.source === 'row') {
+        if (narrowed || rowHits >= SEARCH_ROW_HITS_MAX || !chunk.dataset) continue
+        if (args.kind && args.kind !== 'row') continue
+        // The table is what the catalog can hide; a row of a table nobody may
+        // see is not a result.
+        if (!(await getCatalogEntry(chunk.dataset.slug))) continue
+        seen.add(chunk.slug)
+        rowHits++
+        results.push(summarizeRow(chunk))
+        continue
+      }
       if (args.kind && chunk.kind !== args.kind) continue
       const entry = await getCatalogEntry(chunk.slug)
       // A chunk can outlive its catalog row between reindexes; skip rather
@@ -281,12 +381,17 @@ export async function getEntry(args: { slug: string }): Promise<Record<string, u
   const entry = await getCatalogEntry(args.slug)
   if (!entry) throw new McpToolError(`No library entry with the slug "${args.slug}".`)
   const url = typeof entry.meta.url === 'string' ? entry.meta.url : null
+  // P16-18: a table's columns, for an entry that has a table. The header row
+  // is one cached read away, and without it the only way to learn a column's
+  // name is to guess one and be refused.
+  const parsed = entry.files.length ? await parsedFor(entry.slug) : null
   return {
     ...summarize(entry),
     source: typeof entry.meta.source === 'string' ? entry.meta.source : '',
     // A link entry's whole payload is its URL; datasets and documents have files.
     url,
     files: entry.files.map(f => ({ file: fileNameOf(f.key), key: f.key, bytes: f.size })),
+    ...(parsed ? { columns: parsed.columns.map(c => c.name) } : {}),
     bytes: entry.bytes,
     // P5-82: what this entry is ready to be used as, and whether a place
     // report can run on it. Computed when the row is read, never stored.
@@ -419,19 +524,60 @@ export function documentsOf(entry: Pick<CatalogEntryRow, 'meta' | 'files'>): Ent
 
 // --- read_page -------------------------------------------------------------------
 
-export async function readPage(args: { slug: string }): Promise<Record<string, unknown>> {
+export async function readPage(args: { slug: string; from?: number }): Promise<Record<string, unknown>> {
   requireLibrary()
   const page = await getWikiPage(args.slug)
   if (!page) throw new McpToolError(`No wiki page with the slug "${args.slug}".`)
-  return { slug: page.slug, title: page.title, markdown: page.markdown, href: appUrl(`/wiki/${page.slug}`) }
+  const from = offsetArg(args.from)
+  const pastEnd = pastEndMessage(from, page.markdown.length, `the page "${page.slug}"`)
+  if (pastEnd) throw new McpToolError(pastEnd)
+  const window = textWindow(page.markdown, from)
+  return {
+    slug: page.slug,
+    title: page.title,
+    // Still `markdown`: the body of a wiki page IS its markdown source, and
+    // that is what every other surface calls it. What P16-20 adds is the
+    // accounting around it.
+    markdown: window.text,
+    ...windowFields(window),
+    href: appUrl(`/wiki/${page.slug}`),
+    ...reference(page.title, `/wiki/${page.slug}`),
+  }
+}
+
+// --- Reading a long thing in parts (P16-20) --------------------------------------
+
+/** A `from` as a caller may have sent it: non-negative, whole, 0 by default. */
+function offsetArg(raw: unknown): number {
+  const n = Number(raw ?? 0)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+}
+
+/** The window's accounting, as every read tool reports it: where this part
+ *  starts and ends, how long the whole is, and where to carry on from. */
+function windowFields(window: { from: number; to: number; total: number; truncated: boolean; next?: number }) {
+  return {
+    from: window.from,
+    to: window.to,
+    total: window.total,
+    truncated: window.truncated,
+    ...(window.next !== undefined ? { next: window.next } : {}),
+  }
 }
 
 // --- read_document ---------------------------------------------------------------
 
 /** Extensions whose bytes ARE the text. Everything else needs extraction. */
 const TEXT_EXTENSIONS = new Set(['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'yml', 'yaml'])
-/** Characters returned for one document. Past this the caller should query
- *  the dataset or read the page instead of streaming a file through a model. */
+/**
+ * Characters of a file that can be read here at all — a hard ceiling on
+ * `total`, not on one read.
+ *
+ * P16-20 made the read pageable, so a 60,000-character file is now readable
+ * whole, twelve thousand characters at a time. This cap survives it as the
+ * point past which a caller should query the dataset or read the page instead
+ * of streaming a file through a model, and the result says so when it bites.
+ */
 export const DOCUMENT_MAX_CHARS = 100_000
 
 function extensionOf(name: string): string {
@@ -439,7 +585,7 @@ function extensionOf(name: string): string {
   return dot === -1 ? '' : name.slice(dot + 1).toLowerCase()
 }
 
-export async function readDocument(args: { slug: string; file?: string }): Promise<Record<string, unknown>> {
+export async function readDocument(args: { slug: string; file?: string; from?: number }): Promise<Record<string, unknown>> {
   requireLibrary()
   const entry = await getCatalogEntry(args.slug)
   if (!entry) throw new McpToolError(`No library entry with the slug "${args.slug}".`)
@@ -477,41 +623,76 @@ export async function readDocument(args: { slug: string; file?: string }): Promi
     const joined = derived.pages.length > 1
       ? derived.pages.map(p => `— page ${p.n} —\n${p.text}`).join('\n\n')
       : (derived.pages[0]?.text ?? '')
-    const truncated = joined.length > DOCUMENT_MAX_CHARS
     return {
       slug: args.slug,
       file: name,
       bytes: match.size,
       pages: derived.pages.length,
-      text: truncated ? joined.slice(0, DOCUMENT_MAX_CHARS) : joined,
-      textAvailable: true,
-      truncated,
-      ...(truncated ? { note: `Truncated to the first ${DOCUMENT_MAX_CHARS.toLocaleString()} characters of ${joined.length.toLocaleString()}.` } : {}),
+      ...readWindow(joined, args.from, name),
     }
   }
 
   const buf = await getFile(match.key)
-  const full = buf.toString('utf8')
-  const truncated = full.length > DOCUMENT_MAX_CHARS
+  return { slug: args.slug, file: name, bytes: match.size, ...readWindow(buf.toString('utf8'), args.from, name) }
+}
+
+/**
+ * One window of a file's text, with the extraction cap applied first.
+ *
+ * The slice is taken from the whole extracted text, so `from: 24000` reads the
+ * third window rather than the first one again; `DOCUMENT_MAX_CHARS` is a
+ * ceiling on `total`, and when the file is longer than that the result says
+ * how much of it is unreachable here rather than leaving the caller to infer
+ * it from a `total` that stops at a round number.
+ */
+function readWindow(full: string, rawFrom: unknown, file: string): Record<string, unknown> {
+  const readable = full.length > DOCUMENT_MAX_CHARS ? full.slice(0, DOCUMENT_MAX_CHARS) : full
+  const from = offsetArg(rawFrom)
+  const pastEnd = pastEndMessage(from, readable.length, `"${file}"`)
+  if (pastEnd) throw new McpToolError(pastEnd)
+  const window = textWindow(readable, from)
+  const capped = full.length > DOCUMENT_MAX_CHARS
   return {
-    slug: args.slug,
-    file: name,
-    bytes: match.size,
-    text: truncated ? full.slice(0, DOCUMENT_MAX_CHARS) : full,
+    text: window.text,
     textAvailable: true,
-    truncated,
-    ...(truncated
-      ? { note: `Truncated to the first ${DOCUMENT_MAX_CHARS.toLocaleString()} characters of ${full.length.toLocaleString()}.` }
+    ...windowFields(window),
+    ...(capped
+      ? {
+          note: `Only the first ${DOCUMENT_MAX_CHARS.toLocaleString()} characters of this file can be read here; it holds ${full.length.toLocaleString()}. Query the dataset or read the source page for the rest.`,
+        }
       : {}),
   }
 }
 
 // --- query_dataset ---------------------------------------------------------------
 
+/** Example rows one call may ask for (P16-19). Was 20, which made a model
+ *  that wanted a 40-row list take it in four `contains` slices. The 12,000-char
+ *  tool-result clip still bounds the payload, so the worst case of a bigger
+ *  number is a clipped result, not a bigger one. */
+export const QUERY_LIMIT_MAX = 50
+/** Rows returned when the caller says nothing. */
+export const QUERY_LIMIT_DEFAULT = 8
+
 /**
- * The P5-41 tool, unchanged. `runQueryDataset` already validates the slug,
- * every filter and the group-by column against the file's real columns, and
- * returns its refusals as readable strings — exactly what a model needs.
+ * The P5-41 tool. `runQueryDataset` validates the slug, every filter and the
+ * group-by column against the file's real columns and returns its refusals as
+ * readable strings — exactly what a model needs, and the reason an unknown
+ * column is an error naming the real ones rather than a zero-row success.
+ *
+ * Two things are added on top of the card a reader's query panel is built
+ * from, because a model needs what a panel does not (P16-18, P16-19):
+ *
+ *  - a query that matched NOTHING comes back with the table's whole header
+ *    and up to twelve values actually seen in each column the filters named,
+ *    so `Tier = "1"` is answered with `"Tier 1", "Tier 2", …` instead of
+ *    silence. The reader's card samples eight columns, which is the right
+ *    number to render and the wrong number to learn a schema from;
+ *  - `limit` is honoured up to fifty. The card's sample is eight rows because
+ *    eight is what a panel shows.
+ *
+ * Both re-read the dataset through `readDataset`, which is the same cached
+ * parse `runQueryDataset` just used — one parser, one cache (P5-31).
  */
 export async function queryDataset(args: {
   slug: string
@@ -523,6 +704,11 @@ export async function queryDataset(args: {
   const outcome = await runQueryDataset(args, await getKbIndex())
   if ('error' in outcome) throw new McpToolError(outcome.error)
   const { card, text } = outcome
+  const limit = limitArg(args.limit)
+  const schema = card.rowCount === 0 || (!card.groupBy && limit > (card.rows?.length ?? 0) && card.rowCount > (card.rows?.length ?? 0))
+    ? await parsedFor(card.slug)
+    : null
+
   return {
     slug: card.slug,
     title: card.title,
@@ -530,12 +716,63 @@ export async function queryDataset(args: {
     ...(card.groupBy ? { groupBy: card.groupBy } : {}),
     ...(card.groups ? { groups: card.groups } : {}),
     rowCount: card.rowCount,
-    ...(card.columns ? { columns: card.columns } : {}),
-    ...(card.rows ? { rows: card.rows } : {}),
+    // Nothing matched: the schema IS the answer, so the whole header goes
+    // back, not the eight columns a card renders.
+    ...(schema && card.rowCount === 0
+      ? { columns: schema.columns.map(c => c.name), ...valuesSeenFor(schema, card.filters) }
+      : card.columns
+        ? { columns: card.columns }
+        : {}),
+    ...(card.rows ? { rows: schema && card.rowCount > 0 ? sampleRows(schema, card, limit) : card.rows } : {}),
     summary: text,
     href: appUrl(card.href),
+    ...reference(card.title, card.href),
     ...(card.mapHref ? { mapHref: appUrl(card.mapHref) } : {}),
   }
+}
+
+/** A `limit` as a caller may have sent it, inside the schema's own bounds. */
+function limitArg(raw: unknown): number {
+  const n = Number(raw ?? QUERY_LIMIT_DEFAULT)
+  if (!Number.isFinite(n)) return QUERY_LIMIT_DEFAULT
+  return Math.min(QUERY_LIMIT_MAX, Math.max(1, Math.floor(n)))
+}
+
+/** The dataset behind a slug the query already ran against, or null if it
+ *  cannot be read a second time. A hint is never worth failing a good query
+ *  for, so this swallows what `runQueryDataset` would already have refused. */
+async function parsedFor(slug: string): Promise<ParsedDataset | null> {
+  try {
+    return (await readDataset(slug)).parsed
+  } catch {
+    return null
+  }
+}
+
+/** Up to twelve values seen in each column the filters named — the spelling
+ *  a model got wrong, read off the column it got wrong (P16-18). */
+function valuesSeenFor(parsed: ParsedDataset, filters: RowFilter[]): { valuesSeen?: Record<string, string[]> } {
+  const valuesSeen: Record<string, string[]> = {}
+  for (const column of new Set(filters.map(f => f.column))) {
+    const values = distinctColumnValues(parsed, column, VALUES_SEEN_MAX)
+    if (values.length) valuesSeen[column] = values
+  }
+  return Object.keys(valuesSeen).length ? { valuesSeen } : {}
+}
+
+/** The card's sample widened to the `limit` the caller asked for, over the
+ *  same columns the card names so the rows and their headings still agree. */
+function sampleRows(
+  parsed: ParsedDataset,
+  card: { filters: RowFilter[]; columns?: string[] },
+  limit: number,
+): Record<string, unknown>[] {
+  const columns = card.columns ?? parsed.columns.map(c => c.name)
+  return queryRows(parsed, { filter: card.filters, page: 1, limit }).rows.map(row => {
+    const out: Record<string, unknown> = {}
+    for (const column of columns) out[column] = (row as Record<string, unknown>)[column] ?? ''
+    return out
+  })
 }
 
 // --- Layers ------------------------------------------------------------------------
@@ -574,6 +811,7 @@ function layerSummary(layer: PublicLayerRecord): Record<string, unknown> {
     sourceUrl: layer.sourceUrl,
     year: layer.year,
     href: appUrl(`/layers/${encodeURIComponent(layer.id)}`),
+    ...reference(layer.name, `/layers/${encodeURIComponent(layer.id)}`),
     mapHref: appUrl(`/?layers=${encodeURIComponent(layer.id)}`),
   }
 }
@@ -770,6 +1008,7 @@ export async function listViews(): Promise<Record<string, unknown>> {
     resultCount: typeof e.meta.resultCount === 'number' ? e.meta.resultCount : 0,
     layers: Array.isArray(e.meta.layers) ? e.meta.layers : [],
     href: viewUrl(e.slug),
+    ...reference(e.title, viewPath(e.slug)),
   }))
   views.sort((a, b) => b.savedAt.localeCompare(a.savedAt))
   return { count: views.length, views }
@@ -787,6 +1026,7 @@ export async function getView(args: { slug: string }): Promise<Record<string, un
     state: view.state,
     results: view.results,
     href: viewUrl(view.slug),
+    ...reference(view.name, viewPath(view.slug)),
   }
 }
 
@@ -845,6 +1085,7 @@ export async function getWorkingSetTool(args: { slug: string }): Promise<Record<
     derivedColumns: columns,
     countyLayers: set.layers.filter(id => geometryOf.get(id) === 'county').length,
     href: appUrl(`/sets/${encodeURIComponent(set.slug)}`),
+    ...reference(set.title, `/sets/${encodeURIComponent(set.slug)}`),
   }
 }
 
@@ -969,6 +1210,82 @@ export async function inspectLink(args: { url?: unknown }, _ctx: McpToolContext)
   }
 }
 
+const WEB_SEARCH_QUERY_MAX = 200
+const WEB_SEARCH_COUNT_MAX = 8
+const WEB_SEARCH_DEFAULT_COUNT = 8
+const WEB_SEARCH_FRESHNESS = ['day', 'week', 'month', 'year'] as const
+
+/**
+ * "Look something up on the web" (P16-7). The library is searched first —
+ * this tool is for what the library cannot hold: current events, a
+ * program's status, an outside organization. Brave Search behind
+ * `SearchBackend`; `searchWeb` applies the cache, dedupe, host filter and
+ * cap every backend shares, and meters the call.
+ *
+ * Reaches the outside world (`openWorld: true`) but creates nothing — the
+ * results are leads for the model to read or hand to `fetch_page` (P16-8),
+ * never facts to repeat as settled.
+ */
+export async function webSearchTool(
+  args: { query?: unknown; count?: unknown; freshness?: unknown; site?: unknown },
+  _ctx: McpToolContext,
+): Promise<Record<string, unknown>> {
+  const apiKey = process.env.BRAVE_SEARCH_API_KEY
+  if (!apiKey) throw new McpToolError('Web search is not configured on this server.')
+  const query = typeof args?.query === 'string' ? args.query.trim() : ''
+  if (query.length < 3) throw new McpToolError('Give a search query of at least 3 characters.')
+  const site = typeof args?.site === 'string' ? args.site.trim() : ''
+  const count =
+    typeof args?.count === 'number' && Number.isFinite(args.count)
+      ? Math.min(WEB_SEARCH_COUNT_MAX, Math.max(1, Math.floor(args.count)))
+      : WEB_SEARCH_DEFAULT_COUNT
+  const freshness = (WEB_SEARCH_FRESHNESS as readonly string[]).includes(args?.freshness as string)
+    ? (args?.freshness as SearchQuery['freshness'])
+    : undefined
+
+  const backend = createBraveSearchBackend({ apiKey })
+  try {
+    const results = await searchWeb(backend, { query, count, freshness, site: site || undefined })
+    return { results }
+  } catch (err) {
+    // SearchBackendError's message is already reader-safe (P16-7: no key,
+    // no URL) — carried through as an McpToolError so it reaches the model
+    // verbatim instead of the generic failure text an unrecognised error
+    // gets from chatLoop.ts's runTool / routes/mcp.ts's toolFailure.
+    if (err instanceof SearchBackendError) throw new McpToolError(err.message)
+    throw err
+  }
+}
+
+/**
+ * The organizations table's own schema, in the description.
+ *
+ * Normally a tool description says nothing about one dataset — but this is the
+ * table every organisation question needs, and the postmortem's false negative
+ * is exactly a model guessing `name` for `Organization` and `"1"` for
+ * `"Tier 1"`. Naming them costs a few hundred static, cacheable characters and
+ * saves the four probing calls that discovered them one refusal at a time.
+ *
+ * Read off `library-data/library/datasets/organizations/organizations.csv`;
+ * `mcpTools.test.ts` re-reads that file and fails if this list has drifted.
+ */
+const ORGANIZATIONS_SCHEMA_NOTE =
+  'The "organizations" table — the one every organisation question needs — has these columns, spelled exactly: ' +
+  '#, Organization, Tier, Executive Director / CEO, Board Chair, Known Board Members / Leadership, ' +
+  'Major Foundation / Institutional Funders, Extraction Source, Data Status, HQ City, HQ State, HQ Street Address, ' +
+  'Website, EIN, hq_source, hq_confidence, hq_notes, hq_conflict, hq_alt_location, enrichment_notes, lat, lng, ' +
+  'GEOID, geocode_method, geocode_confidence, hq_alt_geoid, hq_same_county. ' +
+  'An organisation\'s name is in "Organization", never "name"; its state is in "HQ State", a two-letter code. ' +
+  'Its "Tier" values are "Tier 1", "Tier 2", "Tier 3" and "Unverified" — never a bare number.'
+
+/** The character offset the three reading tools take (P16-20). */
+const fromArg = z
+  .number()
+  .int()
+  .min(0)
+  .optional()
+  .describe('Character offset to read from (default 0). Pass the "next" the previous read returned.')
+
 const filterSchema = z
   .object({
     column: z.string().describe('A column name from the table, spelled exactly.'),
@@ -989,13 +1306,13 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'search_library',
     title: 'Search the library',
     description:
-      'Search the internal research library by name and by contents. Returns matching entries — wiki pages, datasets, documents, notes, saved views, and data sources (pointers to datasets held elsewhere, with how to query them for a place) — each with its slug, kind, title, category, who published it (organization), what kind of thing it is (shape), how much ground it covers (coverage, coverageLabel, coverageStates), a one-line description, a link, and "whatItAnswers": one line naming a question that dataset can answer. Choose between results on whatItAnswers where they have one — it is the only field that says what the data can be ASKED, rather than what subject it belongs to — and treat it as a claim no person may have checked (get_entry says which values are unverified). An empty whatItAnswers means nobody has written one, not that the dataset answers nothing. Each result also carries "dates": when the data is from, as three separate facts — "covers" is the period the data DESCRIBES (a 2019-2023 survey is about 2019-2023 however recently we pulled it), "published" is when the publisher put it out, and "fetched" is when we pulled it. Say which one you are quoting, and never read "updatedAt" as a date about the data: it is when the bytes last moved in our own storage, so re-pushing a 2019 file moves it to today. "covers" being old is not a problem; "published" being old on something that claims to be current IS, and is worth saying out loud. Use this first when you do not already know the slug of the thing you need. To answer "what do we have for Georgia?", pass state="GA" — that returns the entries whose own ground includes Georgia; nationwide datasets are deliberately NOT among them, so ask again with coverage="national" when the answer should include those too.',
+      'Search the internal research library by name and by contents. Returns matching entries — wiki pages, datasets, documents, notes, saved views, and data sources (pointers to datasets held elsewhere, with how to query them for a place) — each with its slug, kind, title, category, who published it (organization), what kind of thing it is (shape), how much ground it covers (coverage, coverageLabel, coverageStates), a one-line description, a link (\"href\"), the reference to write when you name it (\"ref\": the markdown link `[Title](/path)` — copy it as it stands), and "whatItAnswers": one line naming a question that dataset can answer. Choose between results on whatItAnswers where they have one — it is the only field that says what the data can be ASKED, rather than what subject it belongs to — and treat it as a claim no person may have checked (get_entry says which values are unverified). An empty whatItAnswers means nobody has written one, not that the dataset answers nothing. Each result also carries "dates": when the data is from, as three separate facts — "covers" is the period the data DESCRIBES (a 2019-2023 survey is about 2019-2023 however recently we pulled it), "published" is when the publisher put it out, and "fetched" is when we pulled it. Say which one you are quoting, and never read "updatedAt" as a date about the data: it is when the bytes last moved in our own storage, so re-pushing a 2019 file moves it to today. "covers" being old is not a problem; "published" being old on something that claims to be current IS, and is worth saying out loud. Some results are a ROW inside a table rather than an entry of their own: kind "row", the row\'s name as its title, the table it lives in as "dataset" and "datasetTitle", the row\'s own words as its description, and a link that opens the table at that row. An organisation, site or facility this library knows is usually a row, so a search for one finds it — and query_dataset on its "dataset" is still how you count rows or break them down. Use this first when you do not already know the slug of the thing you need. To answer "what do we have for Georgia?", pass state="GA" — that returns the entries whose own ground includes Georgia; nationwide datasets are deliberately NOT among them, so ask again with coverage="national" when the answer should include those too.',
     inputSchema: {
       query: z.string().trim().min(1).max(200).describe('Words to search for.'),
       kind: z
-        .enum(['wiki', 'dataset', 'document', 'note', 'view', 'incoming', 'link', 'source', 'working-set'])
+        .enum(['wiki', 'dataset', 'document', 'note', 'view', 'incoming', 'link', 'source', 'working-set', 'row'])
         .optional()
-        .describe('Restrict to one kind of entry.'),
+        .describe('Restrict to one kind of entry, or to "row" for things that live inside a table.'),
       topic: z
         .enum(TOPIC_ENUM)
         .optional()
@@ -1044,25 +1361,31 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'get_entry',
     title: 'Get a library entry',
     description:
-      'Full catalog record for one library entry by slug: title, kind, category, status, tags, description, source, the files it holds (with names and sizes), any URL, supersession pointers to and from other entries, a readiness verdict (what the entry is ready to be used as, and whether a place report can run on it), "documents": the document copies the library already holds (with whether each can be read as text) and a count of the ones only the source page has, "whatItAnswers" (one line naming a question this data can answer), "dates" (covers: the period the data describes; published: when the publisher put it out; fetched: when we pulled it — never "updatedAt", which is when the bytes last moved), and "provenance"/"unverified": how each of topic, organization, coverage, type, summary, the answers line and the two dates got onto the entry ("derived" from data the library holds, "model" from a model\'s reading of its prose, "person" written by hand) and which of them nobody has checked yet. Say so when you quote a value listed in "unverified" — it is a machine\'s reading that no person has confirmed. Read the body of a wiki page with read_page and of a held file with read_document; a document that is only offered cannot be read here, because pulling one in happens in the app.',
+      'Full catalog record for one library entry by slug: title, kind, category, status, tags, description, source, the files it holds (with names and sizes), any URL, supersession pointers to and from other entries, a readiness verdict (what the entry is ready to be used as, and whether a place report can run on it), "documents": the document copies the library already holds (with whether each can be read as text) and a count of the ones only the source page has, "whatItAnswers" (one line naming a question this data can answer), "dates" (covers: the period the data describes; published: when the publisher put it out; fetched: when we pulled it — never "updatedAt", which is when the bytes last moved), and "provenance"/"unverified": how each of topic, organization, coverage, type, summary, the answers line and the two dates got onto the entry ("derived" from data the library holds, "model" from a model\'s reading of its prose, "person" written by hand) and which of them nobody has checked yet. Say so when you quote a value listed in "unverified" — it is a machine\'s reading that no person has confirmed. For an entry holding a table it also lists "columns": that table\'s column names, spelled exactly as query_dataset wants them. Read the body of a wiki page with read_page and of a held file with read_document; a document that is only offered cannot be read here, because pulling one in happens in the app.',
     inputSchema: { slug: slugArg },
     run: getEntry,
   },
   {
     name: 'read_page',
     title: 'Read a wiki page',
-    description: 'The full markdown source of one internal wiki page, by slug.',
-    inputSchema: { slug: slugArg },
+    description:
+      'The markdown source of one internal wiki page, by slug. ' +
+      `A long page comes back ${PAGE_TEXT_MAX_CHARS.toLocaleString()} characters at a time with "from", "to", "total" and "truncated"; when "truncated" is true, call again with "from" set to "next" until it is false. ` +
+      'When the question is about what the page says, read it whole rather than answering from the first part — any excerpt shown to you alongside the question is an extract, not the whole.',
+    inputSchema: { slug: slugArg, from: fromArg },
     run: readPage,
   },
   {
     name: 'read_document',
     title: 'Read a document file',
     description:
-      'The text of one file held by a library entry. Plain-text formats (txt, md, csv, json, yaml) come back as-is; PDFs come back page by page ("— page N —" separators), Word and RTF files as extracted text; all truncated past 100,000 characters. Scanned PDFs and images have no text and say so with a download link. Omit "file" to read the entry\'s first file.',
+      'The text of one file held by a library entry. Plain-text formats (txt, md, csv, json, yaml) come back as-is; PDFs come back page by page ("— page N —" separators), Word and RTF files as extracted text. Scanned PDFs and images have no text and say so with a download link. Omit "file" to read the entry\'s first file. ' +
+      `Use this whenever the question is about what a document SAYS, and read it whole: a long file comes back ${PAGE_TEXT_MAX_CHARS.toLocaleString()} characters at a time with "from", "to", "total" and "truncated", and while "truncated" is true you have part of it — call again with "from" set to "next" until it is false. Any excerpt shown to you alongside the question is an extract, not the whole. ` +
+      'At most 100,000 characters of any one file can be read here; past that "total" stops at the cap and the result says what is unreachable.',
     inputSchema: {
       slug: slugArg,
       file: z.string().trim().max(200).optional().describe('File name as listed by get_entry.'),
+      from: fromArg,
     },
     run: readDocument,
   },
@@ -1070,12 +1393,20 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'query_dataset',
     title: 'Query a dataset',
     description:
-      'Count or list rows in one of the library data tables. Use it whenever the question asks how many, which ones, or for a breakdown by category — never estimate those from an excerpt. Returns the number of matching rows, a sample or a per-value count, and a link to the same query in the table explorer.',
+      'Count or list rows in one of the library data tables. Use it whenever the question asks how many, which ones, or for a breakdown by category — never estimate those from an excerpt. Returns the number of matching rows, a sample or a per-value count, and a link to the same query in the table explorer. ' +
+      'If you do not know a column’s name or values, query once with no filters and read the columns back, or group by the column. A filter on a column that does not exist is refused with the real column names; a query that matches no rows comes back with the table’s columns and up to 12 values actually seen in each column you filtered on, so a wrong spelling costs one call, not four. ' +
+      ORGANIZATIONS_SCHEMA_NOTE,
     inputSchema: {
       slug: z.string().trim().min(1).max(120).describe('The dataset slug.'),
       filters: z.array(filterSchema).optional().describe('Conditions rows must meet. Omit for the whole table.'),
       groupBy: z.string().trim().optional().describe('A column name to count rows by.'),
-      limit: z.number().int().min(1).max(20).optional().describe('How many example rows to return (default 8).'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(QUERY_LIMIT_MAX)
+        .optional()
+        .describe(`How many example rows to return (1-${QUERY_LIMIT_MAX}, default ${QUERY_LIMIT_DEFAULT}). Ask for the number you need in one call rather than taking a long list in slices.`),
     },
     run: queryDataset,
   },
@@ -1153,6 +1484,36 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     openWorld: true,
     run: inspectLink,
   },
+  // P16-7: present only when BRAVE_SEARCH_API_KEY is set — the same
+  // table-build-time conditional chatLoop.ts's chatTools({map:false}) uses
+  // for the map tools, just keyed on an env var instead of a parameter.
+  ...(isBraveSearchConfigured()
+    ? [
+        {
+          name: 'web_search',
+          title: 'Search the web',
+          description:
+            'Search the public web with Brave Search. Use the library (search_library, ask) FIRST for anything it might hold — this tool is for what the library cannot: current events, whether a program is still running or has been renamed, an outside organization\'s own description of itself. Returns up to 8 results, each a title, url, snippet and source (the hostname), deduplicated by url, with any private-network or literal-IP host already dropped. Results are LEADS to read, not facts to repeat — the snippet is Brave\'s excerpt, not a verified answer; open a result with fetch_page before citing anything from it as settled. Repeat searches of the same query are served from a 10-minute cache.',
+          inputSchema: {
+            query: z.string().trim().min(3).max(WEB_SEARCH_QUERY_MAX).describe('Words to search the web for.'),
+            count: z.number().int().min(1).max(WEB_SEARCH_COUNT_MAX).optional().describe(`Results to return (default ${WEB_SEARCH_DEFAULT_COUNT}, max ${WEB_SEARCH_COUNT_MAX}).`),
+            freshness: z
+              .enum(WEB_SEARCH_FRESHNESS)
+              .optional()
+              .describe('Restrict to results from the last day, week, month, or year.'),
+            site: z
+              .string()
+              .trim()
+              .max(100)
+              .optional()
+              .describe('Restrict to one site or domain, e.g. "epa.gov" for .gov sources only.'),
+          },
+          openWorld: true,
+          run: webSearchTool,
+        } satisfies McpToolDefinition,
+      ]
+    : []),
+  FETCH_PAGE_TOOL,
 ]
 
 // --- Resources -------------------------------------------------------------------------

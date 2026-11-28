@@ -1,15 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { newDb } from 'pg-mem'
 import type { Pool as PgPool } from 'pg'
 import type { S3Client } from '@aws-sdk/client-s3'
-import type Anthropic from '@anthropic-ai/sdk'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { FakeS3 } from '../testutils/fakeS3.js'
+import { fakeModelClient, rejectingModelClient, textTurn, userTextOf } from '../testutils/fakeModelClient.js'
 
 /**
- * P5-47 suggestions. The Anthropic client is a stub, so what is asserted here
+ * P5-47 suggestions. The model is a scripted fake, so what is asserted here
  * is the half that has to be right whatever the model says: what it is shown,
  * what survives validation, and — above all — that a suggestion is only ever
  * stored as a proposal.
@@ -37,31 +37,9 @@ const {
   SUMMARY_MAX_CHARS,
 } = await import('./suggestFiling.js')
 
-type AnthropicLike = import('./askKb.js').AnthropicLike
-
 function memPool(): PgPool {
   const { Pool } = newDb({ noAstCoverageCheck: true }).adapters.createPg()
   return new Pool() as unknown as PgPool
-}
-
-function textTurn(text: string, usage = { input_tokens: 300, output_tokens: 40 }): Anthropic.Messages.Message {
-  return {
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'stub',
-    content: [{ type: 'text', text, citations: null }],
-    stop_reason: 'end_turn',
-    stop_sequence: null,
-    usage,
-  } as unknown as Anthropic.Messages.Message
-}
-
-function stubClient(turn: Anthropic.Messages.Message | Error): { client: AnthropicLike; create: ReturnType<typeof vi.fn> } {
-  const create = vi.fn()
-  if (turn instanceof Error) create.mockRejectedValue(turn)
-  else create.mockResolvedValue(turn)
-  return { client: { messages: { create } } as unknown as AnthropicLike, create }
 }
 
 const GOOD = JSON.stringify({
@@ -228,36 +206,35 @@ describe('the prompt', () => {
 describe('suggestForEntry', () => {
   it('reads the document, asks the model, and hands back a proposal', async () => {
     await seedDrop('drop', 'report.txt', 'Heirs property is land passed down without a will.')
-    const { client, create } = stubClient(textTurn(GOOD))
+    const { client, calls } = fakeModelClient(textTurn(GOOD))
     const outcome = await suggestForEntry('drop', { client, categories: ['research', 'land'] })
     expect(outcome).toMatchObject({ title: 'Heirs property in the Black Belt', category: 'research', model: expect.any(String) })
-    const params = create.mock.calls[0][0]
-    expect(params.max_tokens).toBe(suggestMaxTokens())
-    expect(String(params.messages[0].content)).toContain('Heirs property is land passed down without a will.')
-    expect(String(params.messages[0].content)).toContain('land (Land)')
-    expect(String(params.messages[0].content)).toContain('research (Research)')
+    expect(calls[0].maxTokens).toBe(suggestMaxTokens())
+    expect(userTextOf(calls[0])).toContain('Heirs property is land passed down without a will.')
+    expect(userTextOf(calls[0])).toContain('land (Land)')
+    expect(userTextOf(calls[0])).toContain('research (Research)')
   })
 
   it('shows the model only the first pages, however long the document is', async () => {
     // A letter the prompt's own wording never uses, so the count measures the
     // document and not the instructions around it.
     await seedDrop('long', 'long.txt', 'Z'.repeat(SUGGEST_TEXT_CHARS * 2))
-    const { client, create } = stubClient(textTurn(GOOD))
+    const { client, calls } = fakeModelClient(textTurn(GOOD))
     await suggestForEntry('long', { client })
-    const body = String(create.mock.calls[0][0].messages[0].content)
+    const body = userTextOf(calls[0])
     expect((body.match(/Z/g) ?? []).length).toBe(SUGGEST_TEXT_CHARS)
   })
 
   it('says "unavailable" when the model cannot be asked, or answers with nothing usable', async () => {
     await seedDrop('down', 'report.txt', 'Some text.')
-    const failing = stubClient(new Error('401 authentication_error'))
+    const failing = rejectingModelClient(new Error('401 authentication_error'))
     const outcome = await suggestForEntry('down', { client: failing.client })
     // P5-75: the pass is asynchronous, so WHY is recorded on the entry rather
     // than returned in a response — a refused key must not read as an outage.
     expect(outcome).toEqual({ error: 'unavailable', at: expect.any(String), reason: 'refused' })
     expect(isSuggestionError(outcome!)).toBe(true)
 
-    const junk = stubClient(textTurn('I am not able to help with that.'))
+    const junk = fakeModelClient(textTurn('I am not able to help with that.'))
     const unusable = await suggestForEntry('down', { client: junk.client })
     expect(unusable).toMatchObject({ error: 'unavailable' })
     // The model answered; it just answered badly. That is not a reason code.
@@ -269,7 +246,7 @@ describe('suggestForEntry', () => {
     const key = process.env.ANTHROPIC_API_KEY
     delete process.env.ANTHROPIC_API_KEY
     try {
-      const failing = stubClient(new Error('401 authentication_error'))
+      const failing = rejectingModelClient(new Error('401 authentication_error'))
       expect(await suggestForEntry('keyless', { client: failing.client })).toMatchObject({ reason: 'no-key' })
     } finally {
       process.env.ANTHROPIC_API_KEY = key
@@ -278,12 +255,12 @@ describe('suggestForEntry', () => {
 
   it('skips quietly when there is nothing to read: no readable file, or an empty one', async () => {
     await seedDrop('zip', 'archive.zip', 'PKbinary')
-    const { client, create } = stubClient(textTurn(GOOD))
+    const { client, calls } = fakeModelClient(textTurn(GOOD))
     expect(await suggestForEntry('zip', { client })).toBeNull()
 
     await seedDrop('empty', 'blank.txt', '   ')
     expect(await suggestForEntry('empty', { client })).toBeNull()
-    expect(create).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(0)
 
     expect(await suggestForEntry('missing-entirely', { client })).toBeNull()
   })
@@ -311,10 +288,10 @@ describe('suggestForEntry', () => {
 
     it('reads the head of the file instead of skipping, and says that is what it read', async () => {
       await seedHugeCsv('huge', 'geo_id,ct_fips,wellpop_pcnt2\n1400000US13001950100,13001950100,41.2\n')
-      const { client, create } = stubClient(textTurn(GOOD))
+      const { client, calls } = fakeModelClient(textTurn(GOOD))
       const outcome = await suggestForEntry('huge', { client })
       expect(outcome).toMatchObject({ title: 'Heirs property in the Black Belt', basis: 'head' })
-      const body = String(create.mock.calls[0][0].messages[0].content)
+      const body = userTextOf(calls[0])
       expect(body).toContain('geo_id,ct_fips,wellpop_pcnt2')
       expect(body).toContain('File name: export.csv')
     })
@@ -331,9 +308,9 @@ describe('suggestForEntry', () => {
           checkedAt: 'T',
         },
       })
-      const { client, create } = stubClient(textTurn(GOOD))
+      const { client, calls } = fakeModelClient(textTurn(GOOD))
       await suggestForEntry('huge-inspected', { client })
-      const body = String(create.mock.calls[0][0].messages[0].content)
+      const body = userTextOf(calls[0])
       expect(body).toContain('Nationally-normed Well Water Index')
       expect(body).toContain('Census tract FIPS')
       expect(body).toContain('a,b')
@@ -341,7 +318,7 @@ describe('suggestForEntry', () => {
 
     it('a file under the cap is still read properly, not from its head', async () => {
       await seedDrop('normal', 'report.txt', 'Heirs property is land passed down without a will.')
-      const { client } = stubClient(textTurn(GOOD))
+      const { client } = fakeModelClient(textTurn(GOOD))
       const outcome = await suggestForEntry('normal', { client })
       expect((outcome as any).basis).toBeUndefined()
     })
@@ -350,14 +327,14 @@ describe('suggestForEntry', () => {
   it('bills the tokens to the dropping user, reserving before and settling after', async () => {
     await seedDrop('bill', 'report.txt', 'Some text to read.')
     const before = getUsageSnapshot().totalTokens
-    const { client } = stubClient(textTurn(GOOD, { input_tokens: 300, output_tokens: 40 }))
+    const { client } = fakeModelClient(textTurn(GOOD, { input: 300, output: 40 }))
     await suggestForEntry('bill', { client, clientIp: '203.0.113.9' })
     // Settled to what the call actually cost, not to the estimate.
     expect(getUsageSnapshot().totalTokens - before).toBe(340)
 
     // A failed call releases the reservation entirely.
     const after = getUsageSnapshot().totalTokens
-    await suggestForEntry('bill', { client: stubClient(new Error('boom')).client, clientIp: '203.0.113.9' })
+    await suggestForEntry('bill', { client: rejectingModelClient(new Error('boom')).client, clientIp: '203.0.113.9' })
     expect(getUsageSnapshot().totalTokens).toBe(after)
   })
 })

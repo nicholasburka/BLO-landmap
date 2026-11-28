@@ -12,20 +12,23 @@ import { FakeS3 } from '../testutils/fakeS3.js'
 /**
  * P5-41 route: POST /api/library/ask against the real createApp() — the auth
  * guard, the CSRF gate, the per-user limiter, the daily budget and the audit
- * write are production's wiring. Only the Anthropic client is a stub, so the
- * whole retrieval → prompt → tool loop → response path really runs.
+ * write are production's wiring. Only the MODEL is a fake, so the whole
+ * retrieval → prompt → tool loop → response path really runs.
+ *
+ * P16-2: the route takes no client — it asks `getModelClient()` — so the fake
+ * is put where that looks: the one module allowed to speak a provider's
+ * dialect.
  */
 
 process.env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || 'test-key-not-real'
 process.env.SESSION_HMAC_SECRET =
   process.env.SESSION_HMAC_SECRET || 'test-secret-0123456789abcdef0123456789abcdef'
 
-const { mockCreate } = vi.hoisted(() => ({ mockCreate: vi.fn() }))
-vi.mock('@anthropic-ai/sdk', () => ({
-  default: class {
-    messages = { create: mockCreate }
-  },
-}))
+const { mockComplete } = vi.hoisted(() => ({ mockComplete: vi.fn() }))
+vi.mock('../services/providers/anthropic.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../services/providers/anthropic.js')>()
+  return { ...actual, anthropicModelClient: () => ({ complete: mockComplete }) }
+})
 
 const { createApp } = await import('../app.js')
 const { initLibraryDb, closeLibraryDb, libraryQuery } = await import('../services/libraryDb.js')
@@ -35,35 +38,20 @@ const { reindexCatalog } = await import('../services/libraryCatalog.js')
 const { clearKbIndex } = await import('../services/kbSearch.js')
 const { resetInternalRateLimit, INTERNAL_RATE_LIMIT_MAX } = await import('../middleware/internalRateLimit.js')
 const { QUESTION_MAX_CHARS, AUDIT_QUESTION_CHARS, MODEL_UNAVAILABLE, validateAskBody } = await import('./libraryAsk.js')
+const { getRecent, _resetMemory } = await import('../services/usageStore.js')
 
 function memPool(): PgPool {
   const { Pool } = newDb({ noAstCoverageCheck: true }).adapters.createPg()
   return new Pool() as unknown as PgPool
 }
 
-function textTurn(text: string) {
-  return {
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'stub',
-    content: [{ type: 'text', text }],
-    stop_reason: 'end_turn',
-    usage: { input_tokens: 900, output_tokens: 100 },
-  }
-}
+const { textTurn: plainTurn, toolTurn: callTurn } = await import('../testutils/fakeModelClient.js')
 
-function toolTurn(input: Record<string, unknown>) {
-  return {
-    id: 'msg_0',
-    type: 'message',
-    role: 'assistant',
-    model: 'stub',
-    content: [{ type: 'tool_use', id: 't1', name: 'query_dataset', input }],
-    stop_reason: 'tool_use',
-    usage: { input_tokens: 800, output_tokens: 50 },
-  }
-}
+/** The two turns this suite scripts, with the token counts the budget
+ *  assertions are written against. */
+const textTurn = (text: string) => plainTurn(text, { input: 900, output: 100 })
+const toolTurn = (input: Record<string, unknown>) =>
+  ({ ...callTurn('query_dataset', input, 't1'), usage: { input: 800, output: 50 } })
 
 const app = createApp()
 let passwordHash: string
@@ -77,8 +65,8 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  mockCreate.mockReset()
-  mockCreate.mockResolvedValue(textTurn('Two organizations are based in Georgia [1].'))
+  mockComplete.mockReset()
+  mockComplete.mockResolvedValue(textTurn('Two organizations are based in Georgia [1].'))
   clearKbIndex()
   await resetInternalRateLimit()
   // Keep the wallet gate open for every test but the one that closes it.
@@ -178,7 +166,7 @@ describe('POST /api/library/ask — the guard', () => {
     const res = await request(app).post('/api/library/ask').send({ question: 'what is in the library?' })
     expect(res.status).toBe(401)
     expect(res.body).toEqual({ error: 'unauthorized' })
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 
   it('is 403 for a logged-in session with no CSRF header, and never calls the model', async () => {
@@ -186,14 +174,14 @@ describe('POST /api/library/ask — the guard', () => {
     const res = await request(app).post('/api/library/ask').set('Cookie', auth.cookie).send({ question: 'what is in the library?' })
     expect(res.status).toBe(403)
     expect(res.body).toEqual({ error: 'forbidden' })
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 
   it('is 400 for a question the validator refuses', async () => {
     const auth = await login()
     const res = await ask(auth, { question: '' })
     expect(res.status).toBe(400)
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 })
 
@@ -217,8 +205,35 @@ describe('POST /api/library/ask — the answer', () => {
     expect(res.body.read).toEqual({ pages: expect.any(Number), datasets: expect.any(Number), documents: expect.any(Number), notes: expect.any(Number), sources: expect.any(Number) })
   })
 
+  it('records model, provider and costUsd — unpriced for the fake model (P16-4)', async () => {
+    _resetMemory()
+    const auth = await login()
+    await ask(auth, { question: 'what does the funding strategy say about year two?' })
+    const [row] = await getRecent(1)
+    // testutils/fakeModelClient.js answers as `fake-model`/`fake` — the
+    // SERVED model, not the configured `claude-sonnet-5`/`anthropic` the
+    // route asked for. Unpriced: the production table carries no fake id.
+    expect(row).toMatchObject({ path: '/api/library/ask', model: 'fake-model', provider: 'fake', costUsd: null })
+  })
+
+  it('records a real costUsd when the served model is a priced one (P16-4)', async () => {
+    _resetMemory()
+    mockComplete.mockResolvedValue({
+      ...textTurn('Two organizations are based in Georgia [1].'),
+      model: 'claude-sonnet-5',
+      provider: 'anthropic',
+      usage: { input: 40_000, output: 3_000, cacheRead: 8_000 },
+    })
+    const auth = await login()
+    await ask(auth, { question: 'what does the funding strategy say about year two?' })
+    const [row] = await getRecent(1)
+    expect(row.model).toBe('claude-sonnet-5')
+    expect(row.provider).toBe('anthropic')
+    expect(row.costUsd).toBeCloseTo(0.1116, 10) // $2/MTok in, $10/MTok out, $0.20/MTok cache-read
+  })
+
   it('runs the query tool and returns a card with the table and map deep links', async () => {
-    mockCreate
+    mockComplete
       .mockResolvedValueOnce(toolTurn({ slug: 'organizations', filters: [{ column: 'HQ State', op: 'eq', value: 'GA' }] }))
       .mockResolvedValueOnce(textTurn('Two organizations are headquartered in Georgia [1].'))
     const auth = await login()
@@ -270,7 +285,7 @@ describe('POST /api/library/ask — an unavailable model', () => {
   function rejectWith(message: string, status?: number): void {
     const err: any = new Error(message)
     if (status !== undefined) err.status = status
-    mockCreate.mockRejectedValue(err)
+    mockComplete.mockRejectedValue(err)
   }
 
   it('is 503 with the plain sentence and NO reason for a member', async () => {
@@ -286,6 +301,18 @@ describe('POST /api/library/ask — an unavailable model', () => {
     const res = await ask(await login('nick'), { question: 'what does the funding strategy say?' })
     expect(res.status).toBe(503)
     expect(res.body).toEqual({ error: MODEL_UNAVAILABLE, reason: 'rate-limited' })
+  })
+
+  it('says the allowance is spent, not "try again in a minute" (P16-6)', async () => {
+    rejectWith('This key has exhausted its budget for the cycle.', 429)
+    const res = await ask(await login('maria'), { question: 'what does the funding strategy say?' })
+    expect(res.status).toBe(503)
+    // The cycle is a MONTH. Sending somebody back to the box every minute for
+    // three weeks is the mistake the fallback exists to prevent.
+    expect(res.body.error).toMatch(/monthly allowance/)
+    expect(res.body.error).not.toMatch(/minute/)
+    const admin = await ask(await login('nick'), { question: 'what does the funding strategy say?' })
+    expect(admin.body.reason).toBe('provider-budget')
   })
 
   it('tells a refused key apart from a server with no key at all', async () => {
@@ -335,12 +362,12 @@ describe('POST /api/library/ask — limits and budget', () => {
   it('is 503 daily_budget_exceeded once the day\'s token cap is spent, without calling the model', async () => {
     const auth = await login()
     process.env.DAILY_BUDGET_TOKENS = '1'
-    mockCreate.mockClear()
+    mockComplete.mockClear()
     const res = await ask(auth, { question: 'what does the funding strategy say?' })
     expect(res.status).toBe(503)
     expect(res.body.code).toBe('daily_budget_exceeded')
     expect(res.body.error).toMatch(/usage cap/i)
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 
   it('is 503 per-IP once that device\'s cap is spent', async () => {

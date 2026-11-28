@@ -63,6 +63,8 @@ describe('/api/usage gate (P5-20)', () => {
     expect(res.body).toMatchObject({ windowDays: 14, persistence: expect.any(String) })
     expect(Array.isArray(res.body.daily)).toBe(true)
     expect(res.body.today).toBeDefined()
+    // P16-4: a per-provider cost/token breakdown alongside the daily series.
+    expect(Array.isArray(res.body.providers)).toBe(true)
   })
 
   it('bare 401 with no session', async () => {

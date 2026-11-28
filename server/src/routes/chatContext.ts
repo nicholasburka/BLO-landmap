@@ -8,6 +8,7 @@ import { listInternalLayers } from '../services/internalLayers.js'
 import { renderInternalLayersContext } from '../prompt/internalLayersContext.js'
 import { getWorkingSet } from '../services/libraryWorkingSets.js'
 import { isLibraryEnabled } from '../services/libraryDb.js'
+import { resolveRoute, ROUTE_NAMES, type RouteName } from '../services/modelConfig.js'
 
 /**
  * GET /api/chat-context — exactly what the chat model is given (P13-1).
@@ -45,6 +46,35 @@ interface ToolRow {
   descriptionChars: number
 }
 
+/**
+ * One route's model configuration, as `resolveRoute()` (`modelConfig.ts`,
+ * P16-6) sees it — ids only, nothing a key or a secret could be read off.
+ * P16-13: this is "which model answers which route" made checkable without
+ * reading four environment variables by hand.
+ */
+interface RouteRow {
+  route: RouteName
+  model: string
+  provider: string
+  fallback?: { model: string; provider: string }
+  maxTokens: number
+}
+
+function modelRoutes(): RouteRow[] {
+  return ROUTE_NAMES.map(name => {
+    const resolved = resolveRoute(name)
+    return {
+      route: name,
+      model: resolved.model,
+      provider: resolved.provider,
+      maxTokens: resolved.maxTokens,
+      ...(resolved.fallback
+        ? { fallback: { model: resolved.fallback.model, provider: resolved.fallback.provider } }
+        : {}),
+    }
+  })
+}
+
 router.get('/api/chat-context', requireInternalUser, internalRateLimit, privateNoCache, async (req, res) => {
   try {
     // The layer manifest is the other half of what a logged-in reader's
@@ -58,7 +88,7 @@ router.get('/api/chat-context', requireInternalUser, internalRateLimit, privateN
     const rows: ToolRow[] = tools.map(t => ({
       name: t.name,
       description: String(t.definition.description ?? ''),
-      inputSchema: t.definition.input_schema ?? null,
+      inputSchema: t.definition.inputSchema ?? null,
       write: t.write,
       client: t.client,
       descriptionChars: String(t.definition.description ?? '').length,
@@ -104,6 +134,10 @@ router.get('/api/chat-context', requireInternalUser, internalRateLimit, privateN
         clients: rows.filter(r => r.client).length,
         internalLayers: layers.length,
       },
+      // P16-13: which model answers which route, read from the same
+      // `resolveRoute()` the turn itself calls — never a second copy of the
+      // four environment variables typed out here.
+      routes: modelRoutes(),
       systemPrompt,
       layersContext,
       scope,

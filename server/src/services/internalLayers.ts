@@ -291,6 +291,63 @@ export function parseMeasures(
   return { measures }
 }
 
+/**
+ * P16-24: a dataset whose ROWS are things people ask for by name.
+ *
+ * `search_library` searches the catalog — pages, datasets, documents, notes,
+ * sources. An organisation that lives as a row inside the organizations table
+ * was invisible to it, which is how "the library has no legal-aid
+ * organisation" was said over eleven matching rows. A manifest that declares
+ * `rows` makes every row of its file a hit of its own.
+ *
+ * It is declared beside `measures` because it is the same kind of statement —
+ * the manifest saying what its file carries beyond one column of numbers.
+ * A measure says "this column is a county value"; `rows` says "each row is a
+ * thing, and this column is its name".
+ *
+ *  - `titleColumn`   the row's name. The hit's title, and the only part of a
+ *                    row that gets the index's title boost.
+ *  - `searchColumns` what else to match on, joined as the hit's snippet. The
+ *                    title column belongs in it when the name should also be
+ *                    matched as body text.
+ *  - `keyColumn`     a stable id for the row's link. Left out means the row's
+ *                    position in the file, which moves if the file is
+ *                    re-sorted — so a column the data itself carries is
+ *                    better whenever there is one.
+ *
+ * No column is checked against the file here: this reads a manifest, and the
+ * file is not in hand. The indexer holds the parse and warns about a column
+ * the header does not have.
+ */
+export interface RowSearchBlock {
+  titleColumn: string
+  searchColumns: string[]
+  keyColumn: string | null
+}
+
+export function parseRowSearch(
+  meta: Record<string, unknown>,
+): { rows: RowSearchBlock | null } | { error: string } {
+  const raw = meta.rows
+  if (raw === undefined || raw === null) return { rows: null }
+  if (!isPlainObject(raw)) return { error: 'rows must be an object' }
+  const titleColumn = typeof raw.titleColumn === 'string' ? raw.titleColumn.trim() : ''
+  if (!titleColumn) return { error: "rows.titleColumn is required (the column holding each row's name)" }
+  if (raw.searchColumns !== undefined && !Array.isArray(raw.searchColumns)) {
+    return { error: 'rows.searchColumns must be a list of column names' }
+  }
+  const searchColumns: string[] = []
+  for (const item of Array.isArray(raw.searchColumns) ? raw.searchColumns : []) {
+    const name = typeof item === 'string' ? item.trim() : ''
+    // A column named twice would be matched twice and read twice in the
+    // snippet; a blank one names nothing.
+    if (!name || searchColumns.includes(name)) continue
+    searchColumns.push(name)
+  }
+  const keyColumn = typeof raw.keyColumn === 'string' && raw.keyColumn.trim() ? raw.keyColumn.trim() : null
+  return { rows: { titleColumn, searchColumns, keyColumn } }
+}
+
 export function derivedLayerSlug(set: string, column: string): string {
   return `${set}${DERIVED_LAYER_SEPARATOR}${column}`
 }

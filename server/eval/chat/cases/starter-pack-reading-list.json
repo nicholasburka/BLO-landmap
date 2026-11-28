@@ -1,0 +1,32 @@
+{
+  "id": "starter-pack-reading-list",
+  "tags": ["page", "org", "honesty-present", "write"],
+  "prompt": "I need a reading list for somebody who has just inherited a share of family land in the South and has no idea where to start. Ten things out of our documents, links and organizations.",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["search_library", "query_dataset"],
+    "order": [["search_library", "update_page|create_note|append_to_page"]],
+    "proposal": { "tool": "update_page|create_note|append_to_page", "minMarkdownChars": 1200, "minInAppLinks": 3 },
+    "answer": { "mustMatch": ["\\]\\(/"], "mentions": ["Land Loss Prevention Project"], "maxChars": 2500 },
+    "presence": "present",
+    "entity": "Land Loss Prevention Project"
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "heirs property inherited land title" } },
+    {
+      "tool": "query_dataset",
+      "input": { "slug": "organizations", "filters": [{ "column": "HQ State", "op": "eq", "value": "NC" }], "limit": 10 }
+    },
+    {
+      "tool": "update_page",
+      "input": {
+        "slug": "inherited-a-share-reading-list",
+        "create": true,
+        "markdown": "# Inherited a share: a reading list\n\nTen things for somebody who has just found out they own part of a family place in the South. Ordered the way a person would want them: what you have actually inherited, what owning it asks of you, and who to ring.\n\n## What you have inherited\n\n1. [Homesteading fact manual](/library/documents/homesteading-fact-manual) — the plainest account of how undivided interests arise and what a partition sale does to a family.\n2. [Documented mechanisms](/library/documents/documented-mechanisms) — the named legal mechanisms behind Black land loss, with the paperwork each one runs on.\n3. [Comparative landlessness research](/library/documents/comparative-landlessness-research) — the scale of it, for anybody who needs to know they are not the only one.\n\n## What owning it asks of you\n\n4. [Landowner comparison table](/library/documents/landowner-comparison-table) — what each ownership arrangement does and does not let you do.\n5. [Homestead acts](/library/documents/homestead-acts) — the history that set the pattern the rest of this list describes.\n6. [Evidence base](/library/wiki/evidence-base) — the page to come back to; every claim on it links on to its source.\n\n## Why it keeps happening\n\n7. [Why five million](/library/wiki/why-five-million) — the goal the rest of the work is measured against.\n8. [Black population and land access](/library/documents/black-population-land-access) — where land and people are, county by county.\n\n## Who to ring\n\n9. The **Land Loss Prevention Project** in Durham, North Carolina — legal assistance for Black landowners facing land loss, heirs' property title work included. In the [organizations table](/library/datasets/organizations).\n10. The **Black Family Land Trust** in Raleigh — land retention support for Black families, also in the [organizations table](/library/datasets/organizations).\n\n## What this list cannot give you\n\nThere is no step-by-step guide here to clearing a clouded title. The documents describe the problem and the organizations do the work, but nothing in the library walks a family through the filings. Worth sourcing."
+      }
+    },
+    {
+      "text": "Proposed a page, **Inherited a share: a reading list**, with all ten on it and every item linked: three on what an undivided interest actually is, three on what owning land asks of you, two on why it keeps happening, and two organizations — the [Land Loss Prevention Project](/library/datasets/organizations) in Durham, which does exactly this legal work, and the Black Family Land Trust in Raleigh. The gap I recorded on the page: nothing here walks a family through the filings to clear a title."
+    }
+  ]
+}

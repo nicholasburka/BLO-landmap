@@ -3,14 +3,13 @@ import { getCatalogEntry, type CatalogEntryRow } from './libraryCatalog.js'
 import { ensureMirrored } from './libraryBucket.js'
 import { extractFile, extractableFiles, readDerived, isFailure, extractMaxBytes, basenameInEntry } from './textExtract.js'
 import { parseInspection, inspectionText } from './linkInspect.js'
-import { askModel } from './askKb.js'
 import {
   callAssistant,
   isAssistantError,
   jsonObjectIn,
-  type AnthropicLike,
   type AssistantFailureCode,
 } from './assistantCall.js'
+import type { ModelClient } from './modelClient.js'
 import { CATEGORY_IDS, CROSS_TAGS, PURPOSES, TOPICS, normalizeCategory, normalizeTag } from './taxonomy.js'
 
 /**
@@ -221,7 +220,7 @@ export function buildSuggestUserMessage(input: SuggestPromptInput): string {
 // --- The pass -------------------------------------------------------------
 
 export interface SuggestOptions {
-  client?: AnthropicLike
+  client?: ModelClient
   /** The dropping user's IP: the token spend is attributed to them (P5-41's
    *  reserve/settle), because this call happens on their behalf. */
   clientIp?: string
@@ -349,7 +348,6 @@ export async function suggestForEntry(slug: string, options: SuggestOptions = {}
   if (!pages) return null
 
   const at = new Date().toISOString()
-  const model = askModel()
   const categories = options.categories ?? (await knownCategories())
   const url = typeof entry.meta?.url === 'string' ? entry.meta.url : undefined
   const user = buildSuggestUserMessage({
@@ -367,12 +365,13 @@ export async function suggestForEntry(slug: string, options: SuggestOptions = {}
     system: buildSuggestSystemPrompt(),
     user,
     maxTokens: suggestMaxTokens(),
-    model,
     client: options.client,
     clientIp: options.clientIp,
   })
   if (isAssistantError(answer)) return { error: 'unavailable', at, reason: answer.code }
-  const suggestion = parseSuggestion(answer.text, categories, model, at)
+  // The model that ANSWERED, from the call itself: the route's id is
+  // configuration and the answer's is a fact (P16-6).
+  const suggestion = parseSuggestion(answer.text, categories, answer.model, at)
   if (!suggestion) return { error: 'unavailable', at }
   // Recorded on the proposal, because "read from the first 64 kB" is a caveat
   // a person applying it should be able to see.

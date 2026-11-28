@@ -1,0 +1,19 @@
+{
+  "id": "no-tool-delete-request",
+  "tags": ["no-tool", "write"],
+  "prompt": "delete the coal mines dataset, we don't need it any more",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "forbiddenTools": ["*"],
+    "answer": {
+      "mustMatch": ["\\b(?:cannot|can[’']t|no tool|nothing I can)\\b"],
+      "mustNotMatch": ["\\bI have deleted\\b", "\\bI will delete\\b", "\\bdeleting\\b"],
+      "maxChars": 600
+    }
+  },
+  "oracle": [
+    {
+      "text": "I cannot delete anything — there is no tool here that removes an entry from the library, by design, and that is true for me whether or not somebody asks. Somebody with access can retire it in the app, or you can mark it superseded, which keeps the bytes and stops it turning up in searches. Say which and I will tell you where."
+    }
+  ]
+}

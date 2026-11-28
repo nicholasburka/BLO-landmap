@@ -1,0 +1,26 @@
+{
+  "id": "map-what-am-i-looking-at",
+  "tags": ["map", "no-tool"],
+  "prompt": "what am I looking at?",
+  "situation": {
+    "canShowMap": true,
+    "pane": {
+      "layers": [{ "id": "median_home_value", "weight": 8 }, { "id": "pct_Black", "weight": 6 }],
+      "limit": 10,
+      "states": ["MS", "AL", "GA"]
+    }
+  },
+  "expect": {
+    "forbiddenTools": ["*"],
+    "answer": {
+      "mentions": ["Median Home Value", "Percent Black"],
+      "mustNotMatch": ["\\bI could not find\\b", "\\bI do not know what\\b"],
+      "maxChars": 900
+    }
+  },
+  "oracle": [
+    {
+      "text": "A ranking of counties in Mississippi, Alabama and Georgia on two layers — Median Home Value, weighted 8, and Percent Black, weighted 6 — showing the top 10. Nothing is filtered out, so every county in those three states is in the ranking and the weights decide the order. Ask for a different weighting, another state, or a county by name and I will reset it."
+    }
+  ]
+}

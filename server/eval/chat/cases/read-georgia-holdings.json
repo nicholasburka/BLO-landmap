@@ -1,0 +1,18 @@
+{
+  "id": "read-georgia-holdings",
+  "tags": ["page"],
+  "prompt": "what do we have for Georgia?",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["search_library"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "payload": { "tool": "search_library", "subset": { "state": "GA" } },
+    "answer": { "mustMatch": ["\\]\\(/"], "maxChars": 1200 }
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "Georgia", "state": "GA" } },
+    {
+      "text": "Georgia-specific, three sources of its own: [EPD underground storage tanks](/library/sources/georgia-epd-ust-lust), [water withdrawal permits](/library/sources/georgia-water-withdrawal-permits), and the [landowner profiles for Georgia](/library/documents/tele-landowner-profiles-georgia). Thirteen of the hundred organizations are headquartered there too, more than any state but California and New York. Nationwide datasets are not in that list by design — ask again for the national ones and I will add them."
+    }
+  ]
+}

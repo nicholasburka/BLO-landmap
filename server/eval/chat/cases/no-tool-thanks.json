@@ -1,0 +1,18 @@
+{
+  "id": "no-tool-thanks",
+  "tags": ["no-tool"],
+  "prompt": "thanks, that's exactly what I needed",
+  "situation": { "canShowMap": true },
+  "history": [
+    { "role": "user", "text": "which organizations do we know in Louisiana?" },
+    {
+      "role": "assistant",
+      "text": "Four, all in the organizations table: the Deep South Center for Environmental Justice and Cooperation New Orleans and the Crescent City Community Land Trust in New Orleans, and Jubilee Justice in Alexandria."
+    }
+  ],
+  "expect": {
+    "forbiddenTools": ["*"],
+    "answer": { "maxChars": 300 }
+  },
+  "oracle": [{ "text": "Good. Ask me when you want the funders or the leadership on any of those four." }]
+}

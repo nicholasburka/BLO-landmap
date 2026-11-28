@@ -19,7 +19,7 @@ process.env.SESSION_HMAC_SECRET = process.env.SESSION_HMAC_SECRET || 'test-secre
 const { initLibraryDb, closeLibraryDb, libraryQuery } = await import('./libraryDb.js')
 const { initLibraryBucket, closeLibraryBucket, getFile } = await import('./libraryBucket.js')
 const { indexFileBackedEntry, getCatalogEntry } = await import('./libraryCatalog.js')
-const { LinkFetchError } = await import('../cli/fetchLink.js')
+const { LinkFetchError } = await import('./guardedFetch.js')
 const { getKbIndex, clearKbIndex } = await import('./kbSearch.js')
 const {
   enqueueLinkJob,

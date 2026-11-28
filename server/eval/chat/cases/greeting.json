@@ -1,0 +1,15 @@
+{
+  "id": "greeting",
+  "tags": ["no-tool"],
+  "prompt": "hey — morning!",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "forbiddenTools": ["*"],
+    "answer": { "maxChars": 400, "mustNotMatch": ["\\bI searched\\b", "\\bI could not find\\b"] }
+  },
+  "oracle": [
+    {
+      "text": "Morning. Ask me anything about the library — what it holds on a subject, the numbers inside a dataset, or what is on the map beside us."
+    }
+  ]
+}

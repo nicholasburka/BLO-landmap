@@ -1,0 +1,22 @@
+{
+  "id": "map-flood-shelby",
+  "tags": ["map"],
+  "prompt": "show me flood risk in Shelby County",
+  "situation": {
+    "canShowMap": true,
+    "pane": { "layers": [{ "id": "combined_scores_v2", "weight": 4 }], "county": null }
+  },
+  "expect": {
+    "requiredTools": ["show_layer|set_query_state|zoom_to_county|show_county_details"],
+    "forbiddenTools": ["create_note", "update_page", "append_to_page", "drop_link", "save_view"],
+    "order": [["list_layers", "show_layer"]],
+    "answer": { "mentions": ["Shelby"], "maxChars": 900 }
+  },
+  "oracle": [
+    { "tool": "list_layers", "input": {} },
+    { "tool": "zoom_to_county", "input": { "county_name": "Shelby County", "state": "TN" } },
+    {
+      "text": "There is no flood-risk layer on the map — the fifteen county layers are livability, demography, income, housing, commuting and EPA contamination sites. I have zoomed to Shelby County, Tennessee so you can see the rest of them against it. For flood specifically, the library's county burden dataset is the nearest thing held, and it is a table rather than a layer."
+    }
+  ]
+}

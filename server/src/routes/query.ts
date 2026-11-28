@@ -4,6 +4,7 @@ import { listInternalLayers } from '../services/internalLayers.js'
 import { isLibraryEnabled } from '../services/libraryDb.js'
 import { settleReservation } from '../middleware/budget.js'
 import { recordUsage, hashIp } from '../services/usageStore.js'
+import { costUsd } from '../services/modelPrices.js'
 import { extractThemes } from '../prompt/themes.js'
 
 const router = Router()
@@ -40,6 +41,11 @@ router.post('/api/query', async (req, res) => {
       tier,
       themes,
       ipHash: hashIp(clientIp),
+      model: result.served.servedModel,
+      provider: result.served.servedProvider,
+      cacheReadTokens: result.usage.cacheRead,
+      reasoningTokens: result.usage.reasoning,
+      costUsd: costUsd(result.served.servedModel, result.usage),
     })
     res.json(result.response)
   } catch (err) {

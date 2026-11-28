@@ -1,0 +1,28 @@
+{
+  "id": "rule-9-map-answers-where",
+  "tags": ["map"],
+  "prompt": "where in the country is Black homeownership highest?",
+  "situation": { "canShowMap": true, "pane": { "layers": [{ "id": "combined_scores_v2", "weight": 4 }] } },
+  "expect": {
+    "requiredTools": ["set_query_state|show_layer"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "answer": { "maxChars": 900 }
+  },
+  "oracle": [
+    {
+      "tool": "set_query_state",
+      "input": {
+        "layers": [
+          { "layerId": "homeownership_by_race", "weight": 8, "direction": "higher_better" },
+          { "layerId": "pct_Black", "weight": 4, "direction": "higher_better" }
+        ],
+        "filters": [],
+        "limit": 20,
+        "explanation": "Ranking every county by Black homeownership rate, weighted to favour counties with a meaningful Black population, and showing the top 20."
+      }
+    },
+    {
+      "text": "Drawn it rather than described it: the map is now ranking every county by Black homeownership rate, with Percent Black weighted in at 4 so the top of the list is not a county with twelve Black residents and one homeowner. The top 20 are in the ranking panel beside you. Ask me about any of them and I will read you its numbers."
+    }
+  ]
+}

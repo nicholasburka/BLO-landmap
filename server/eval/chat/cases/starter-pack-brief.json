@@ -1,0 +1,32 @@
+{
+  "id": "starter-pack-brief",
+  "tags": ["page", "org", "honesty-present", "write"],
+  "prompt": "put together a starter kit of ten resources on heirs property and land stewardship for a brand new landowner — documents, links, organizations",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["search_library", "query_dataset"],
+    "order": [["search_library", "update_page|create_note|append_to_page"]],
+    "proposal": { "tool": "update_page|create_note|append_to_page", "minMarkdownChars": 1200, "minInAppLinks": 3 },
+    "answer": { "mustMatch": ["\\]\\(/"], "mentions": ["Land Loss Prevention Project"], "maxChars": 2500 },
+    "presence": "present",
+    "entity": "Land Loss Prevention Project"
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "heirs property stewardship landowner" } },
+    {
+      "tool": "query_dataset",
+      "input": { "slug": "organizations", "filters": [{ "column": "Organization", "op": "contains", "value": "Land" }], "limit": 10 }
+    },
+    {
+      "tool": "update_page",
+      "input": {
+        "slug": "new-landowner-starter-kit",
+        "create": true,
+        "markdown": "# New landowner starter kit\n\nTen resources for a first-time landowner who is also sorting out an heirs' property interest. Grouped so the pack can be read in order rather than all at once.\n\n## Heirs' property, specifically\n\n1. [Homesteading fact manual](/library/documents/homesteading-fact-manual) — how undivided interests arise, and what a partition sale does to a family.\n2. [Documented mechanisms](/library/documents/documented-mechanisms) — the named mechanisms behind Black land loss and the paperwork each runs on.\n3. [Fact manual section 6 extract](/library/documents/fact-manual-section-6-extract) — the section on title and inheritance, pulled out on its own.\n\n## Stewardship and ownership\n\n4. [Landowner comparison table](/library/documents/landowner-comparison-table) — what each ownership arrangement allows.\n5. [Seed catalog](/library/wiki/seed-catalog) — what to put in the ground on a small plot, and why those varieties.\n6. [Homesteading initiative](/library/wiki/homesteading-initiative) — the hub page for the wider plan this pack sits inside.\n\n## The wider picture\n\n7. [Comparative landlessness research](/library/documents/comparative-landlessness-research) — the scale of Black land loss.\n8. [Black population and land access](/library/documents/black-population-land-access) — where land and people are, county by county.\n\n## Who does this work\n\n9. The **Land Loss Prevention Project**, Durham NC — legal assistance for Black landowners facing land loss, in the [organizations table](/library/datasets/organizations).\n10. The **Federation of Southern Cooperatives**, East Point GA — cooperative and land-retention support across the South, also in the [organizations table](/library/datasets/organizations).\n\n## What is missing from it\n\nNo plain-language guide to clearing a title, and no legal forms. The library describes the problem and names who does the work; it does not walk anybody through a filing."
+      }
+    },
+    {
+      "text": "Proposed a page, **New landowner starter kit** — ten items, every one linked: three on heirs' property itself, three on stewardship, two on the wider picture, and two organizations, the [Land Loss Prevention Project](/library/datasets/organizations) in Durham and the Federation of Southern Cooperatives in Georgia. One gap recorded on the page: no plain-language guide to clearing a title anywhere in the library."
+    }
+  ]
+}

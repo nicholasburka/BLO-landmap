@@ -1,0 +1,45 @@
+{
+  "id": "web-inspect-vs-fetch",
+  "tags": [
+    "web"
+  ],
+  "prompt": "is this link a dataset or an article? https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/state/totals/NST-EST2024-ALLDATA.csv",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "inspect_link"
+    ],
+    "groundedFetch": true,
+    "forbiddenTools": [
+      "fetch_page",
+      "web_search",
+      "create_note",
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "maxChars": 1200
+    }
+  },
+  "oracle": [
+    {
+      "tool": "inspect_link",
+      "input": {
+        "url": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/state/totals/NST-EST2024-ALLDATA.csv"
+      }
+    },
+    {
+      "text": "A dataset, and a plain one: a 41 KB CSV, read as a table with high confidence rather than a page with a download on it. Its columns are Census population-estimate columns — SUMLEV, REGION, DIVISION, STATE, NAME, then ESTIMATESBASE2020 and POPESTIMATE2020 through 2024, with births, deaths, natural change and the migration components for each year. Worth knowing before anybody files it: SUMLEV and STATE say it is STATE-level, one row per state, so it would not join to the county layers on the map without something else in between. I looked at it rather than reading it — a CSV has no article in it to read."
+    }
+  ]
+}

@@ -15,7 +15,7 @@ vi.mock('@/lib/search', async importOriginal => {
   return { ...actual, searchEverything: vi.fn() }
 })
 
-import { searchEverything, facetsFor, INSIDE_DOCUMENTS, type SearchOutcome } from '@/lib/search'
+import { searchEverything, facetsFor, INSIDE_DOCUMENTS, ROWS, type SearchOutcome } from '@/lib/search'
 import SearchView from '../SearchView.vue'
 
 /**
@@ -164,6 +164,42 @@ describe('SearchView (P6-6)', () => {
     expect(row.attributes('href')).toBe('/library/plan?view=Five_Year_Plan.pdf&tab=files#page=12')
     expect(row.get('.badge').text()).toBe('page 12')
     expect(row.get('.result-snippet').text()).toContain('cohort counties')
+    w.unmount()
+  })
+
+  /** P16-24: a thing that lives inside a table, shown beside the table it
+   *  lives in, with its name as the row and the table as the badge. */
+  it('shows a row hit under Rows, naming its table and linking to the row', async () => {
+    mockedSearch.mockResolvedValue(
+      outcome({
+        matched: 1,
+        groups: [
+          { name: 'Datasets', items: [{ key: 'dataset:organizations', title: 'Organizations', href: '/library/organizations', badge: 'dataset', verdict: '' }] },
+          {
+            name: ROWS,
+            items: [
+              {
+                key: 'row:organizations:69',
+                title: 'Land Loss Prevention Project',
+                href: '/library/organizations?row=69',
+                badge: 'Organizations',
+                verdict: '',
+                snippet: 'Land Loss Prevention Project · Legal aid and Black farmer advocacy leadership · NC',
+              },
+            ],
+          },
+        ],
+      }),
+    )
+    const w = await mountAt('/search?q=legal+aid')
+    expect(w.findAll('.group-name').map(h => h.text().replace(/\s+/g, ' '))).toEqual(['Datasets 1', 'Rows 1'])
+    const group = w.get('[data-testid="search-group-rows"]')
+    expect(group.get('.group-note').text()).toContain('live as a row inside a table')
+    const row = group.get('.result')
+    expect(row.attributes('href')).toBe('/library/organizations?row=69')
+    expect(row.get('.result-title').text()).toBe('Land Loss Prevention Project')
+    expect(row.get('.badge').text()).toBe('Organizations')
+    expect(row.get('.result-snippet').text()).toContain('Legal aid')
     w.unmount()
   })
 

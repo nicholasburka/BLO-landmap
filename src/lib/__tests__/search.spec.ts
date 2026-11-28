@@ -15,12 +15,15 @@ import {
   searchEverything,
   narrowToSet,
   searchInsideDocuments,
+  searchRows,
   documentPageHref,
   searchUrl,
   filtersFromQuery,
   GROUPS,
   INSIDE_DOCUMENTS,
+  ROWS,
   TEXT_SEARCH_BELOW,
+  type RowHit,
   type TextHit,
 } from '@/lib/search'
 
@@ -67,11 +70,25 @@ const HIT: TextHit = {
   score: 4.2,
 }
 
+/**
+ * The index has two routes behind /search — document pages and dataset rows
+ * (P16-24) — and both go through `internalFetch`, so a test that stubs one
+ * must not accidentally answer the other.
+ */
+function stubFetch(answers: { text?: unknown[]; rows?: unknown[] } = {}, status = 200): void {
+  mockedFetch.mockImplementation(async (url: string) =>
+    jsonResponse(status, { results: String(url).includes('search-rows') ? answers.rows ?? [] : answers.text ?? [] }),
+  )
+}
+
+const fetchedFrom = (route: string): boolean =>
+  mockedFetch.mock.calls.some(call => String(call[0]).includes(route))
+
 beforeEach(() => {
   mockedCatalog.mockReset()
   mockedFetch.mockReset()
   mockedCatalog.mockResolvedValue([])
-  mockedFetch.mockResolvedValue(jsonResponse(200, { results: [] }))
+  stubFetch()
 })
 
 describe('searchEverything (P6-6)', () => {
@@ -139,7 +156,7 @@ describe('inside documents (spec §D.14)', () => {
 
   it('searches the documents when the catalog found fewer than five rows', async () => {
     mockedCatalog.mockResolvedValue(four)
-    mockedFetch.mockResolvedValue(jsonResponse(200, { results: [HIT] }))
+    stubFetch({ text: [HIT] })
     const { groups, searchedInsideDocuments } = await searchEverything('cohort counties')
     expect(searchedInsideDocuments).toBe(true)
     expect(mockedFetch).toHaveBeenCalledWith('/api/library/search-text?q=cohort+counties')
@@ -151,7 +168,7 @@ describe('inside documents (spec §D.14)', () => {
     mockedCatalog.mockResolvedValue(five)
     const { groups, searchedInsideDocuments } = await searchEverything('cohort counties')
     expect(searchedInsideDocuments).toBe(false)
-    expect(mockedFetch).not.toHaveBeenCalled()
+    expect(fetchedFrom('search-text')).toBe(false)
     expect(groups.some(g => g.name === INSIDE_DOCUMENTS)).toBe(false)
   })
 
@@ -159,14 +176,12 @@ describe('inside documents (spec §D.14)', () => {
     mockedCatalog.mockResolvedValue(four)
     const { searchedInsideDocuments } = await searchEverything('cohort counties', { topic: 'land' })
     expect(searchedInsideDocuments).toBe(false)
-    expect(mockedFetch).not.toHaveBeenCalled()
+    expect(fetchedFrom('search-text')).toBe(false)
   })
 
   it('opens the viewer at the page, and at the file when the format has no pages', async () => {
     mockedCatalog.mockResolvedValue(four)
-    mockedFetch.mockResolvedValue(
-      jsonResponse(200, { results: [HIT, { ...HIT, entryId: 'manual', file: 'Fact_Manual.docx', page: null }] }),
-    )
+    stubFetch({ text: [HIT, { ...HIT, entryId: 'manual', file: 'Fact_Manual.docx', page: null }] })
     const { groups } = await searchEverything('cohort counties')
     const items = groups[groups.length - 1].items
     expect(items[0].href).toBe('/library/plan?view=Five_Year_Plan.pdf&tab=files#page=12')
@@ -179,14 +194,99 @@ describe('inside documents (spec §D.14)', () => {
 
   it('keeps the filed rows when the document search fails', async () => {
     mockedCatalog.mockResolvedValue(four)
-    mockedFetch.mockResolvedValue(jsonResponse(500, { error: 'nope' }))
+    stubFetch({}, 500)
     const { groups } = await searchEverything('cohort counties')
     expect(groups.map(g => g.name)).toEqual(['Datasets'])
   })
 
   it('throws on its own when asked directly', async () => {
-    mockedFetch.mockResolvedValue(jsonResponse(500, { error: 'nope' }))
+    stubFetch({}, 500)
     await expect(searchInsideDocuments('cohort')).rejects.toThrow(/500/)
+  })
+})
+
+/**
+ * P16-24: a thing that lives as a ROW inside a table. The catalog cannot find
+ * one — it searches what somebody filed, and nobody files a row — so the
+ * search page asks the index for them on every query it is not narrowing.
+ */
+describe('rows (P16-24)', () => {
+  const ROW_HIT: RowHit = {
+    dataset: 'organizations',
+    datasetTitle: 'Organizations',
+    key: '69',
+    title: 'Land Loss Prevention Project',
+    href: '/library/organizations?row=69',
+    snippet: 'Land Loss Prevention Project · Legal aid and Black farmer advocacy leadership · NC',
+    score: 8.14,
+  }
+
+  it('shows a row with its table named and a link that opens it', async () => {
+    stubFetch({ rows: [ROW_HIT] })
+    const { groups } = await searchEverything('legal aid heirs property')
+    expect(fetchedFrom('search-rows?q=legal+aid+heirs+property')).toBe(true)
+    const rows = groups.find(g => g.name === ROWS)!
+    expect(rows.items).toHaveLength(1)
+    expect(rows.items[0]).toMatchObject({
+      key: 'row:organizations:69',
+      title: 'Land Loss Prevention Project',
+      href: '/library/organizations?row=69',
+      badge: 'Organizations',
+    })
+    expect(rows.items[0].snippet).toContain('Legal aid')
+  })
+
+  /** A row lives in a dataset, so it is shown with the datasets — and ahead
+   *  of the pages, which is the whole point: the reader asked for a thing. */
+  it('sits directly after the datasets, and leads when there are none', async () => {
+    stubFetch({ rows: [ROW_HIT] })
+    mockedCatalog.mockResolvedValue([
+      entry({ slug: 'funding-network', kind: 'wiki', title: 'Funding network' }),
+      entry({ slug: 'organizations', kind: 'dataset', title: 'Organizations' }),
+    ])
+    const withDatasets = await searchEverything('legal aid')
+    expect(withDatasets.groups.map(g => g.name)).toEqual(['Datasets', ROWS, 'Pages'])
+
+    mockedCatalog.mockResolvedValue([entry({ slug: 'funding-network', kind: 'wiki', title: 'Funding network' })])
+    const noDatasets = await searchEverything('legal aid')
+    expect(noDatasets.groups.map(g => g.name)).toEqual([ROWS, 'Pages'])
+  })
+
+  /** Rows are found by words, not by filing: a row has no organization and
+   *  no topic, so showing them under an active chip would contradict it. */
+  it('is not asked when a chip is narrowing the list', async () => {
+    stubFetch({ rows: [ROW_HIT] })
+    const { groups } = await searchEverything('legal aid', { topic: 'land' })
+    expect(fetchedFrom('search-rows')).toBe(false)
+    expect(groups.some(g => g.name === ROWS)).toBe(false)
+  })
+
+  it('keeps the rest of the answer when the row search fails', async () => {
+    mockedCatalog.mockResolvedValue([entry({ slug: 'organizations', kind: 'dataset', title: 'Organizations' })])
+    stubFetch({}, 500)
+    const { groups } = await searchEverything('legal aid')
+    expect(groups.map(g => g.name)).toEqual(['Datasets'])
+  })
+
+  it('throws on its own when asked directly', async () => {
+    stubFetch({}, 500)
+    await expect(searchRows('legal aid')).rejects.toThrow(/500/)
+  })
+
+  it('rides with its table when the search is scoped to a working set', async () => {
+    const outcome = {
+      groups: [
+        { name: ROWS, items: [{ key: 'row:organizations:69' }, { key: 'row:landholders:3' }] },
+        { name: 'Datasets', items: [{ key: 'dataset:organizations' }] },
+      ],
+      facets: { kind: [], organization: [], topic: [], type: [], purpose: [] },
+      matched: 1,
+      searchedInsideDocuments: false,
+    }
+    const got = narrowToSet(outcome as never, ['organizations'])
+    expect(got.groups.find(g => g.name === ROWS)!.items.map(i => i.key)).toEqual(['row:organizations:69'])
+    // A row is not a filed row: the count under the box stays the catalog's.
+    expect(got.matched).toBe(1)
   })
 })
 
@@ -200,7 +300,7 @@ describe('chips', () => {
    */
   const NO_LAYER_MATCHES = 'zzzznotalayer'
 
-  const ROWS = [
+  const FILED_ROWS = [
     entry({ slug: 'a', kind: 'dataset', category: 'land', organization: 'epa', organizationLabel: 'US EPA', shape: 'areas' }),
     entry({ slug: 'b', kind: 'dataset', category: 'land', organization: 'epa', organizationLabel: 'US EPA', shape: 'points' }),
     entry({ slug: 'c', kind: 'source', category: 'environment', organization: 'usgs', organizationLabel: 'USGS', shape: 'points' }),
@@ -208,7 +308,7 @@ describe('chips', () => {
   ]
 
   it('counts what the rows are filed under, biggest first, and leaves out what nothing carries', async () => {
-    mockedCatalog.mockResolvedValue(ROWS)
+    mockedCatalog.mockResolvedValue(FILED_ROWS)
     const { facets } = await searchEverything(NO_LAYER_MATCHES)
     expect(facets.organization).toEqual([
       { id: 'epa', label: 'US EPA', count: 2 },
@@ -227,7 +327,7 @@ describe('chips', () => {
 
   it('counts them off the whole query, so a chosen chip does not hide the others', async () => {
     mockedCatalog.mockImplementation(async (filters = {}) =>
-      filters.organization === 'epa' ? ROWS.filter(r => r.organization === 'epa') : ROWS,
+      filters.organization === 'epa' ? FILED_ROWS.filter(r => r.organization === 'epa') : FILED_ROWS,
     )
     const { facets, groups } = await searchEverything(NO_LAYER_MATCHES, { organization: 'epa' })
     expect(groups.flatMap(g => g.items)).toHaveLength(2)

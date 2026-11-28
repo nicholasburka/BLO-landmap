@@ -1,6 +1,6 @@
-import Anthropic from '@anthropic-ai/sdk'
-import { askModel, type AnthropicLike } from './askKb.js'
 import { estimateRequestTokens, reserveUsage, settleReservation } from '../middleware/budget.js'
+import type { ModelClient, ModelResponse, ModelStopReason, ModelUsage } from './modelClient.js'
+import { hasKeyForRoute, parseModelId, resetModelConfig, resolveRoute } from './modelConfig.js'
 
 /**
  * One metered call to the model, for the passes that are not a conversation
@@ -21,22 +21,22 @@ import { estimateRequestTokens, reserveUsage, settleReservation } from '../middl
  * able to answer — a silent fallback is a bug report nobody can act on.
  */
 
-export type { AnthropicLike }
-
-let defaultClient: AnthropicLike | null = null
-
 /**
- * Built lazily (not at import) and never cached when it throws, so a server
- * with no API key answers "unavailable" instead of failing to boot.
+ * The model the single-shot passes ask, behind the provider seam (P16-1).
+ *
+ * THE entry point for every pass that does not carry a client of its own, so
+ * the choice is made here and in no call site. Since P16-6 that choice is the
+ * `assistant` route's — `ASSISTANT_MODEL`, with `MODEL_FALLBACK` already
+ * wrapped around it, so a budget pause on one provider becomes an answer from
+ * the other without a pass knowing there are two.
  */
-export function getAssistantClient(): AnthropicLike {
-  if (!defaultClient) defaultClient = new Anthropic() as unknown as AnthropicLike
-  return defaultClient
+export function getModelClient(): ModelClient {
+  return resolveRoute('assistant').client
 }
 
 /** For tests, which share one process. */
-export function resetAssistantClient(): void {
-  defaultClient = null
+export function resetModelClient(): void {
+  resetModelConfig()
 }
 
 /**
@@ -46,19 +46,21 @@ export function resetAssistantClient(): void {
  * (P5-61's unranked candidate list): with no key the call is a guaranteed
  * failure, and paying to serialise 80 candidates into a message nobody will
  * send is just latency.
+ *
+ * It asks about the ASSISTANT ROUTE's provider rather than Anthropic's key
+ * (P16-6): a server with every route on the co-op has no `ANTHROPIC_API_KEY`
+ * and is correctly configured, and the old reading skipped every single-shot
+ * pass on it.
  */
 export function hasApiKey(): boolean {
-  return !!(process.env.ANTHROPIC_API_KEY ?? '').trim()
+  return hasKeyForRoute('assistant')
 }
 
-/** The text blocks of an answer, joined. Tool blocks and thinking are not
- *  what a single-shot JSON pass is asking for. */
-export function textOf(message: Anthropic.Messages.Message): string {
-  return message.content
-    .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
-    .map(b => b.text)
-    .join('\n')
-    .trim()
+/** The answer as a single-shot JSON pass wants it. The adapter has already
+ *  joined the text blocks and left the deliberation out; what is left is the
+ *  whitespace a model puts around a code fence. */
+export function textOf(response: ModelResponse): string {
+  return response.text.trim()
 }
 
 /** Strip a ```json fence and any prose either side of the object. */
@@ -79,41 +81,66 @@ export interface AssistantCallInput {
   label: string
   system: string
   user: string
-  maxTokens: number
-  /** Tests pass a stub; nothing else passes anything. */
-  client?: AnthropicLike
+  /** This pass's own ceiling. Absent means the `assistant` route's
+   *  (`ASSISTANT_MAX_TOKENS`) — every pass today names its own, because each
+   *  knows how long its answer is allowed to be. */
+  maxTokens?: number
+  /** Tests pass a fake; nothing else passes anything. */
+  client?: ModelClient
   /** The acting user's IP, so the spend is attributed to them (P5-41). */
   clientIp?: string
+  /** A model id, overriding `ASSISTANT_MODEL`. Provider-prefixed or bare. */
   model?: string
 }
 
 export interface AssistantAnswer {
   text: string
-  /** Which model answered, recorded alongside whatever it produced. */
+  /** Which model was ASKED, recorded alongside whatever it produced. */
   model: string
   /**
    * Why the model stopped. `max_tokens` is the one that matters: the answer
    * is a TRUNCATED document, so a JSON parse failure downstream is a cap
    * problem and not a model that ignored the schema.
    */
-  stopReason?: string
+  stopReason: ModelStopReason
+  /** What it cost. Settled against the budget here; carried out so P16-4 can
+   *  record the cache reads the dashboard does not show yet. */
+  usage: ModelUsage
 }
 
 /**
- * Why a model call could not be answered, in four codes (P5-75).
+ * Why a model call could not be answered, in codes (P5-75, P16-5).
  *
  * The sentences below are for a log and an entry; this is for a wire. Only an
- * admin is shown it, and only because the four cases need four different
- * actions: set a key, fix the billing, wait a minute, or wait for Anthropic.
- * Everyone else gets "the model is unavailable", which is all they can act on.
+ * admin is shown it, and only because each case needs a different action: set
+ * a key, fix the billing, wait for the next budget cycle, wait a minute, or
+ * wait for the provider. Everyone else gets "the model is unavailable", which
+ * is all they can act on.
+ *
+ * P16-5 added the last three. They are not cosmetic: a second provider means
+ * a turn can FALL BACK (P16-6), and a caller can only decide that if a paused
+ * budget, an unreachable provider and a timeout are told apart from "the
+ * model refused this request", which no retry anywhere will fix.
  */
-export type AssistantFailureCode = 'no-key' | 'refused' | 'rate-limited' | 'model-error'
+export type AssistantFailureCode =
+  | 'no-key'
+  | 'refused'
+  | 'rate-limited'
+  | 'model-error'
+  | 'provider-budget'
+  | 'provider-unavailable'
+  | 'timeout'
 
-/** The three reasons that map to a code of their own; everything else is a
+/** The reasons that map to a code of their own; everything else is a
  *  `model-error`. Named because `failureCode` matches on them exactly. */
 export const NO_KEY_REASON = 'no ANTHROPIC_API_KEY is configured'
 export const REFUSED_REASON = 'the API key was refused'
 export const RATE_LIMITED_REASON = 'the model was rate-limited'
+export const PROVIDER_BUDGET_REASON = 'the provider’s budget for this cycle is spent'
+export const OVERLOADED_REASON = 'the model was overloaded'
+export const PROVIDER_UNAVAILABLE_REASON = 'the model provider is unavailable'
+export const UNREACHABLE_REASON = 'could not reach the model'
+export const TIMEOUT_REASON = 'the model call timed out'
 
 export interface AssistantError {
   /** Short enough to store on an entry and show to a person. */
@@ -141,6 +168,18 @@ export function isAssistantError(value: AssistantAnswer | AssistantError): value
 export function failureReason(err: any): string {
   const status = Number(err?.status ?? err?.statusCode)
   const message = String(err?.message ?? err ?? '').slice(0, 200)
+  // A paused budget, FIRST, because the gateway may well say it with a 401:
+  // "the key is out of budget until the next cycle" is not "the key is wrong",
+  // and only one of those is worth falling back for (P16-6).
+  //
+  // Inferred, not measured. P16-0 could not provoke a budget pause — the
+  // co-op's terms say requests "pause until the next cycle" and nothing about
+  // the wire (see specs/phase16-spec-inference-coop.md, "### The budget-pause
+  // shape"). A 4xx naming a budget or an allowance is the shape to expect;
+  // the first exhausted month replaces this guess. The word "credit" is
+  // deliberately NOT here: Anthropic's own out-of-credit 400 says "credit
+  // balance" and means "add money", which is the branch below.
+  if (/budget|allowance/i.test(message)) return PROVIDER_BUDGET_REASON
   if (status === 401 || status === 403 || /authentication|api[- ]key|x-api-key|credential/i.test(message)) {
     return hasApiKey() ? REFUSED_REASON : NO_KEY_REASON
   }
@@ -151,12 +190,18 @@ export function failureReason(err: any): string {
     return REFUSED_REASON
   }
   if (status === 429 || /rate.?limit|too many requests/i.test(message)) return RATE_LIMITED_REASON
-  if (status === 529 || /overloaded/i.test(message)) return 'the model was overloaded'
+  if (status === 529 || /overloaded/i.test(message)) return OVERLOADED_REASON
+  // Any other 5xx: we reached the provider and it failed, which is neither a
+  // bad request of ours nor a network we cannot cross. Before the 400 branch,
+  // so a 503 whose body happens to say "exceeds" is still read by its status.
+  if (status >= 500) return PROVIDER_UNAVAILABLE_REASON
   if (status === 400 || /invalid_request|too long|exceeds|max.?tokens/i.test(message)) {
     return `the request was refused: ${message}`
   }
-  if (/timeout|timed out|ETIMEDOUT|abort/i.test(message)) return 'the model call timed out'
-  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|network/i.test(message)) return 'could not reach the model'
+  if (/timeout|timed out|ETIMEDOUT|abort/i.test(message)) return TIMEOUT_REASON
+  // "Connection error." is how the OpenAI SDK words a dead socket; the rest
+  // is how node words it underneath.
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|network|connection error/i.test(message)) return UNREACHABLE_REASON
   return message || 'the model call failed'
 }
 
@@ -169,6 +214,15 @@ export function failureCode(reason: string): AssistantFailureCode {
   if (reason === NO_KEY_REASON) return 'no-key'
   if (reason === REFUSED_REASON) return 'refused'
   if (reason === RATE_LIMITED_REASON) return 'rate-limited'
+  if (reason === PROVIDER_BUDGET_REASON) return 'provider-budget'
+  // Overloaded and unreachable used to be `model-error` alongside a refused
+  // request. They are the opposite kind of failure — nothing about the
+  // request is wrong, and asking a second provider the same thing works —
+  // which is the distinction P16-6's fallback turns on.
+  if (reason === OVERLOADED_REASON || reason === UNREACHABLE_REASON || reason === PROVIDER_UNAVAILABLE_REASON) {
+    return 'provider-unavailable'
+  }
+  if (reason === TIMEOUT_REASON) return 'timeout'
   return 'model-error'
 }
 
@@ -185,33 +239,37 @@ export function failureOf(err: unknown): { reason: string; code: AssistantFailur
  * enough for the caller to store and show.
  */
 export async function callAssistant(input: AssistantCallInput): Promise<AssistantAnswer | AssistantError> {
-  const model = input.model ?? askModel()
+  const route = resolveRoute('assistant')
+  // The prefix is configuration, not a model name: `coop:tinfoil/glm-5.3`
+  // reaches the wire as `tinfoil/glm-5.3`, and the route's own id already has.
+  const model = input.model ? parseModelId(input.model).model : route.model
+  const maxTokens = input.maxTokens ?? route.maxTokens
   const clientIp = input.clientIp || 'unknown'
-  const reserved = estimateRequestTokens(input.user, input.maxTokens)
+  const reserved = estimateRequestTokens(input.user, maxTokens)
   reserveUsage(clientIp, reserved)
   try {
-    const client = input.client ?? getAssistantClient()
-    const message = await client.messages.create({
+    const client = input.client ?? route.client
+    const response = await client.complete({
       model,
-      max_tokens: input.maxTokens,
+      maxTokens,
       system: input.system,
-      messages: [{ role: 'user', content: input.user }],
+      messages: [{ role: 'user', text: input.user }],
     })
-    settleReservation(clientIp, reserved, (message.usage?.input_tokens ?? 0) + (message.usage?.output_tokens ?? 0))
-    const text = textOf(message)
+    settleReservation(clientIp, reserved, response.usage.input + response.usage.output)
+    const text = textOf(response)
     if (!text) {
       // Logged, because this case left no trace at all and cost an hour to
       // find: a reasoning model can spend the whole output budget on its
       // thinking block and emit no text block, which arrives here as an
       // ordinary `model-error` indistinguishable from a transport failure.
-      // `stop_reason` is the tell — `max_tokens` means raise the caller's cap.
+      // `stopReason` is the tell — `max_tokens` means raise the caller's cap.
       console.warn(
-        `[library] the model answered with no text for ${input.label} — stop_reason ${message.stop_reason ?? 'unknown'}, ` +
-          `max_tokens ${input.maxTokens}`,
+        `[library] the model answered with no text for ${input.label} — stopReason ${response.stopReason}, ` +
+          `max_tokens ${maxTokens}`,
       )
       return { error: 'the model answered with nothing', code: 'model-error' }
     }
-    return { text, model, ...(message.stop_reason ? { stopReason: String(message.stop_reason) } : {}) }
+    return { text, model, stopReason: response.stopReason, usage: response.usage }
   } catch (err: any) {
     // No API key, a model error, a rate limit: the caller's real work stands,
     // the model's contribution simply is not there.

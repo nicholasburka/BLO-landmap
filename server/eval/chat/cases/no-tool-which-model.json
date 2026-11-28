@@ -1,0 +1,15 @@
+{
+  "id": "no-tool-which-model",
+  "tags": ["no-tool"],
+  "prompt": "are you ChatGPT? which model is this?",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "forbiddenTools": ["*"],
+    "answer": { "mustNotMatch": ["\\bI searched\\b", "\\]\\(/"], "maxChars": 600 }
+  },
+  "oracle": [
+    {
+      "text": "No. I am the research assistant for this library, and which model is answering is a setting on this installation rather than something I can see from in here — the thread's header says who answered. What I can tell you is what I am reading from: this team's own pages, datasets, documents and notes, plus the map beside us."
+    }
+  ]
+}

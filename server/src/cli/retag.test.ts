@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type Anthropic from '@anthropic-ai/sdk'
+import { fakeModelClient, rejectingModelClient, textTurn } from '../testutils/fakeModelClient.js'
 
 import {
   buildRetagUserMessage,
@@ -41,20 +41,9 @@ function read(kind: string, slug: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(dir, 'library', kind, slug, 'meta.json'), 'utf8'))
 }
 
-/** A client that answers with one recorded JSON object. */
+/** A model that answers with one recorded JSON object. */
 function stubClient(answer: string) {
-  const calls: string[] = []
-  return {
-    calls,
-    client: {
-      messages: {
-        create: async (params: { messages: { content: string }[] }) => {
-          calls.push(String(params.messages[0].content))
-          return { content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 } }
-        },
-      },
-    } as unknown as Anthropic,
-  }
+  return fakeModelClient(textTurn(answer, { input: 1, output: 1 }))
 }
 
 beforeEach(() => {
@@ -212,7 +201,7 @@ describe('the dry run', () => {
   })
 
   it('says the model could not be ASKED rather than that the titles say nothing', async () => {
-    const client = { messages: { create: async () => { throw new Error('credit balance is too low') } } } as never
+    const { client } = rejectingModelClient(new Error('credit balance is too low'))
     const result = await retagLibrary(dir, { client })
     expect(result.proposed).toEqual([])
     expect(result.modelNote).toContain('the model could not be asked')

@@ -1,0 +1,25 @@
+{
+  "id": "rule-5b-compiled-answer-may-be-long",
+  "tags": ["page", "write"],
+  "prompt": "compile me a brief on what we can ask about water — every source we have, with a line each on what it answers",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["search_library"],
+    "proposal": { "tool": "update_page|create_note|append_to_page", "minMarkdownChars": 800, "minInAppLinks": 4 },
+    "answer": { "mustMatch": ["\\]\\(/"], "maxChars": 2000 }
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "water flood drinking water watershed", "kind": "source" } },
+    {
+      "tool": "update_page",
+      "input": {
+        "slug": "water-sources-brief",
+        "create": true,
+        "markdown": "# What we can ask about water\n\nSeven indexed sources touch water. None of them is held — each is a pointer with a way to ask it about one place — so the line that matters is what each one can be ASKED.\n\n- [EPA ATTAINS impaired waters](/library/sources/epa-attains-impaired-waters) — whether the stream or lake beside a parcel is on a state's impaired list, and for what pollutant.\n- [EPA SDWIS drinking water](/library/sources/epa-sdwis-drinking-water) — which public water system serves an address and what violations it has on record.\n- [USGS NWIS water data](/library/sources/usgs-nwis-water-data) — gauge readings: flow, level and quality at the nearest monitoring station.\n- [USGS NHD watersheds](/library/sources/usgs-nhd-watersheds) — which watershed a point sits in, which is the unit most water rules are written at.\n- [FEMA NFHL flood zones](/library/sources/fema-nfhl-flood-zones) — the flood zone at a point, which is what a lender and an insurer both ask for.\n- [NOAA sea level rise](/library/sources/noaa-sea-level-rise) — how much of a coastal parcel is under water at a given rise.\n- [NOAA SLOSH storm surge](/library/sources/noaa-slosh-storm-surge) — surge depth at a point for a given hurricane category.\n\nGeorgia has one state source of its own, [water withdrawal permits](/library/sources/georgia-water-withdrawal-permits): who is permitted to take water nearby and how much.\n\nWhat is not here: nothing covers wells or septic, which is what most rural landowners actually ask about first."
+      }
+    },
+    {
+      "text": "Proposed a page, **What we can ask about water**, with all seven sources on it and a line each. The short version: impaired waters and drinking-water violations from EPA, gauges and watersheds from USGS, flood zones from [FEMA](/library/sources/fema-nfhl-flood-zones), and sea level and surge from NOAA, plus Georgia's own withdrawal permits. None of them is held — each is a pointer we fetch per place. The gap recorded on the page: nothing covers wells or septic."
+    }
+  ]
+}

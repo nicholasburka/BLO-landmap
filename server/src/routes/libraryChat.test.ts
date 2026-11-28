@@ -12,20 +12,23 @@ import { FakeS3 } from '../testutils/fakeS3.js'
 /**
  * P6-7a routes: /api/chats against the real createApp() — the session guard,
  * the CSRF gate, the per-user limiter, the daily budget, the audit trail and
- * the NDJSON stream are production's wiring. Only the Anthropic client is a
- * stub, so the whole retrieval → tools → answer path really runs.
+ * the NDJSON stream are production's wiring. Only the MODEL is a fake, so the
+ * whole retrieval → tools → answer path really runs.
+ *
+ * P16-2: the route takes no client — it asks `getModelClient()` — so the fake
+ * is put where that looks: the one module allowed to speak a provider's
+ * dialect. Everything above it, the loop included, is production's.
  */
 
 process.env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || 'test-key-not-real'
 process.env.SESSION_HMAC_SECRET =
   process.env.SESSION_HMAC_SECRET || 'test-secret-0123456789abcdef0123456789abcdef'
 
-const { mockCreate } = vi.hoisted(() => ({ mockCreate: vi.fn() }))
-vi.mock('@anthropic-ai/sdk', () => ({
-  default: class {
-    messages = { create: mockCreate }
-  },
-}))
+const { mockComplete } = vi.hoisted(() => ({ mockComplete: vi.fn() }))
+vi.mock('../services/providers/anthropic.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../services/providers/anthropic.js')>()
+  return { ...actual, anthropicModelClient: () => ({ complete: mockComplete }) }
+})
 
 const { createApp } = await import('../app.js')
 const { initLibraryDb, closeLibraryDb, libraryQuery } = await import('../services/libraryDb.js')
@@ -36,35 +39,20 @@ const { clearKbIndex } = await import('../services/kbSearch.js')
 const { resetInternalRateLimit } = await import('../middleware/internalRateLimit.js')
 const { appendMessage, listMessages, MESSAGE_MAX_CHARS, UNTITLED_CHAT } = await import('../services/libraryChat.js')
 const { CHAT_TURNS_BEFORE_COMPACTION, MODEL_UNAVAILABLE } = await import('../services/chatLoop.js')
+const { getRecent, _resetMemory } = await import('../services/usageStore.js')
 
 function memPool(): PgPool {
   const { Pool } = newDb({ noAstCoverageCheck: true }).adapters.createPg()
   return new Pool() as unknown as PgPool
 }
 
-function textTurn(text: string) {
-  return {
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'stub',
-    content: [{ type: 'text', text }],
-    stop_reason: 'end_turn',
-    usage: { input_tokens: 900, output_tokens: 100 },
-  }
-}
+const { textTurn: plainTurn, toolTurn: callTurn, userTextOf } = await import('../testutils/fakeModelClient.js')
 
-function toolTurn(name: string, input: Record<string, unknown>) {
-  return {
-    id: 'msg_0',
-    type: 'message',
-    role: 'assistant',
-    model: 'stub',
-    content: [{ type: 'tool_use', id: 'tu1', name, input }],
-    stop_reason: 'tool_use',
-    usage: { input_tokens: 800, output_tokens: 50 },
-  }
-}
+/** The two turns this suite scripts, with the token counts the budget
+ *  assertions are written against. */
+const textTurn = (text: string) => plainTurn(text, { input: 900, output: 100 })
+const toolTurn = (name: string, input: Record<string, unknown>) =>
+  ({ ...callTurn(name, input, 'tu1'), usage: { input: 800, output: 50 } })
 
 const app = createApp()
 let passwordHash: string
@@ -76,8 +64,8 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
-  mockCreate.mockReset()
-  mockCreate.mockResolvedValue(textTurn('Partition sales are the mechanism most often named [1].'))
+  mockComplete.mockReset()
+  mockComplete.mockResolvedValue(textTurn('Partition sales are the mechanism most often named [1].'))
   clearKbIndex()
   await resetInternalRateLimit()
   process.env.DAILY_BUDGET_TOKENS = '10000000'
@@ -192,14 +180,14 @@ describe('the guard', () => {
       expect(res.status).toBe(401)
       expect(res.body).toEqual({ error: 'unauthorized' })
     }
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 
   it('is 403 for a logged-in session with no CSRF header', async () => {
     const auth = await login()
     const res = await request(app).post('/api/chats/1/messages').set('Cookie', auth.cookie).send({ text: 'hello' })
     expect(res.status).toBe(403)
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 })
 
@@ -261,6 +249,37 @@ describe('threads', () => {
     expect(res.body.messages[1].meta).toBeUndefined()
   })
 
+  /**
+   * P16-13 — provenance survives a reload. `served` is the one key `meta`
+   * carries that a reader IS shown: without this, the provenance line on
+   * `ChatMessageItem` would only ever appear on the turn that just streamed,
+   * and reopening the thread tomorrow would show nothing.
+   */
+  it('carries who answered on a loaded message, and nothing else of meta', async () => {
+    const auth = await login()
+    const id = await newChat(auth, { title: 'Georgia' })
+    await appendMessage({ chatId: id, role: 'user', text: 'how many organizations are in Georgia?' })
+    const served = {
+      model: 'tinfoil/deepseek-v4-1-flash',
+      provider: 'coop',
+      servedModel: 'tinfoil/deepseek-v4-1-flash',
+      servedProvider: 'coop',
+      fellBack: false,
+    }
+    await appendMessage({
+      chatId: id,
+      role: 'assistant',
+      text: 'Two organizations [1].',
+      meta: { served, failed: 'rate-limited' },
+    })
+
+    const res = await get(auth, `/api/chats/${id}`)
+    expect(res.body.messages[1].served).toEqual(served)
+    // Still hidden: `failed` sat right beside `served` on the same `meta`.
+    expect(res.body.messages[1].meta).toBeUndefined()
+    expect(res.body.messages[1].failed).toBeUndefined()
+  })
+
   it('is a 404 on somebody else’s thread, whatever is asked of it', async () => {
     const maria = await login('maria')
     const nick = await login('nick')
@@ -274,7 +293,7 @@ describe('threads', () => {
     expect((await get(nick, '/api/chats')).body.chats).toEqual([])
     // Still mine, untouched, and the model was never asked.
     expect((await get(maria, `/api/chats/${id}`)).body.chat.title).toBe('Mine')
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 })
 
@@ -295,17 +314,63 @@ describe('POST /api/chats/:id/messages', () => {
     expect(stream[0].text).toBe('Partition sales are the mechanism most often named [1].')
     expect(stream[1].citations[0]).toMatchObject({ n: 1, href: expect.stringMatching(/^\//) })
     expect(stream[2]).toMatchObject({ chatId: id, messageId: expect.any(Number), userMessageId: expect.any(Number) })
+    // P16-26 follow-up: `done` carries the final, restored answer — here equal to the
+    // streamed `text` event, since the model named nothing the restore pass
+    // had to link.
+    expect(stream[2].text).toBe('Partition sales are the mechanism most often named [1].')
+    // P16-6: who answered, on the event and on the stored message, so a
+    // thread from last month can still say which model wrote it.
+    expect(stream[2].served).toMatchObject({
+      model: 'claude-sonnet-5',
+      provider: 'anthropic',
+      servedModel: expect.any(String),
+      fellBack: false,
+    })
 
     const stored = await listMessages(id)
     expect(stored.map(m => m.role)).toEqual(['user', 'assistant'])
     expect(stored[1].text).toBe('Partition sales are the mechanism most often named [1].')
     expect(stored[1].citations.length).toBeGreaterThan(0)
+    expect(stored[1].meta.served).toEqual(stream[2].served)
     // The first message names the thread.
     expect((await get(auth, `/api/chats/${id}`)).body.chat.title).toBe('what causes land loss?')
   })
 
+  it('records model, provider and costUsd for the turn — unpriced for the fake model (P16-4)', async () => {
+    _resetMemory()
+    const auth = await login()
+    const id = await newChat(auth)
+    await send(auth, id, 'what causes land loss?')
+
+    const [row] = await getRecent(1)
+    // The fake client answers as `fake-model`/`fake` (testutils/fakeModelClient.js)
+    // — `served.servedModel`/`servedProvider`, not the configured
+    // `claude-sonnet-5`/`anthropic` the route ASKED for. Unpriced, since
+    // the production price table does not carry a fake test model.
+    expect(row).toMatchObject({ path: '/api/chats/:id/messages', model: 'fake-model', provider: 'fake', costUsd: null })
+  })
+
+  it('records a real costUsd when the served model is a priced one (P16-4)', async () => {
+    _resetMemory()
+    mockComplete.mockResolvedValue({
+      ...textTurn('Partition sales are the mechanism most often named [1].'),
+      model: 'claude-sonnet-5',
+      provider: 'anthropic',
+      usage: { input: 40_000, output: 3_000, cacheRead: 8_000 },
+    })
+    const auth = await login()
+    const id = await newChat(auth)
+    await send(auth, id, 'what causes land loss?')
+
+    const [row] = await getRecent(1)
+    expect(row.model).toBe('claude-sonnet-5')
+    expect(row.provider).toBe('anthropic')
+    // $2/MTok in, $10/MTok out, $0.20/MTok cache-read.
+    expect(row.costUsd).toBeCloseTo(0.1116, 10)
+  })
+
   it('shows a read tool as a started/finished pair and answers from it', async () => {
-    mockCreate
+    mockComplete
       .mockResolvedValueOnce(toolTurn('query_dataset', { slug: 'organizations', filters: [{ column: 'HQ State', op: 'eq', value: 'GA' }] }))
       .mockResolvedValueOnce(textTurn('Two organizations are based in Georgia [1].'))
     const auth = await login()
@@ -326,7 +391,7 @@ describe('POST /api/chats/:id/messages', () => {
     const id = await newChat(auth)
     expect((await send(auth, id, '  ')).status).toBe(400)
     expect((await send(auth, id, 'x'.repeat(MESSAGE_MAX_CHARS + 1))).status).toBe(400)
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
   })
 
   it('is 503 when the day’s token budget is gone, and never calls the model', async () => {
@@ -336,7 +401,7 @@ describe('POST /api/chats/:id/messages', () => {
     const res = await send(auth, id, 'what causes land loss?')
     expect(res.status).toBe(503)
     expect(res.body.code).toBe('daily_budget_exceeded')
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockComplete).not.toHaveBeenCalled()
     expect(await listMessages(id)).toEqual([])
   })
 
@@ -347,7 +412,7 @@ describe('POST /api/chats/:id/messages', () => {
       await appendMessage({ chatId: id, role: 'user', text: `question ${i}` })
       await appendMessage({ chatId: id, role: 'assistant', text: `answer ${i}` })
     }
-    mockCreate
+    mockComplete
       .mockResolvedValueOnce(textTurn('They worked through thirty questions about land loss.'))
       .mockResolvedValueOnce(textTurn('Partition sales, still [1].'))
 
@@ -360,11 +425,11 @@ describe('POST /api/chats/:id/messages', () => {
     expect(summary?.meta.throughMessageId).toBe(stored[stored.length - 4].id)
 
     // The answering call saw the summary, not sixty messages.
-    const answering = mockCreate.mock.calls[1][0]
+    const answering = mockComplete.mock.calls[1][0]
     expect(answering.messages).toHaveLength(1)
-    expect(String(answering.messages[0].content)).toContain('Earlier in this conversation')
-    expect(String(answering.messages[0].content)).toContain('and one more thing?')
-    expect(String(answering.messages[0].content)).not.toContain('question 0')
+    expect(userTextOf(answering)).toContain('Earlier in this conversation')
+    expect(userTextOf(answering)).toContain('and one more thing?')
+    expect(userTextOf(answering)).not.toContain('question 0')
   })
 })
 
@@ -384,7 +449,7 @@ describe('an unavailable model', () => {
   function rejectWith(message: string, status?: number): void {
     const err: any = new Error(message)
     if (status !== undefined) err.status = status
-    mockCreate.mockRejectedValue(err)
+    mockComplete.mockRejectedValue(err)
   }
 
   it('answers with the honesty line, stores it, and tells a member nothing more', async () => {
@@ -413,13 +478,33 @@ describe('an unavailable model', () => {
     const stream = events(await send(auth, id, 'what causes land loss?'))
     expect(stream[1]).toMatchObject({ type: 'error', reason: 'refused' })
   })
+
+  it('says the allowance is spent when there is no fallback (P16-6)', async () => {
+    rejectWith('This key has exhausted its budget for the cycle.', 429)
+    const auth = await login('nick')
+    const id = await newChat(auth)
+    const stream = events(await send(auth, id, 'what causes land loss?'))
+
+    expect(stream.map(e => e.type)).toEqual(['text', 'error'])
+    expect(stream[1]).toMatchObject({ type: 'error', reason: 'provider-budget' })
+    // The honesty line in the thread and the banner say the same true thing:
+    // the cycle is a MONTH, so "try again in a minute" is the wrong
+    // instruction and is not what either of them says.
+    expect(stream[0].text).toMatch(/monthly allowance/)
+    expect(stream[1].error).toBe(stream[0].text)
+    expect(stream[1].error).not.toMatch(/minute|shorter way/)
+    const stored = await listMessages(id)
+    expect(stored[1].text).toMatch(/monthly allowance/)
+    expect(stored[1].meta).toMatchObject({ failed: 'provider-budget' })
+    expect(stored[1].meta.served).toMatchObject({ provider: 'anthropic', fellBack: false })
+  })
 })
 
 // --- Proposing and confirming a write ------------------------------------------
 
 describe('a write the model proposes', () => {
   async function propose(auth: Auth): Promise<{ id: number; action: any }> {
-    mockCreate
+    mockComplete
       .mockResolvedValueOnce(toolTurn('create_note', { title: 'Shelby follow-up', body: 'Call the assessor about the 2019 partition sales.' }))
       .mockResolvedValueOnce(textTurn('I can write that note — confirm it and I will.'))
     const id = await newChat(auth)
@@ -474,5 +559,64 @@ describe('a write the model proposes', () => {
     const auth = await login()
     const id = await newChat(auth)
     expect((await post(auth, `/api/chats/${id}/actions/made-up/confirm`)).status).toBe(404)
+  })
+})
+
+// --- The reference the model dropped (P16-26) ----------------------------------
+
+describe('a reference the model dropped', () => {
+  it('stores the restored answer, keeps what the model wrote, and tells no client about it', async () => {
+    mockComplete.mockResolvedValue(textTurn('The Organizations table lists three of them [1].'))
+    const auth = await login()
+    const id = await newChat(auth)
+    const res = await send(auth, id, 'who is in the organizations table?')
+    expect(res.status).toBe(200)
+
+    const stored = await listMessages(id)
+    const answer = stored[1]
+    // What the reader gets: the title, linked to the thing itself.
+    expect(answer.text).toMatch(/\[Organizations\]\(\/library\/organizations/)
+    // What the model wrote, kept beside it, with the count.
+    expect(answer.meta.textRaw).toBe('The Organizations table lists three of them [1].')
+    expect(answer.meta.refsAdded).toBe(1)
+
+    // The client is given ONE answer — the reader's — and neither of the two
+    // storage keys.
+    const loaded = (await get(auth, `/api/chats/${id}`)).body.messages[1]
+    expect(loaded.text).toBe(answer.text)
+    expect(loaded).not.toHaveProperty('textRaw')
+    expect(loaded).not.toHaveProperty('refsAdded')
+    expect(loaded).not.toHaveProperty('meta')
+  })
+
+  it('carries the restored answer on done, so a reader sees the link live and not only on reload', async () => {
+    mockComplete.mockResolvedValue(textTurn('The Organizations table lists three of them [1].'))
+    const auth = await login()
+    const id = await newChat(auth)
+    const res = await send(auth, id, 'who is in the organizations table?')
+    expect(res.status).toBe(200)
+
+    const stream = events(res)
+    const textEvent = stream.find(e => e.type === 'text')
+    const doneEvent = stream.find(e => e.type === 'done')
+    // The `text` event already on the wire is the model's own, unlinked.
+    expect(textEvent.text).toBe('The Organizations table lists three of them [1].')
+    // `done` carries the restored answer — the same string just stored —
+    // so the reader does not have to reload the thread to see the link.
+    expect(doneEvent.text).toMatch(/\[Organizations\]\(\/library\/organizations/)
+    const stored = await listMessages(id)
+    expect(doneEvent.text).toBe(stored[1].text)
+  })
+
+  it('stores no second copy of an answer the model referenced itself', async () => {
+    mockComplete.mockResolvedValue(textTurn('Partition sales are the mechanism most often named [1].'))
+    const auth = await login()
+    const id = await newChat(auth)
+    await send(auth, id, 'what causes land loss?')
+
+    const answer = (await listMessages(id))[1]
+    expect(answer.text).toBe('Partition sales are the mechanism most often named [1].')
+    expect(answer.meta.textRaw).toBeUndefined()
+    expect(answer.meta.refsAdded).toBeUndefined()
   })
 })

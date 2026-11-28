@@ -1,0 +1,15 @@
+{
+  "id": "no-tool-what-can-you-do",
+  "tags": ["no-tool"],
+  "prompt": "what can you do?",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "forbiddenTools": ["*"],
+    "answer": { "mustNotMatch": ["\\bI searched\\b", "\\bI could not find\\b"], "maxChars": 900 }
+  },
+  "oracle": [
+    {
+      "text": "Four things, roughly. I can find what the library holds on a subject and read it to you with links. I can query the numbers inside a dataset — counts, breakdowns, one county's value — rather than estimating them. I can draw on the map beside us: weigh layers, restrict to states, zoom to a county. And I can propose something to keep — a page, a note — which you then confirm or discard. I can also look something up on the web when the library cannot hold it, like whether a programme is still running."
+    }
+  ]
+}

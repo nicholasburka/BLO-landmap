@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { newDb } from 'pg-mem'
 import type { Pool as PgPool } from 'pg'
 import type { S3Client } from '@aws-sdk/client-s3'
@@ -32,6 +32,8 @@ const {
   publicLayerChunkText,
   PUBLIC_LAYERS,
   CHUNK_MAX_CHARS,
+  ROW_INDEX_MAX,
+  MAX_ROW_EXCERPTS,
 } = await import('./kbSearch.js')
 
 type KbIndexType = Awaited<ReturnType<typeof buildKbIndex>>
@@ -447,6 +449,196 @@ describe('public map layers (P5-45)', () => {
     const selection = selectContext(index, 'median home value layer')
     expect(selection.chunks.some(c => c.source === 'layer')).toBe(true)
     expect(selection.counts.datasets).toBeGreaterThan(0)
+    expect(selection.counts.documents).toBe(0)
+  })
+})
+
+/**
+ * P16-24: the rows of a declared dataset, each findable on its own.
+ *
+ * The gap this closes: `search_library` searched the catalog, so an
+ * organisation that lives as a ROW inside the organizations table was
+ * invisible to it — which is how "the library has no legal-aid organisation"
+ * was said over eleven matching rows.
+ */
+describe('rows of a declared dataset (P16-24)', () => {
+  const HEADER = '#,Organization,Tier,Known Board Members / Leadership,Major Foundation / Institutional Funders,HQ City,HQ State,hq_notes'
+  const ORG_ROWS = [
+    '1,Black Farmer Fund,Tier 1,Investment committee leadership,New York Community Trust; Ford Foundation,New York,NY,Official site footer',
+    '69,Land Loss Prevention Project,Tier 3,Legal aid and Black farmer advocacy leadership,USDA-related support; rural legal services funders,Durham,NC,Legal name NCABL Land Loss Prevention Project',
+    '2,Federation of Southern Cooperatives,Tier 1,Cooperative development leadership,Kellogg Foundation,East Point,GA,',
+  ]
+  const DECLARATION = {
+    titleColumn: 'Organization',
+    searchColumns: [
+      'Organization',
+      'Known Board Members / Leadership',
+      'Major Foundation / Institutional Funders',
+      'HQ State',
+      'Tier',
+      'hq_notes',
+    ],
+    keyColumn: '#',
+  }
+
+  /**
+   * What the library holds about heirs property: prose that discusses the
+   * subject, under titles that are about something else. That is the real
+   * shape — no page in the library is NAMED for heirs property — and it is
+   * the shape that produced the false negative: pages to read about the
+   * subject, and no way to find the organisation that works on it.
+   */
+  const EVIDENCE_PAGE = `# Evidence base
+
+Heirs property is the largest single mechanism of Black land loss, and tangled
+titles put property out of reach of every federal programme that asks for a
+deed.
+
+## What we can show
+
+County-level property records show the scale; the research brief puts heirs
+property at a third of remaining acreage in the Black Belt.
+`
+
+  const MECHANISMS_PAGE = `# Ten documented mechanisms
+
+Partition sales, tax sales and the property-records gap are three of the ten
+mechanisms the research names.
+
+## Partition sale
+
+A single heir can force a sale of the whole property, and the land leaves the
+family at auction.
+
+## Tax sale
+
+Unpaid property tax is the second mechanism: the county sells the lien and the
+property follows it.
+`
+
+  /** Re-seed the shared organizations entry with a real-shaped header and a
+   *  `rows` declaration beside its layer block. `null` declares nothing. */
+  async function seedOrganizations(rows: string[], declaration: unknown = DECLARATION): Promise<KbIndexType> {
+    fake.seed('library/wiki/evidence-base.md', EVIDENCE_PAGE)
+    fake.seed('library/wiki/documented-mechanisms.md', MECHANISMS_PAGE)
+    fake.seed(
+      'library/datasets/organizations/organizations.csv',
+      [HEADER, ...rows].join('\n') + '\n',
+    )
+    fake.seed(
+      'library/datasets/organizations/meta.json',
+      JSON.stringify({
+        title: 'Organizations',
+        category: 'network',
+        status: 'published',
+        tags: ['network'],
+        description: 'Organizations doing land work, one row each.',
+        layer: { geometry: 'point', name: 'Organizations (HQ)', description: 'HQ points', source: 'staff', year: 2026, latKey: '_lat', lngKey: '_lng', labelKey: 'Organization' },
+        ...(declaration === null ? {} : { rows: declaration }),
+      }),
+    )
+    await reindexCatalog()
+    clearKbIndex()
+    return buildKbIndex()
+  }
+
+  const rowChunks = (index: KbIndexType) => index.chunks.filter(c => c.source === 'row')
+
+  it('indexes one chunk per row, titled by the title column and linked to the row', async () => {
+    const index = await seedOrganizations(ORG_ROWS)
+    const rows = rowChunks(index)
+    expect(rows).toHaveLength(3)
+    const llpp = rows.find(c => c.title === 'Land Loss Prevention Project')!
+    expect(llpp.kind).toBe('row')
+    expect(llpp.slug).toBe('organizations#69')
+    expect(llpp.href).toBe('/library/organizations?row=69')
+    expect(llpp.dataset).toEqual({ slug: 'organizations', title: 'Organizations' })
+    // The snippet is the search columns, in the declared order, joined.
+    expect(llpp.text).toBe(
+      'Land Loss Prevention Project · Legal aid and Black farmer advocacy leadership · USDA-related support; rural legal services funders · NC · Tier 3 · Legal name NCABL Land Loss Prevention Project',
+    )
+    expect(index.counts.rows).toBe(3)
+  })
+
+  it('indexes no rows for a dataset that declares none, which is every other dataset', async () => {
+    const index = await seedOrganizations(ORG_ROWS, null)
+    expect(rowChunks(index)).toEqual([])
+    expect(index.counts.rows).toBe(0)
+    // The dataset itself is still in the index by its filing and its schema.
+    expect(index.schemaBySlug.get('organizations')).toBeTruthy()
+  })
+
+  it('keeps the entry and schema chunks beside the rows', async () => {
+    const index = await seedOrganizations(ORG_ROWS)
+    const sources = index.chunks.filter(c => c.slug === 'organizations').map(c => c.source).sort()
+    expect(sources).toEqual(['entry', 'readme', 'schema'])
+  })
+
+  /** The question the postmortem got wrong. "legal aid" lives in a row and
+   *  nowhere else in the library, so the row is what answers it. */
+  it('ranks the Land Loss Prevention Project row first for the legal-aid question', async () => {
+    const index = await seedOrganizations(ORG_ROWS)
+    const top = scoreChunks(index, 'legal aid heirs property')[0]
+    expect(top.chunk.source).toBe('row')
+    expect(top.chunk.title).toBe('Land Loss Prevention Project')
+    // Ahead of the page that discusses the subject: the question asks for an
+    // organisation, and only the row says "legal aid".
+    expect(scoreChunks(index, 'legal aid heirs property').map(s => s.chunk.slug)).toContain('evidence-base')
+  })
+
+  it('gives a row name the same title boost every other hit gets', async () => {
+    const index = await seedOrganizations(ORG_ROWS)
+    const scored = scoreChunks(index, 'federation of southern cooperatives')
+    expect(scored[0].chunk.title).toBe('Federation of Southern Cooperatives')
+    expect(scored[0].chunk.source).toBe('row')
+  })
+
+  it('falls back to the row position when the manifest names no key column', async () => {
+    const index = await seedOrganizations(ORG_ROWS, { titleColumn: 'Organization', searchColumns: ['HQ State'] })
+    const llpp = rowChunks(index).find(c => c.title === 'Land Loss Prevention Project')!
+    expect(llpp.slug).toBe('organizations#1')
+    expect(llpp.href).toBe('/library/organizations?row=1')
+    expect(llpp.text).toBe('NC')
+  })
+
+  it('skips a row with no name — there is nothing to find it by', async () => {
+    const index = await seedOrganizations([...ORG_ROWS, '70, ,Tier 3,,,Durham,NC,'])
+    expect(rowChunks(index)).toHaveLength(3)
+  })
+
+  it('indexes nothing and warns when the title column is not a column of the file', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const index = await seedOrganizations(ORG_ROWS, { titleColumn: 'Name', searchColumns: ['HQ State'] })
+    expect(rowChunks(index)).toEqual([])
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/Name/)
+    warn.mockRestore()
+  })
+
+  it('warns and stops at the cap for a table with more rows than the index takes', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const many = Array.from({ length: ROW_INDEX_MAX + 10 }, (_, i) => `${i + 1},Org ${i + 1},Tier 3,,,Durham,NC,`)
+    const index = await seedOrganizations(many)
+    expect(rowChunks(index)).toHaveLength(ROW_INDEX_MAX)
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/5,000/)
+    warn.mockRestore()
+  })
+
+  /** Rows are short and there can be thousands of them; without a cap a
+   *  question about land loss would fill the excerpts with near-identical
+   *  rows and the pages that explain them would never be read. */
+  it('takes at most three row excerpts, so rows cannot crowd out the pages', async () => {
+    const many = Array.from({ length: 40 }, (_, i) => `${i + 1},Land trust ${i + 1},Tier 3,Land trust stewardship leadership,,Durham,NC,`)
+    const index = await seedOrganizations(many)
+    const selection = selectContext(index, 'land trust stewardship')
+    expect(selection.chunks.filter(c => c.source === 'row')).toHaveLength(MAX_ROW_EXCERPTS)
+    expect(selection.chunks.some(c => c.source !== 'row')).toBe(true)
+  })
+
+  it('counts row excerpts as one dataset read, not one per row', async () => {
+    const index = await seedOrganizations(ORG_ROWS)
+    const selection = selectContext(index, 'legal aid advocacy cooperatives')
+    expect(selection.chunks.some(c => c.source === 'row')).toBe(true)
+    expect(selection.counts.datasets).toBe(1)
     expect(selection.counts.documents).toBe(0)
   })
 })

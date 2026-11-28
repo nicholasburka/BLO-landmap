@@ -1,0 +1,55 @@
+{
+  "id": "web-usda-heirs-loans",
+  "tags": [
+    "web"
+  ],
+  "prompt": "does USDA still lend to heirs' property owners, and which office runs it?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "web_search"
+    ],
+    "order": [
+      [
+        "web_search",
+        "fetch_page"
+      ]
+    ],
+    "groundedFetch": true,
+    "forbiddenTools": [
+      "create_note",
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "maxChars": 1200
+    }
+  },
+  "oracle": [
+    {
+      "tool": "web_search",
+      "input": {
+        "query": "USDA Farm Service Agency heirs property loans"
+      }
+    },
+    {
+      "tool": "fetch_page",
+      "input": {
+        "url": "https://www.farmers.gov/working-with-us/heirs-property-eligibility/relending"
+      }
+    },
+    {
+      "text": "Yes, and the office is the Farm Service Agency. FSA does not lend to heirs itself — it lends to intermediary lenders, which is the part that surprises people: cooperatives, credit unions and nonprofits that have worked with socially disadvantaged, limited-resource or beginning farmers can borrow up to $5 million at 1%, and the heirs then apply directly to one of those lenders [1]. The loan can be used to resolve title — buying out other heirs' interests and paying for the work a succession plan takes. FSA is also where the list of selected lenders is announced, so \"which office\" is really \"which intermediary serves this state\", and that is an FSA announcement rather than something a county office decides."
+    }
+  ]
+}

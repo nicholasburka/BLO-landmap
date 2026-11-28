@@ -472,3 +472,73 @@ body {
   0%   { transform: scale(0.6); opacity: 0.85; }
   100% { transform: scale(1.4); opacity: 0;    }
 }
+
+/* --- A reference (P16-26) --------------------------------------------------
+
+   One way to refer to a thing, for the reader. `renderMarkdown` /
+   `renderWikiMarkdown` put `class="ref ref-<kind>"` and the path as the
+   hover title on every link that points INTO the app, and the few places
+   that build such a link as a `RouterLink` bind the same attributes
+   (`referenceAttributes`). So a reference looks the same in a chat answer, in
+   the citations under it, in a result table's cell and on a wiki page — and
+   it looks different from the ordinary external link beside it, which is the
+   point: one says "open this thing in the library", the other "leave".
+
+   The rules live here rather than in a component because the markup they
+   style comes out of `v-html`, where no component can mount. A global class
+   is the only hook that reaches it, and a global class is what the four
+   surfaces have in common.
+
+   The MARK is a `::before` glyph, from Geometric Shapes — monochrome in every
+   system font, never an emoji that would arrive in colour at a size nobody
+   chose. It encodes the kind at a glance; the word for it is in the hover
+   title beside the path ("document · /library/heirs-property"), so the
+   information is never only in a shape. */
+.ref {
+  color: var(--blo-green-deep, #1f7a2e);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(31, 122, 46, 0.35);
+  /* `anywhere` would break between the mark and the title. */
+  overflow-wrap: break-word;
+}
+
+.ref:hover,
+.ref:focus-visible {
+  border-bottom-color: var(--blo-green-deep, #1f7a2e);
+  background: var(--blo-green-soft, rgba(55, 179, 74, 0.12));
+}
+
+.ref::before {
+  content: '▫';
+  margin-right: 0.3em;
+  /* Smaller than the title and a shade quieter: a mark, not a bullet. */
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+.ref-page::before { content: '▤'; }
+.ref-dataset::before { content: '▦'; }
+.ref-document::before { content: '▣'; }
+.ref-note::before { content: '▪'; }
+.ref-source::before { content: '◇'; }
+.ref-row::before { content: '▸'; }
+.ref-view::before { content: '◧'; }
+.ref-layer::before { content: '◈'; }
+.ref-place::before { content: '◉'; }
+.ref-set::before { content: '◫'; }
+
+/* Dark: the deep green goes muddy on a near-black ground, so the reference
+   takes the lighter brand green and keeps the same contrast against its own
+   background that it has in light. */
+@media (prefers-color-scheme: dark) {
+  .ref {
+    color: var(--blo-green, #37b34a);
+    border-bottom-color: rgba(55, 179, 74, 0.45);
+  }
+
+  .ref:hover,
+  .ref:focus-visible {
+    border-bottom-color: var(--blo-green, #37b34a);
+    background: rgba(55, 179, 74, 0.18);
+  }
+}

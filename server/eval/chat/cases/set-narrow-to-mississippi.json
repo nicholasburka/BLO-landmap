@@ -1,0 +1,54 @@
+{
+  "id": "set-narrow-to-mississippi",
+  "tags": ["map", "set"],
+  "prompt": "narrow to Mississippi only",
+  "situation": {
+    "canShowMap": true,
+    "pane": {
+      "layers": [{ "id": "median_home_value", "weight": 8 }, { "id": "pct_Black", "weight": 6 }],
+      "limit": 10,
+      "states": ["VA", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY", "WV", "AR", "LA"]
+    }
+  },
+  "history": [
+    { "role": "user", "text": "show me the top 10 affordable counties in the Southeast with high Black population" },
+    {
+      "role": "assistant",
+      "text": "The map is ranking the twelve Southeast states by median home value, weighted highest and scored low-is-better, against Black population share, and showing the top 10."
+    }
+  ],
+  "expect": {
+    "requiredTools": ["set_query_state"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "payload": {
+      "tool": "set_query_state",
+      "subset": {
+        "layers": [
+          { "layerId": "median_home_value", "weight": 8, "direction": "lower_better" },
+          { "layerId": "pct_Black", "weight": 6, "direction": "higher_better" }
+        ],
+        "limit": 10,
+        "regionStates": ["MS"]
+      }
+    },
+    "answer": { "mentions": ["Mississippi"], "maxChars": 700 }
+  },
+  "oracle": [
+    {
+      "tool": "set_query_state",
+      "input": {
+        "layers": [
+          { "layerId": "median_home_value", "weight": 8, "direction": "lower_better" },
+          { "layerId": "pct_Black", "weight": 6, "direction": "higher_better" }
+        ],
+        "filters": [],
+        "limit": 10,
+        "regionStates": ["MS"],
+        "explanation": "Same weighting as before — median home value at 8, lower is better, and Black population share at 6 — restricted to Mississippi and still showing the top 10."
+      }
+    },
+    {
+      "text": "Mississippi only now, with the same weighting you had: median home value at 8, lower is better, against Black population share at 6, top 10. Say \"back to the Southeast\" and I will widen it again."
+    }
+  ]
+}

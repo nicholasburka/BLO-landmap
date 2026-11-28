@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express'
+import { resolveRoute, ROUTE_NAMES } from '../services/modelConfig.js'
 
 /**
  * Two-layer Anthropic token budget:
@@ -17,9 +18,21 @@ import type { Request, Response, NextFunction } from 'express'
 const DEFAULT_DAILY_BUDGET_TOKENS = 200_000
 const DEFAULT_DAILY_BUDGET_TOKENS_PER_IP = 15_000
 
-/** Ceiling used when estimating a request's output cost before the call.
- *  Matches the largest max_tokens any route passes to Anthropic (chat). */
-const MAX_OUTPUT_TOKENS_ESTIMATE = 2_048
+/**
+ * Ceiling used when estimating a request's output cost before the call —
+ * the largest `maxTokens` any route (`modelConfig.ts`) is configured for
+ * right now (P16-4).
+ *
+ * This used to be a constant, `2_048`, written down the day the chat route's
+ * own cap was that. It drifted stale the day that cap became 4,000 (P13-5)
+ * and nothing noticed, because nothing compared the two. Deriving it from
+ * `resolveRoute` instead means it cannot go stale again: a route's cap
+ * changing IS this number changing, read fresh on every call rather than
+ * cached — the same reason `resolveRoute` itself never caches a route's env.
+ */
+export function maxOutputTokensEstimate(): number {
+  return Math.max(...ROUTE_NAMES.map(name => resolveRoute(name).maxTokens))
+}
 
 interface TotalSnapshot {
   /** YYYY-MM-DD in UTC */
@@ -180,7 +193,7 @@ export function dailyBudgetMiddleware(req: Request, res: Response, next: NextFun
   // Reserve the estimated cost up front so the gate accounts for this
   // request's own size and for concurrent in-flight requests. The route
   // settles the reservation to actual usage when the call completes.
-  const estimate = estimateRequestTokens(req.body, MAX_OUTPUT_TOKENS_ESTIMATE)
+  const estimate = estimateRequestTokens(req.body, maxOutputTokensEstimate())
 
   if (total.totalTokens + estimate > getTotalBudget()) {
     res.status(503).json({

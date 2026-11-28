@@ -49,6 +49,7 @@ const {
   normalizeGeoid,
   DOCUMENT_MAX_CHARS,
   COUNTY_VALUES_MAX,
+  SEARCH_ROW_HITS_MAX,
 } = await import('../services/mcpTools.js')
 const { MCP_WRITE_TOOLS } = await import('../services/mcpWriteTools.js')
 const { registerClient, issueTokenPair, mcpResource } = await import('../services/oauthStore.js')
@@ -291,6 +292,10 @@ describe('the MCP endpoint', () => {
         'create_working_set',
         'drop_link',
         'fetch_for_place',
+        // P16-8: reads the words on a public page. Read-only, reaches the
+        // outside world (openWorldHint), and its description sends dataset
+        // questions to inspect_link instead.
+        'fetch_page',
         'get_entry',
         'get_layer',
         'get_view',
@@ -314,6 +319,9 @@ describe('the MCP endpoint', () => {
         'search_library',
         'set_working_set_datasets',
         'update_page',
+        // P16-9: `web_search` is NOT here, and that is the assertion — it
+        // joins the table only when BRAVE_SEARCH_API_KEY is set, which this
+        // file does not set. Both worlds are asserted at the bottom.
       ].sort(),
     )
     // No delete tool exists ON MCP, which is the guarantee docs/MCP.md makes
@@ -335,7 +343,8 @@ describe('the MCP endpoint', () => {
     // P5-59: inspect_link reaches the outside world too, but it creates
     // nothing at all — no entry, no manifest, not even a cache slice — so it
     // is open-world AND honestly read-only.
-    const openWorld = new Set([...recordsSomething, 'inspect_link'])
+    // P16-8: fetch_page reads a public page and records nothing.
+    const openWorld = new Set([...recordsSomething, 'inspect_link', 'fetch_page'])
     for (const t of res.body.result.tools) {
       expect(t.description.length, t.name).toBeGreaterThan(40)
       expect(t.annotations?.readOnlyHint, t.name).toBe(!writeNames.has(t.name) && !recordsSomething.has(t.name))
@@ -435,6 +444,101 @@ describe('search_library', () => {
     expect(pages.results.every((r: any) => r.kind === 'wiki')).toBe(true)
     const one = (await run('search_library', { query: 'land', limit: 1 })) as any
     expect(one.results).toHaveLength(1)
+  })
+})
+
+/**
+ * P16-24: a thing that lives as a ROW inside a table. `search_library`
+ * searched the catalog, so an organisation inside the organizations table was
+ * invisible to it — the false negative the postmortem named.
+ */
+describe('search_library — rows inside a table (P16-24)', () => {
+  const ROW_DECLARATION = {
+    titleColumn: 'Organization',
+    searchColumns: ['Organization', 'Known Board Members / Leadership', 'HQ State'],
+    keyColumn: '#',
+  }
+
+  function seedOrganizations(rows: string[]): void {
+    fake.seed(
+      'library/datasets/organizations/organizations.csv',
+      ['#,Organization,Known Board Members / Leadership,HQ State', ...rows].join('\n') + '\n',
+    )
+    fake.seed(
+      'library/datasets/organizations/meta.json',
+      JSON.stringify({
+        title: 'Organizations',
+        category: 'network',
+        status: 'published',
+        tags: ['network'],
+        description: 'One row per organization.',
+        rows: ROW_DECLARATION,
+      }),
+    )
+  }
+
+  const SOME_ROWS = [
+    '1,Black Farmer Fund,Investment committee leadership,NY',
+    '69,Land Loss Prevention Project,Legal aid and Black farmer advocacy leadership,NC',
+    '2,Federation of Southern Cooperatives,Cooperative development leadership,GA',
+  ]
+
+  it('returns the row with the table named and a link that opens it', async () => {
+    seedOrganizations(SOME_ROWS)
+    await ready()
+    const result = (await run('search_library', { query: 'legal aid' })) as any
+    const row = result.results.find((r: any) => r.kind === 'row')
+    expect(row).toMatchObject({
+      slug: 'organizations#69',
+      kind: 'row',
+      title: 'Land Loss Prevention Project',
+      dataset: 'organizations',
+      datasetTitle: 'Organizations',
+      href: '/library/organizations?row=69',
+      // P16-26: a row is referred to exactly like a page — the same line the
+      // model is asked to copy when it names the thing.
+      ref: '[Land Loss Prevention Project](/library/organizations?row=69)',
+    })
+    expect(row.description).toContain('Legal aid')
+    // And so is the table it lives in, which is an ordinary entry hit.
+    for (const hit of result.results) expect(hit.ref, hit.slug).toBe(`[${hit.title}](${hit.href})`)
+  })
+
+  it('restricts to rows on kind "row", and leaves them out of any other kind', async () => {
+    seedOrganizations(SOME_ROWS)
+    await ready()
+    const rows = (await run('search_library', { query: 'leadership', kind: 'row' })) as any
+    expect(rows.results.length).toBeGreaterThan(0)
+    expect(rows.results.every((r: any) => r.kind === 'row')).toBe(true)
+    const datasets = (await run('search_library', { query: 'leadership', kind: 'dataset' })) as any
+    expect(datasets.results.some((r: any) => r.kind === 'row')).toBe(false)
+  })
+
+  /** Every narrowing argument asks about an entry's filing, and a row has
+   *  none — so a narrowed search keeps to filed rows rather than handing back
+   *  something it never checked. */
+  it('returns no rows under a narrowing argument', async () => {
+    seedOrganizations(SOME_ROWS)
+    await ready()
+    for (const narrowing of [{ topic: 'land' }, { organization: 'epa' }, { state: 'NC' }]) {
+      const result = (await run('search_library', { query: 'legal aid', ...narrowing })) as any
+      expect(result.results.some((r: any) => r.kind === 'row')).toBe(false)
+    }
+  })
+
+  it('caps how much of one page a single table may be', async () => {
+    seedOrganizations(
+      Array.from({ length: SEARCH_ROW_HITS_MAX + 4 }, (_, i) => `${i + 1},Land trust ${i + 1},Land trust stewardship leadership,NC`),
+    )
+    await ready()
+    const result = (await run('search_library', { query: 'land trust stewardship leadership' })) as any
+    expect(result.results.filter((r: any) => r.kind === 'row')).toHaveLength(SEARCH_ROW_HITS_MAX)
+  })
+
+  it('tells the caller what a row result is and where to go next', async () => {
+    const search = MCP_TOOLS.find(t => t.name === 'search_library')!
+    expect(search.description).toContain('kind "row"')
+    expect(search.description).toContain('query_dataset on its "dataset"')
   })
 })
 
@@ -590,15 +694,25 @@ describe('get_entry / read_page / read_document', () => {
     expect(['notes.pdf', 'summary.txt']).toContain(fallback.file)
   })
 
-  it('truncates a very long text file and says so', async () => {
+  // P16-20: a long file is read in windows, and the 100,000-character
+  // extraction cap is a ceiling on how much of it can be read here at all.
+  it('reads a very long text file one window at a time, and says what is past the cap', async () => {
     await ready()
     fake.seed('library/documents/field-notes/big.txt', 'x'.repeat(DOCUMENT_MAX_CHARS + 500))
     const auth = await login()
     await request(app).post('/api/library/reindex').set('Cookie', auth.cookie).set('X-CSRF-Token', auth.csrf)
     const doc = (await run('read_document', { slug: 'field-notes', file: 'big.txt' })) as any
     expect(doc.truncated).toBe(true)
-    expect(doc.text).toHaveLength(DOCUMENT_MAX_CHARS)
-    expect(doc.note).toMatch(/Truncated/)
+    expect(doc.text).toHaveLength(doc.to - doc.from)
+    expect(doc).toMatchObject({ from: 0, total: DOCUMENT_MAX_CHARS, next: doc.to })
+    expect(doc.note).toMatch(/can be read here/)
+
+    const on = (await run('read_document', { slug: 'field-notes', file: 'big.txt', from: doc.next })) as any
+    expect(on.from).toBe(doc.next)
+    expect(on.to).toBeGreaterThan(on.from)
+    await expect(
+      run('read_document', { slug: 'field-notes', file: 'big.txt', from: DOCUMENT_MAX_CHARS }),
+    ).rejects.toThrow(/past the end/i)
   })
 })
 
@@ -1327,5 +1441,53 @@ describe('search_library / get_entry — what a dataset answers (P7-7)', () => {
     expect(search.description).toContain('Choose between results on whatItAnswers')
     expect(search.description).toContain('means nobody has written one')
     expect(MCP_TOOLS.find(t => t.name === 'get_entry')!.description).toContain('whatItAnswers')
+  })
+})
+
+/**
+ * P16-9 — the two web tools on the MCP server.
+ *
+ * Neither is registered by hand: `createMcpServer` loops over
+ * `[...MCP_TOOLS, ...MCP_WRITE_TOOLS]`, so what the endpoint lists IS that
+ * array — which is what the first case asserts, rather than re-stating the
+ * names a third time. `web_search` is in the array only when
+ * `BRAVE_SEARCH_API_KEY` is set, and the key is read when the array is
+ * built, so the two worlds are two fresh imports.
+ */
+describe('search and fetch on the MCP server (P16-9)', () => {
+  const ORIGINAL_KEY = process.env.BRAVE_SEARCH_API_KEY
+
+  afterEach(() => {
+    if (ORIGINAL_KEY === undefined) delete process.env.BRAVE_SEARCH_API_KEY
+    else process.env.BRAVE_SEARCH_API_KEY = ORIGINAL_KEY
+    vi.resetModules()
+  })
+
+  it('registers every tool in MCP_TOOLS through the one loop, fetch_page included', async () => {
+    const { token } = await ready()
+    const res = await rpc(token, 'tools/list')
+    const names = new Set<string>(res.body.result.tools.map((t: any) => t.name))
+    // Nothing in the route names a tool: whatever is in the array is on the
+    // wire, which is why `fetch_page` needed no registration of its own.
+    for (const tool of MCP_TOOLS) expect(names.has(tool.name), tool.name).toBe(true)
+    for (const name of WRITE_TOOL_NAMES) expect(names.has(name), name).toBe(true)
+    expect(names.has('fetch_page')).toBe(true)
+  })
+
+  it('lists web_search when the search key is set, and not otherwise', async () => {
+    delete process.env.BRAVE_SEARCH_API_KEY
+    vi.resetModules()
+    const unkeyed = await import('../services/mcpTools.js')
+    expect(unkeyed.MCP_TOOLS.map(t => t.name)).not.toContain('web_search')
+
+    process.env.BRAVE_SEARCH_API_KEY = 'test-key-not-real'
+    vi.resetModules()
+    const keyed = await import('../services/mcpTools.js')
+    const search = keyed.MCP_TOOLS.find(t => t.name === 'web_search')
+    expect(search).toBeDefined()
+    // Read-only and open-world, which is what the registration loop turns
+    // into the annotations asserted above.
+    expect(search!.openWorld).toBe(true)
+    expect(search!.write).toBeFalsy()
   })
 })

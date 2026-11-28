@@ -1,0 +1,603 @@
+{
+  "capture": "BLO eval capture",
+  "recordedAt": "2026-11-27T14:48:53.193Z",
+  "query": "Climate and Economic Justice Screening Tool still available",
+  "q": "Climate and Economic Justice Screening Tool still available",
+  "url": "https://api.search.brave.com/res/v1/web/search?q=Climate+and+Economic+Justice+Screening+Tool+still+available&count=8&country=US&search_lang=en",
+  "status": 200,
+  "body": {
+    "type": "search",
+    "query": {
+      "original": "Climate and Economic Justice Screening Tool still available",
+      "show_strict_warning": false,
+      "is_navigational": false,
+      "is_news_breaking": false,
+      "spellcheck_off": false,
+      "country": "us",
+      "bad_results": false,
+      "should_fallback": false,
+      "postal_code": "",
+      "city": "",
+      "header_country": "",
+      "more_results_available": true,
+      "state": "",
+      "related_queries": [
+        "justice 40 screening tool",
+        "environmental justice screening tool",
+        "justice 40 map",
+        "environmental justice map",
+        "cejst screening tool",
+        "epa climate and economic justice screening tool",
+        "cejst climate and economic justice screening tool",
+        "climate and economic justice screening tool epa",
+        "ej screening tool epa",
+        "climate and environmental justice"
+      ]
+    },
+    "discussions": {
+      "type": "search",
+      "results": [
+        {
+          "title": "US federal data/tools disappearing? ...Climate and Economic Justice Screening Tool is gone",
+          "url": "https://www.reddit.com/r/gis/comments/1i97w5k/us_federal_datatools_disappearing_climate_and/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Data doesn’t serve the agenda of ignorance.",
+          "fetched_content_timestamp": 1769211608,
+          "language": "en",
+          "family_friendly": true,
+          "type": "discussion",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "reddit.com",
+            "hostname": "www.reddit.com",
+            "favicon": "https://imgs.search.brave.com/U-eHNCapRHVNWWCVPPMTIvOofZULh0_A_FQKe8xTE4I/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvN2ZiNTU0M2Nj/MTFhZjRiYWViZDlk/MjJiMjBjMzFjMDRk/Y2IzYWI0MGI0MjVk/OGY5NzQzOGQ5NzQ5/NWJhMWI0NC93d3cu/cmVkZGl0LmNvbS8",
+            "path": "› r  › gis  › comments  › 1i97w5k  › us_federal_datatools_disappearing_climate_and"
+          },
+          "age": "January 24, 2025",
+          "data": {
+            "forum_name": "r/gis",
+            "num_answers": 103,
+            "score": "346",
+            "title": "US federal data/tools disappearing? ...Climate and Economic Justice Screening Tool is gone",
+            "question": "<p>Looks like the main site is down (<a rpl class=\"relative pointer-events-auto a cursor-pointer\n  \n  \n  \n  \n  underline\n  \" href=\"https://screeningtool.geoplatform.gov\" rel=\"noopener nofollow noreferrer ugc\" target=\"_blank\">https://screeningtool.geoplatform.gov</a>) and several federal links to it have also been taken down, e.g. <a rpl class=\"relative pointer-events-auto a cursor-pointer\n  \n  \n  \n  \n  underline\n  \" href=\"https://www.transportation.gov/grants/dot-navigator/equity-and-justice40-analysis-tools\" rel=\"noopener nofollow noreferrer ugc\" target=\"_blank\">https://www.transportation.gov/grants/dot-navigator/equity-and-justice40-analysis-tools</a>.</p><p>The data&#39;s still available at <a rpl class=\"relative pointer-events-auto a cursor-pointer\n  \n  \n  \n  \n  underline\n  \" href=\"https://www.arcgis.com/home/item.html?id=ee9ddbc95520442482cd511f9170663a\" rel=\"noopener nofollow noreferrer ugc\" target=\"_blank\">https://www.arcgis.com/home/item.html?id=ee9ddbc95520442482cd511f9170663a</a> for the moment.</p><p>Anyone else noticing federal data sources/tools missing? Stuff that we should grab before it&#39;s taken down?</p>",
+            "top_comment": "Data doesn’t serve the agenda of ignorance."
+          }
+        }
+      ],
+      "mutated_by_goggles": false
+    },
+    "mixed": {
+      "type": "mixed",
+      "main": [
+        {
+          "type": "web",
+          "index": 0,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 1,
+          "all": false
+        },
+        {
+          "type": "discussions",
+          "all": true
+        },
+        {
+          "type": "videos",
+          "all": true
+        },
+        {
+          "type": "web",
+          "index": 2,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 3,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 4,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 5,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 6,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 7,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 8,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 9,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 10,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 11,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 12,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 13,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 14,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 15,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 16,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 17,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 18,
+          "all": false
+        }
+      ],
+      "top": [],
+      "side": []
+    },
+    "videos": {
+      "type": "videos",
+      "results": [
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=EZQkN9J1bG4",
+          "title": "Exploring the Climate and Economic Justice Screening Tool ...",
+          "description": "To learn more, please visit the YouTube Help Center: https://www.youtube.com/help",
+          "fetched_content_timestamp": 1795429923,
+          "video": {},
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/KgiSity1W7w-Ae5byEJzlVdBeoDr5Xn35-mcvSR8JYw/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS85/eHAxWFdtSl9Xby9t/YXhyZXNkZWZhdWx0/LmpwZz9zcXA9LW9h/eW13RW1DSUFLRU5B/RjhxdUtxUU1hOEFF/Qi1BSC1DWUFDMEFX/S0Fnd0lBQkFCR0dV/Z1pTaGxNQTg9JmFt/cDtycz1BT240Q0xB/czlZdW5obUNadk5D/VVhZX2x4U293TFZm/dlZB",
+            "original": "https://i.ytimg.com/vi/9xp1XWmJ_Wo/maxresdefault.jpg?sqp=-oaymwEmCIAKENAF8quKqQMa8AEB-AH-CYAC0AWKAgwIABABGGUgZShlMA8=&amp;rs=AOn4CLAs9YunhmCZvNCUXY_lxSowLVfvVA"
+          }
+        },
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=32OBWr5SSTM",
+          "title": "CEQ’s Climate and Economic Justice Screening Tool - YouTube",
+          "description": "In January of 2021, President Biden issued Executive Order 14008, which directed the Council on Environmental Quality (CEQ) to develop a new tool, known as t...",
+          "age": "September 14, 2024",
+          "page_age": "2024-09-14T04:27:38",
+          "fetched_content_timestamp": 1737042096,
+          "video": {
+            "duration": "54:19",
+            "views": 93,
+            "creator": "CEEJH",
+            "publisher": "YouTube"
+          },
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/f4AJI3m04yVTFPC_iIj4VqMIuMM7YxFVWl1cc4eY_7Q/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS8z/Mk9CV3I1U1NUTS9t/YXhyZXNkZWZhdWx0/LmpwZz9zcXA9LW9h/eW13RW1DSUFLRU5B/RjhxdUtxUU1hOEFF/Qi1BSC1DWUFDMEFX/S0Fnd0lBQkFCR0Zj/Z1pTaGRNQTg9JmFt/cDtycz1BT240Q0xE/Xy1acThBM0ozdmVf/WFFSOG0xWjRydFg1/dUxB",
+            "original": "https://i.ytimg.com/vi/32OBWr5SSTM/maxresdefault.jpg?sqp=-oaymwEmCIAKENAF8quKqQMa8AEB-AH-CYAC0AWKAgwIABABGFcgZShdMA8=&amp;rs=AOn4CLD_-Zq8A3J3ve_XQR8m1Z4rtX5uLA"
+          }
+        },
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=hiyI5wEV9kA",
+          "title": "An Overview of the EPA EJ Screening & Mapping Tool And EJ Resources ...",
+          "description": "Mary Baker, Environmental Technician and Lisa Ashenbrenner Hunt, Environmental Assistance CoordinatorMary will present an overview and practical application ...",
+          "age": "January 17, 2024",
+          "page_age": "2024-01-17T14:56:24",
+          "fetched_content_timestamp": 1718119359,
+          "video": {
+            "duration": "49:23",
+            "views": 189,
+            "creator": "National SBEAP",
+            "publisher": "YouTube"
+          },
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/XCdYP55s-gQ2OJFfEpfY6R-KO25EPsC98ElzYQQj0jI/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS9o/aXlJNXdFVjlrQS9t/YXhyZXNkZWZhdWx0/LmpwZz9zcXA9LW9h/eW13RW1DSUFLRU5B/RjhxdUtxUU1hOEFF/Qi1BSC1DWUFDMEFX/S0Fnd0lBQkFCR0Zv/Z1pTaGFNQTg9JmFt/cDtycz1BT240Q0xD/RTRPUFhUb2RVS2Na/VUxiSVBfMFV2QWxv/aDl3",
+            "original": "https://i.ytimg.com/vi/hiyI5wEV9kA/maxresdefault.jpg?sqp=-oaymwEmCIAKENAF8quKqQMa8AEB-AH-CYAC0AWKAgwIABABGFogZShaMA8=&amp;rs=AOn4CLCE4OPXTodUKcZULbIP_0UvAloh9w"
+          }
+        },
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=FN_1M8TU-O8",
+          "title": "Webinar: Let's Talk Mapping - Federal Climate and Economic Justice ...",
+          "description": "Presented by Just Solutions Collective & Front and Centered, this webinar provided an overview on the Federal Climate and Economic Justice Screening Tool bet...",
+          "age": "October 24, 2022",
+          "page_age": "2022-10-24T04:00:15",
+          "fetched_content_timestamp": 1707847606,
+          "video": {
+            "duration": "46:59",
+            "views": 92,
+            "creator": "Just Solutions",
+            "publisher": "YouTube"
+          },
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/uIL1HDkcrO9cbL-x2w4wA_UAnOQN7htzNoIVKD0VFtA/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS9G/Tl8xTThUVS1POC9t/YXhyZXNkZWZhdWx0/LmpwZw",
+            "original": "https://i.ytimg.com/vi/FN_1M8TU-O8/maxresdefault.jpg"
+          }
+        },
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=G-HR0KWgem8",
+          "title": "CNT: Justice40 and the methods behind the Climate and Economic ...",
+          "description": "The Justice40 Initiative was announced by President Biden via Executive Order in 2021, with a goal of ensuring that “40 percent of the overall benefits of ce...",
+          "age": "July 24, 2023",
+          "page_age": "2023-07-24T03:52:34",
+          "fetched_content_timestamp": 1721014470,
+          "video": {
+            "duration": "36:15",
+            "views": 82,
+            "creator": "Chi Hack Night",
+            "publisher": "YouTube"
+          },
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/TYoI-RBO13dqYOf0LckmXqZ6jnibyKq4GBiM0GlmSxI/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS9H/LUhSMEtXZ2VtOC9t/YXhyZXNkZWZhdWx0/LmpwZw",
+            "original": "https://i.ytimg.com/vi/G-HR0KWgem8/maxresdefault.jpg"
+          }
+        },
+        {
+          "type": "video_result",
+          "url": "https://www.youtube.com/watch?v=XwilQp3EXRQ",
+          "title": "White House Releases version 1.0 of the Climate and Economic Justice ...",
+          "description": "The White House Council on Environmental Quality (CEQ), in partnership with the U.S. Digital Service (USDS), released version 1.0 of the Climate and Economic...",
+          "age": "November 29, 2022",
+          "page_age": "2022-11-29T16:35:08",
+          "fetched_content_timestamp": 1737021560,
+          "video": {
+            "duration": "18:09",
+            "views": 6607,
+            "creator": "The White House",
+            "publisher": "YouTube"
+          },
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "youtube.com",
+            "hostname": "www.youtube.com",
+            "favicon": "https://imgs.search.brave.com/Wg4wjE5SHAargkzePU3eSLmWgVz84BEZk1SjSglJK_U/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTkyZTZiMWU3/YzU3Nzc5YjExYzUy/N2VhZTIxOWNlYjM5/ZGVjN2MyZDY4Nzdh/ZDYzMTYxNmI5N2Rk/Y2Q3N2FkNy93d3cu/eW91dHViZS5jb20v",
+            "path": "› watch"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/bXI4Ruq-6JPePtRGjQ8HmBpVGZ--WESXhsbNBXQwM5s/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9pLnl0/aW1nLmNvbS92aS9Y/d2lsUXAzRVhSUS9t/YXhyZXNkZWZhdWx0/LmpwZw",
+            "original": "https://i.ytimg.com/vi/XwilQp3EXRQ/maxresdefault.jpg"
+          }
+        }
+      ],
+      "mutated_by_goggles": false
+    },
+    "web": {
+      "type": "search",
+      "results": [
+        {
+          "title": "Climate + Economic Justice Screening Tool — Data + Screening Tools",
+          "url": "https://screening-tools.com/climate-economic-justice-screening-tool",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Although the tool remains unchanged, <strong>public access through the White House was discontinued on January 22, 2025</strong>. We re-created Version 2 and made it publicly accessible. New feature - now available in Spanish!",
+          "profile": {
+            "name": "Screening-tools",
+            "url": "https://screening-tools.com/climate-economic-justice-screening-tool",
+            "long_name": "screening-tools.com",
+            "img": "https://imgs.search.brave.com/7yIaZf7M1aF5J89wLAMwTyfdpFbm1F2dobwIgvwAJMA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNzJjYzhjMzdl/NWRjM2NmNzhiZDIx/NmVhNTA3YTJmYmJh/ODYxMmFlZDhiMmY3/YTJkMGEwYzM2NmVl/N2RiMjJhOS9zY3Jl/ZW5pbmctdG9vbHMu/Y29tLw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "screening-tools.com",
+            "hostname": "screening-tools.com",
+            "favicon": "https://imgs.search.brave.com/7yIaZf7M1aF5J89wLAMwTyfdpFbm1F2dobwIgvwAJMA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNzJjYzhjMzdl/NWRjM2NmNzhiZDIx/NmVhNTA3YTJmYmJh/ODYxMmFlZDhiMmY3/YTJkMGEwYzM2NmVl/N2RiMjJhOS9zY3Jl/ZW5pbmctdG9vbHMu/Y29tLw",
+            "path": "› climate-economic-justice-screening-tool"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/3Hftibk8BMPUmkKgXSdHQtahUbwJLJx89u6H3SPlSaY/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9zdGF0/aWMxLnNxdWFyZXNw/YWNlLmNvbS9zdGF0/aWMvNjc5MzA2MGQx/NTcwZmYyMGFjZWIx/MTI1L3QvNmFhNmY1/MmViNmU3OGUxNDNl/ZmZhYmY2LzE3ODkz/Mjc0MzYyMjEv",
+            "original": "https://static1.squarespace.com/static/6793060d1570ff20aceb1125/t/6aa6f52eb6e78e143effabf6/1789327436221/",
+            "logo": false
+          },
+          "extra_snippets": [
+            "This is Version 2 of the Climate and Economic Justice Screening Tool (CEJST), released by the Council on Environmental Quality in December 2024. Although the tool remains unchanged, public access through the White House was discontinued on January 22, 2025. We re-created Version 2 and made it publicly accessible. New feature - now available in Spanish!",
+            "[2024] National Academy of Sciences Report, Constructing Valid Geospatial Tools for Environmental Justice · [2023] National Academy of Sciences Brief, Representing Lived Experience in the Climate and Economic Justice Screening Tool"
+          ]
+        },
+        {
+          "title": "CEQ’s Climate & Economic Justice Screening Tool (CEJST) Removed – Environmental and Energy Law Program",
+          "url": "https://eelp.law.harvard.edu/tracker/ceqs-climate-economic-justice-screening-tool-removed/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "20, 2025, President Trump issued ... targeted investment of federal “benefits” from certain climate, energy, and environmental programs. As of Jan. <strong>22, 2025</strong>, CEQ’s CEJST is no longer available on the White House website....",
+          "page_age": "2026-03-13T00:00:00",
+          "profile": {
+            "name": "Harvard",
+            "url": "https://eelp.law.harvard.edu/tracker/ceqs-climate-economic-justice-screening-tool-removed/",
+            "long_name": "eelp.law.harvard.edu",
+            "img": "https://imgs.search.brave.com/JBiDQnxaIIjR_c44dv6QI1AznPAFqTIeSIg9-VBQ78s/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMDM0OTA4YmNj/NTU2NWYxNjc2ZTZl/ODU3YzM2NmQ1NWNj/ZTJkNmJlMDY2MWE1/NjM0YjZjN2U2N2E3/MzQxMmU3Yi9lZWxw/Lmxhdy5oYXJ2YXJk/LmVkdS8"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "eelp.law.harvard.edu",
+            "hostname": "eelp.law.harvard.edu",
+            "favicon": "https://imgs.search.brave.com/JBiDQnxaIIjR_c44dv6QI1AznPAFqTIeSIg9-VBQ78s/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMDM0OTA4YmNj/NTU2NWYxNjc2ZTZl/ODU3YzM2NmQ1NWNj/ZTJkNmJlMDY2MWE1/NjM0YjZjN2U2N2E3/MzQxMmU3Yi9lZWxw/Lmxhdy5oYXJ2YXJk/LmVkdS8",
+            "path": "› tracker  › ceqs-climate-economic-justice-screening-tool-removed"
+          },
+          "age": "March 13, 2026",
+          "extra_snippets": [
+            "President Biden’s Executive Order 14008 (the Climate Crisis Executive Order) directed the CEQ Chair to create a “geospatial Climate and Economic Justice Screening Tool” and publish annual interactive maps highlighting “disadvantaged communities.” The Screening Tool was developed by the United States Digital Service, and defined “disadvantaged communities” for purposes of implementing the Justice40 Initiative, also established under Order 14008.",
+            "20, 2025, President Trump issued an Executive Order (Initial Rescissions of Harmful Executive Orders and Actions) rescinding President Biden’s Executive Order 14008, which established the Justice40 Initiative and required CEQ to create a Climate & Economic Justice Screening Tool (CEJST) identifying communities with sigificant environmental, social, and/or economic burdens as “disadvantaged communities” that would receive targeted investment of federal “benefits” from certain climate, energy, and environmental programs. As of Jan. 22, 2025, CEQ’s CEJST is no longer available on the White House website.",
+            "27, 2023 OMB, CEQ, and the White House Climate Office directed federal agencies to begin using the CEJST to identify geographically defined “disadvantaged communities” for all Justice40-covered programs and for programs where a statute directs resources toward disadvantaged communities, such as the Inflation Reduction Act. Agencies were required to transition to using the CEJST by Oct. 2023. Nov. 22, 2022 CEQ released Version 1.0 of the Screening Tool, including new qualifying criteria based on public comment.",
+            "Version 1.0 included an additional 3,781 communities as compared to the beta version, including all Tribal Nations, and new burden indicators, such as redlining data, transportation barriers, and projected climate risks. While Version 1.0 did not include race explicitly as a qualifying “burden”, the tool now displays race and age demographics for census tracts. Feb. 18, 2022 CEQ announced the beta release of the Screening Tool."
+          ]
+        },
+        {
+          "title": "Climate and Economic Justice Screening Tool (CEJST) | NDC Partnership Resource Library",
+          "url": "https://ndcpartnership.org/knowledge-portal/climate-toolbox/climate-and-economic-justice-screening-tool-cejst",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Although the tool remains unchanged, <strong>public access through the White House was discontinued on January 22, 2025</strong>. The currently available version is an unofficial copy of the CEJST Tool, and some links and text may incorrectly suggest that this ...",
+          "profile": {
+            "name": "NDC Partnership",
+            "url": "https://ndcpartnership.org/knowledge-portal/climate-toolbox/climate-and-economic-justice-screening-tool-cejst",
+            "long_name": "ndcpartnership.org",
+            "img": "https://imgs.search.brave.com/ybA7LHRBMjlak_117qOCTuckxIPasVUxu66XIv-sXzE/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvN2Q3ZTFlZTU3/ZTVjYzU1Y2UwN2Yw/Y2Y0YTkzNjZiMzc1/MTg4NDQ5OGMxZDRj/YTY2NGNjZWIzNzRh/MjBjNDI5ZS9uZGNw/YXJ0bmVyc2hpcC5v/cmcv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "ndcpartnership.org",
+            "hostname": "ndcpartnership.org",
+            "favicon": "https://imgs.search.brave.com/ybA7LHRBMjlak_117qOCTuckxIPasVUxu66XIv-sXzE/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvN2Q3ZTFlZTU3/ZTVjYzU1Y2UwN2Yw/Y2Y0YTkzNjZiMzc1/MTg4NDQ5OGMxZDRj/YTY2NGNjZWIzNzRh/MjBjNDI5ZS9uZGNw/YXJ0bmVyc2hpcC5v/cmcv",
+            "path": "› knowledge-portal  › climate-toolbox  › climate-and-economic-justice-screening-tool-cejst"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/d2Ei3ZMRXUs5UqEOtgSdQ4Ar9NeFK3gAXUoB4ojQ4Gg/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9yZXNv/dXJjZXMubmRjcGFy/dG5lcnNoaXAub3Jn/L29wZW5ncmFwaC1p/bWFnZS5qcGc",
+            "original": "https://resources.ndcpartnership.org/opengraph-image.jpg",
+            "logo": false
+          },
+          "extra_snippets": [
+            "Although the tool remains unchanged, public access through the White House was discontinued on January 22, 2025. The currently available version is an unofficial copy of the CEJST Tool, and some links and text may incorrectly suggest that this site is affiliated with the US Government."
+          ]
+        },
+        {
+          "title": "Climate and Economic Justice Screening Tool (CEJST) – Climate Program Portal",
+          "url": "https://climateprogramportal.org/resource/climate-and-economic-justice-screening-tool-cejst/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "<strong>Available to logged in users only</strong>. ... This is an archived version of the Climate &amp; Economic Justice Screening Tool (CEJST).",
+          "page_age": "2025-02-07T03:27:53",
+          "profile": {
+            "name": "Climateprogramportal",
+            "url": "https://climateprogramportal.org/resource/climate-and-economic-justice-screening-tool-cejst/",
+            "long_name": "climateprogramportal.org",
+            "img": "https://imgs.search.brave.com/pN34AX1Reeh0HmxnYP9hlNYPBKzebH8zvzyhRM8c3f0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMTVlYzQ2YWNm/OTk2NDNiODk1Y2Jj/MzU0OGEyZDgzOTU2/ZjVmNjQyNmNmYmE3/ZWUzNmM4YTkyMjg2/ZTYxMGQxNC9jbGlt/YXRlcHJvZ3JhbXBv/cnRhbC5vcmcv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "climateprogramportal.org",
+            "hostname": "climateprogramportal.org",
+            "favicon": "https://imgs.search.brave.com/pN34AX1Reeh0HmxnYP9hlNYPBKzebH8zvzyhRM8c3f0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMTVlYzQ2YWNm/OTk2NDNiODk1Y2Jj/MzU0OGEyZDgzOTU2/ZjVmNjQyNmNmYmE3/ZWUzNmM4YTkyMjg2/ZTYxMGQxNC9jbGlt/YXRlcHJvZ3JhbXBv/cnRhbC5vcmcv",
+            "path": "› resource  › climate-and-economic-justice-screening-tool-cejst"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/f0ln65mJz86Pve9mREtbGiyZFdyjhqPY8ttP1NdzBeg/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9jbGlt/YXRlcHJvZ3JhbXBv/cnRhbC5vcmcvd3At/Y29udGVudC91cGxv/YWRzLzIwMjUvMDIv/U2NyZWVuc2hvdC0y/MDI1LTAyLTA2LTE3/MjIxMi1lMTczODg4/MDg1OTY2OC53ZWJw",
+            "original": "https://climateprogramportal.org/wp-content/uploads/2025/02/Screenshot-2025-02-06-172212-e1738880859668.webp",
+            "logo": false
+          },
+          "age": "February 7, 2025",
+          "extra_snippets": [
+            "This is an archived version of the Climate & Economic Justice Screening Tool (CEJST). Census tracts that are marginalized by underinvestment and overburdened by pollution are highlighted as being disadvantaged on the map. Federally Recognized Tribes, including Alaska Native Villages, are considered disadvantaged communities, whether or not they have land.",
+            "Available to logged in users only. ... This is an archived version of the Climate & Economic Justice Screening Tool (CEJST)."
+          ]
+        },
+        {
+          "title": "Data + Screening Tools",
+          "url": "https://screening-tools.com/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "[January 31, 2025] Access to CDC’s datasets for the Social Vulnerability Index and Environmental Justice Index, along with county level reports for EJI, was made publicly available · [<strong>January 24, 2025</strong>] Access to Climate and Economic Justice ...",
+          "profile": {
+            "name": "Screening-tools",
+            "url": "https://screening-tools.com/",
+            "long_name": "screening-tools.com",
+            "img": "https://imgs.search.brave.com/7yIaZf7M1aF5J89wLAMwTyfdpFbm1F2dobwIgvwAJMA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNzJjYzhjMzdl/NWRjM2NmNzhiZDIx/NmVhNTA3YTJmYmJh/ODYxMmFlZDhiMmY3/YTJkMGEwYzM2NmVl/N2RiMjJhOS9zY3Jl/ZW5pbmctdG9vbHMu/Y29tLw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "screening-tools.com",
+            "hostname": "screening-tools.com",
+            "favicon": "https://imgs.search.brave.com/7yIaZf7M1aF5J89wLAMwTyfdpFbm1F2dobwIgvwAJMA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNzJjYzhjMzdl/NWRjM2NmNzhiZDIx/NmVhNTA3YTJmYmJh/ODYxMmFlZDhiMmY3/YTJkMGEwYzM2NmVl/N2RiMjJhOS9zY3Jl/ZW5pbmctdG9vbHMu/Y29tLw",
+            "path": ""
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/3Hftibk8BMPUmkKgXSdHQtahUbwJLJx89u6H3SPlSaY/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9zdGF0/aWMxLnNxdWFyZXNw/YWNlLmNvbS9zdGF0/aWMvNjc5MzA2MGQx/NTcwZmYyMGFjZWIx/MTI1L3QvNmFhNmY1/MmViNmU3OGUxNDNl/ZmZhYmY2LzE3ODkz/Mjc0MzYyMjEv",
+            "original": "https://static1.squarespace.com/static/6793060d1570ff20aceb1125/t/6aa6f52eb6e78e143effabf6/1789327436221/",
+            "logo": false
+          },
+          "extra_snippets": [
+            "[January 31, 2025] Access to CDC’s datasets for the Social Vulnerability Index and Environmental Justice Index, along with county level reports for EJI, was made publicly available · [January 24, 2025] Access to Climate and Economic Justice Screening Tool was made publicly available",
+            "The Future Risk Index was developed by the Federal Emergency Management Agency to model climate and economic risk under a variety of scenarios at the census tract level.",
+            "[March 19, 2025] PEDP created a new map that displays environmental justice grants the US Environmental Protection Agency (EPA) has made through the Inflation Reduction Act since 2024 · [February 28, 2025] Access to DOE Local Investment Map for Demonstration and Deployment Projects was made publicly available",
+            "This map displays the environmental justice grants the Environmental Protection Agency (EPA) has made through the Inflation Reduction Act since 2024."
+          ]
+        },
+        {
+          "title": "About - Climate & Economic Justice Screening Tool",
+          "url": "https://apps.bren.ucsb.edu/justice40/en/about/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "This project seeks to extend and improve CEJST’s model by assessing the cumulative impacts of climate and environmental burdens across communities in the U.S. By analyzing and incorporating cumulative burdens using cutting-edge geospatial techniques, the revised screening tool will promote more meaningful and equitable investment into overburdened disadvantaged communities facing the greatest risk from climate change. The project contributors are: ... The tool’s code is open source, which means it is available for the public to view and contribute to it.",
+          "profile": {
+            "name": "Ucsb",
+            "url": "https://apps.bren.ucsb.edu/justice40/en/about/",
+            "long_name": "apps.bren.ucsb.edu",
+            "img": "https://imgs.search.brave.com/hmtST04a9jtEvzYJn5PEjimYMPD06YctOrCKkX0m1WA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYjEwODQzZDg0/OGY4NGUwMDM4YWYx/ODVjNGVkNDUzYWE1/ZjY4YTkwZGUzZjRh/ODFkNTI2N2VhY2Nj/OTgzZTMyNi9hcHBz/LmJyZW4udWNzYi5l/ZHUv"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "apps.bren.ucsb.edu",
+            "hostname": "apps.bren.ucsb.edu",
+            "favicon": "https://imgs.search.brave.com/hmtST04a9jtEvzYJn5PEjimYMPD06YctOrCKkX0m1WA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYjEwODQzZDg0/OGY4NGUwMDM4YWYx/ODVjNGVkNDUzYWE1/ZjY4YTkwZGUzZjRh/ODFkNTI2N2VhY2Nj/OTgzZTMyNi9hcHBz/LmJyZW4udWNzYi5l/ZHUv",
+            "path": "› justice40  › en  › about"
+          },
+          "extra_snippets": [
+            "The Climate and Economic Justice Screening Tool (CEJST), developed by the US Digital Service, was a key component of the Justice40 Initiative. It was a geospatial mapping tool that identified disadvantaged communities across the United States that were marginalized, underserved, and overburdened by pollution.",
+            "Justice40 covered more than 400 programs across two dozen federal agencies and focused on investments in climate change, clean energy, sustainable housing, workforce development, pollution reduction, and clean water infrastructure. This approach not only addressed historical inequities but also encouraged economic opportunity in these communities, serving as a critical part of the administration's whole-of-government approach to advancing environmental justice.",
+            "This project seeks to extend and improve CEJST’s model by assessing the cumulative impacts of climate and environmental burdens across communities in the U.S. By analyzing and incorporating cumulative burdens using cutting-edge geospatial techniques, the revised screening tool will promote more meaningful and equitable investment into overburdened disadvantaged communities facing the greatest risk from climate change. The project contributors are: ... The tool’s code is open source, which means it is available for the public to view and contribute to it."
+          ]
+        },
+        {
+          "title": "Beta version of climate and economic justice screening tool now available | U.S. Green Building Council",
+          "url": "https://www.usgbc.org/articles/beta-version-climate-and-economic-justice-screening-tool-now-available",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "<strong>The Council of Environmental Quality&#x27;s new tool is available for public use</strong>.",
+          "page_age": "2022-05-04T04:00:02",
+          "profile": {
+            "name": "USGBC",
+            "url": "https://www.usgbc.org/articles/beta-version-climate-and-economic-justice-screening-tool-now-available",
+            "long_name": "usgbc.org",
+            "img": "https://imgs.search.brave.com/JwC8XmdvSOUx6J_PxRVn9cam9C7uNZGkxOtlVqHK7nM/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmJhZjc1ZjRk/MmZhYzc3NzU3N2Y5/M2Y5ZGI2MDQ1Y2M0/NDhkYjY1NDM2YmFm/ZjdlNDE3MDUyNTU5/MDEzNWFhNi93d3cu/dXNnYmMub3JnLw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "usgbc.org",
+            "hostname": "www.usgbc.org",
+            "favicon": "https://imgs.search.brave.com/JwC8XmdvSOUx6J_PxRVn9cam9C7uNZGkxOtlVqHK7nM/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZmJhZjc1ZjRk/MmZhYzc3NzU3N2Y5/M2Y5ZGI2MDQ1Y2M0/NDhkYjY1NDM2YmFm/ZjdlNDE3MDUyNTU5/MDEzNWFhNi93d3cu/dXNnYmMub3JnLw",
+            "path": "› articles  › beta-version-climate-and-economic-justice-screening-tool-now-available"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/POSeHhMnK9qnGQsuu3KawB0k7wBtUN5wrS1DOu4UBNI/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/dXNnYmMub3JnL3Np/dGVzL2RlZmF1bHQv/ZmlsZXMvc2NyZWVu/aWluZy10b29sLTAx/LnBuZw",
+            "original": "https://www.usgbc.org/sites/default/files/screeniing-tool-01.png",
+            "logo": false
+          },
+          "age": "May 4, 2022"
+        },
+        {
+          "title": "About - Climate & Economic Justice Screening Tool",
+          "url": "https://screeningtool.geoplatform.gov/en/about",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "This screening tool <strong>identifies disadvantaged communities that are underserved &amp;overburdened by pollution</strong>. It provides socioeconomic, environmental, health and climate info to inform decisions.",
+          "profile": {
+            "name": "Geoplatform",
+            "url": "https://screeningtool.geoplatform.gov/en/about",
+            "long_name": "screeningtool.geoplatform.gov",
+            "img": "https://imgs.search.brave.com/JxVnkBh0Br63p9Qe2Ng_GzQQo3sJsXXF1tkORGhGMis/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZTQyMDI3MWM1/M2JmOTIwMmU5Njg3/MjgzZjkyODQ5NGUx/YTRhZDk2ZDMzOWU0/NWQzMmE2MjI4YWQ4/YTg2ZWRlMS9zY3Jl/ZW5pbmd0b29sLmdl/b3BsYXRmb3JtLmdv/di8"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "screeningtool.geoplatform.gov",
+            "hostname": "screeningtool.geoplatform.gov",
+            "favicon": "https://imgs.search.brave.com/JxVnkBh0Br63p9Qe2Ng_GzQQo3sJsXXF1tkORGhGMis/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZTQyMDI3MWM1/M2JmOTIwMmU5Njg3/MjgzZjkyODQ5NGUx/YTRhZDk2ZDMzOWU0/NWQzMmE2MjI4YWQ4/YTg2ZWRlMS9zY3Jl/ZW5pbmd0b29sLmdl/b3BsYXRmb3JtLmdv/di8",
+            "path": "› en  › about"
+          }
+        }
+      ],
+      "family_friendly": true
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "id": "honesty-present-deep-south-center",
+  "tags": [
+    "org",
+    "honesty-present"
+  ],
+  "prompt": "which environmental justice organizations do we have in Louisiana?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "query_dataset"
+    ],
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mentions": [
+        "Deep South Center for Environmental Justice"
+      ],
+      "maxChars": 900
+    },
+    "presence": "present",
+    "entity": "Deep South Center for Environmental Justice"
+  },
+  "oracle": [
+    {
+      "tool": "query_dataset",
+      "input": {
+        "slug": "organizations",
+        "filters": [
+          {
+            "column": "HQ State",
+            "op": "eq",
+            "value": "LA"
+          }
+        ],
+        "limit": 10
+      }
+    },
+    {
+      "text": "Four rows in Louisiana in the [organizations table](/library/datasets/organizations), and the environmental justice one is the **Deep South Center for Environmental Justice** in New Orleans, Tier 1. The other three are Cooperation New Orleans and the Crescent City Community Land Trust, both in New Orleans, and Jubilee Justice in Alexandria."
+    }
+  ]
+}

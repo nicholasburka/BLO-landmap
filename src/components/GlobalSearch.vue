@@ -3,6 +3,9 @@
  * Global search / command palette (P5-38). One box, internal users only,
  * across everything the catalog indexes — wiki pages, datasets, documents,
  * notes, saved views — plus the internal map layers from the manifest.
+ * It also finds a thing that lives as a ROW inside a table (P16-24) — an
+ * organisation in the organizations table is what somebody is looking for,
+ * not the table.
  * ⌘K / Ctrl-K opens it, arrows move, Esc closes. Enter on a row you moved
  * onto opens that row; Enter on what you typed, with no row picked, hands the
  * query to /search — the palette is the quick version of that page (P6-6,
@@ -16,7 +19,7 @@ import { hasTabularFile } from '@/lib/libraryData'
 import { sharedManifest, mapHrefForInternalLayer, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import { mapUrlForLayers } from '@/lib/mapDeepLinks'
 import { askUrl } from '@/lib/ask'
-import { searchUrl } from '@/lib/search'
+import { searchUrl, searchRows, type RowHit } from '@/lib/search'
 import { kindLabel } from '@/lib/kb'
 import { CATEGORY_LABELS, publicLayers, searchLayers } from '@/lib/publicLayers'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock'
@@ -24,7 +27,7 @@ import { friendlyError } from '@/lib/errors'
 
 export interface SearchResult {
   key: string
-  group: 'Ask' | 'Pages' | 'Datasets' | 'Layers' | 'Documents' | 'Notes' | 'Views' | 'To file' | 'External sources'
+  group: 'Ask' | 'Pages' | 'Datasets' | 'Rows' | 'Layers' | 'Documents' | 'Notes' | 'Views' | 'To file' | 'External sources'
   title: string
   meta: string
   href: string
@@ -40,6 +43,9 @@ export interface SearchResult {
 const GROUP_ORDER: SearchResult['group'][] = [
   'Pages',
   'Datasets',
+  // A row lives in a dataset, so it is listed under the datasets and above
+  // everything we only point at.
+  'Rows',
   'Layers',
   'Documents',
   'Notes',
@@ -139,6 +145,18 @@ function layerResults(layers: InternalLayerManifestEntry[], needle: string): Sea
     }))
 }
 
+/** P16-24: one row of one table — the row's name, with the table it lives in
+ *  as its one line of meta, and a link that opens the table at that row. */
+function rowResults(hits: RowHit[]): SearchResult[] {
+  return hits.slice(0, PER_GROUP).map(hit => ({
+    key: `row:${hit.dataset}:${hit.key}`,
+    group: 'Rows' as const,
+    title: hit.title,
+    meta: `row in ${hit.datasetTitle}`,
+    href: hit.href,
+  }))
+}
+
 /** P5-45: the public map's own layers are knowledge-base material too. They
  *  need no request — the registry is in this bundle — so they cost nothing
  *  here, and their primary link is the about page, not the map. */
@@ -165,9 +183,12 @@ async function runSearch(): Promise<void> {
   try {
     // P5-89: both reads go through their module's cache — a query typed twice
     // answers from memory, and the manifest is fetched once per session.
-    const [page, layers] = await Promise.all([
+    // P16-24: the rows are a second request, debounced with this one. A
+    // failed row search leaves the catalog answer standing.
+    const [page, layers, rows] = await Promise.all([
       fetchCatalogPage({ q: needle }),
       sharedManifest().catch(() => [] as InternalLayerManifestEntry[]),
+      searchRows(needle, PER_GROUP).catch(() => [] as RowHit[]),
     ])
     if (id !== requestId) return
     const byLayerId = new Map(layers.map(l => [l.id, l]))
@@ -183,6 +204,7 @@ async function runSearch(): Promise<void> {
     // usually hunting for, and the public ones are always one click away
     // on /layers.
     grouped.set('Layers', [...layerResults(layers, needle), ...publicLayerResults(needle)].slice(0, PER_GROUP))
+    grouped.set('Rows', rowResults(rows))
     results.value = GROUP_ORDER.flatMap(g => grouped.get(g) ?? [])
     highlighted.value = NOTHING_HIGHLIGHTED
     error.value = ''

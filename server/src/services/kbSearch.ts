@@ -1,9 +1,9 @@
 import { searchCatalog, onReindex, type CatalogEntryRow } from './libraryCatalog.js'
 import { topicById, topicFor, topicLabel } from './taxonomy.js'
 import { getFile } from './libraryBucket.js'
-import { readDataset } from './libraryTabular.js'
+import { readDataset, type ParsedDataset } from './libraryTabular.js'
 import { extractableFiles, isFailure, onExtracted, readDerived } from './textExtract.js'
-import { parseLayerBlock, INTERNAL_LAYER_ID_PREFIX } from './internalLayers.js'
+import { parseLayerBlock, parseRowSearch, INTERNAL_LAYER_ID_PREFIX, type RowSearchBlock } from './internalLayers.js'
 import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { type: 'json' }
 
 /**
@@ -23,6 +23,9 @@ import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { t
  *   - note bodies (they live in the manifest);
  *   - dataset schemas (columns + types + row count) and a README in the
  *     dataset folder when one exists;
+ *   - one chunk per ROW of a dataset whose manifest declares its rows
+ *     searchable (P16-24), so an organisation that lives inside a table is
+ *     findable by name like anything else;
  *   - link URLs.
  *
  * The index is built lazily on the first ask and dropped on reindex (the
@@ -125,8 +128,9 @@ function hardSlice(text: string, maxChars: number): string[] {
 
 /** Where a chunk's text came from. A link entry has no body of its own — its
  *  URL rides in the `entry` chunk with the rest of its filing. `document` is
- *  a page of an extracted PDF/Word/RTF file (P5-46); `page` is wiki markdown. */
-export type KbSourceKind = 'entry' | 'page' | 'note' | 'schema' | 'readme' | 'layer' | 'document'
+ *  a page of an extracted PDF/Word/RTF file (P5-46); `page` is wiki markdown;
+ *  `row` is one row of a dataset that declared its rows searchable (P16-24). */
+export type KbSourceKind = 'entry' | 'page' | 'note' | 'schema' | 'readme' | 'layer' | 'document' | 'row'
 
 export interface KbChunk {
   id: string
@@ -141,6 +145,10 @@ export interface KbChunk {
   href: string
   /** `internal-<slug>` when the entry powers a map layer, else null. */
   layerId: string | null
+  /** Row chunks only (P16-24): the table the row lives in, so every surface
+   *  that shows the hit can name it. A row's own `slug` is `<dataset>#<key>`,
+   *  which opens nothing on its own. */
+  dataset?: { slug: string; title: string }
   /** Term frequencies for BM25 over text + title. */
   tf: Map<string, number>
   /** Distinct terms from the title/heading — scored again with a boost so a
@@ -160,6 +168,8 @@ export interface KbCounts {
   layers: number
   /** Data sources (P5-56) — pointers to datasets held elsewhere. */
   sources: number
+  /** Rows of declared datasets (P16-24), across every such dataset. */
+  rows: number
 }
 
 export interface KbIndex {
@@ -199,6 +209,18 @@ const DOCUMENT_MAX_CHUNKS = 150
  *  resident text: enough for every document the team has, bounded enough that
  *  a bulk upload cannot exhaust the box's memory. */
 const DOCUMENT_CHUNK_BUDGET = 4_000
+/**
+ * Rows indexed per declared dataset (P16-24). Past this the build warns and
+ * takes the first `ROW_INDEX_MAX`, because a declaration is a sentence in a
+ * manifest and must not be able to turn the index into a database: 5,000 rows
+ * at a few hundred characters each is a couple of megabytes per table, and the
+ * tables anybody declares — organisations, sites, facilities — are hundreds of
+ * rows, not millions.
+ */
+export const ROW_INDEX_MAX = 5_000
+/** Characters of one row's joined search columns. A row is a record, not a
+ *  document; past this it is a wall of notes crowding out other rows. */
+const ROW_MAX_CHARS = 600
 
 const README_NAMES = new Set(['readme.md', 'readme.txt', 'readme'])
 
@@ -271,6 +293,116 @@ function makeChunk(
     titleTerms: new Set(titleTerms),
     length: bodyTerms.length + titleTerms.length,
   }
+}
+
+// --- Rows inside a dataset (P16-24) --------------------------------------------
+
+/** The one character between a dataset and a row key. A row is not a catalog
+ *  entry, and `<dataset>#<key>` can never be mistaken for one: `SLUG_RE`
+ *  forbids `#` in a slug. */
+export const ROW_SLUG_SEPARATOR = '#'
+
+/** A row's id in the index. */
+export function rowSlug(dataset: string, key: string): string {
+  return `${dataset}${ROW_SLUG_SEPARATOR}${key}`
+}
+
+/** The dataset and key a row slug names, or null for anything else. */
+export function splitRowSlug(slug: string): { dataset: string; key: string } | null {
+  const at = slug.indexOf(ROW_SLUG_SEPARATOR)
+  if (at <= 0 || at === slug.length - 1) return null
+  return { dataset: slug.slice(0, at), key: slug.slice(at + 1) }
+}
+
+/** Where a row opens: the dataset's own page, with the row selected. The
+ *  entry view reads `?row=`, scrolls to it and highlights it. */
+export function rowHref(dataset: string, key: string): string {
+  return `/library/${encodeURIComponent(dataset)}?row=${encodeURIComponent(key)}`
+}
+
+/**
+ * One row, scored like everything else.
+ *
+ * The title is the row's NAME and the only part of it that gets the title
+ * boost, so "Federation of Southern Cooperatives" finds the row the way a page
+ * named for a subject is found by its subject. The body is the declared search
+ * columns, joined — which is also exactly what every surface shows as the
+ * snippet, so the thing scored and the thing read are the same text.
+ */
+function makeRowChunk(
+  entry: CatalogEntryRow,
+  index: number,
+  title: string,
+  key: string,
+  snippet: string,
+): KbChunk {
+  const bodyTerms = tokenise(snippet)
+  const titleTerms = tokenise(title)
+  const tf = new Map<string, number>()
+  for (const term of [...bodyTerms, ...titleTerms]) tf.set(term, (tf.get(term) ?? 0) + 1)
+  return {
+    id: `${entry.slug}:row:${index}`,
+    slug: rowSlug(entry.slug, key),
+    kind: 'row',
+    title,
+    source: 'row',
+    text: snippet,
+    href: rowHref(entry.slug, key),
+    // A row is one feature, not a layer. The dataset's layer is reached from
+    // the dataset, which the hit names.
+    layerId: null,
+    dataset: { slug: entry.slug, title: entry.title },
+    tf,
+    titleTerms: new Set(titleTerms),
+    length: bodyTerms.length + titleTerms.length,
+  }
+}
+
+/** Every row of a declared dataset, as chunks. Columns are checked against the
+ *  header here — this is the one place that holds both the declaration and the
+ *  parse — and a declaration that names nothing real is said out loud rather
+ *  than quietly indexing blanks. */
+function rowChunks(entry: CatalogEntryRow, parsed: ParsedDataset, block: RowSearchBlock): KbChunk[] {
+  const columns = new Set(parsed.columns.map(c => c.name))
+  if (!columns.has(block.titleColumn)) {
+    console.warn(
+      `[kb] "${entry.slug}" declares its rows titled by "${block.titleColumn}", which ${parsed.file} has no column for; its rows are not searchable.`,
+    )
+    return []
+  }
+  const searchColumns = block.searchColumns.filter(name => columns.has(name))
+  const missing = block.searchColumns.filter(name => !columns.has(name))
+  if (missing.length) {
+    console.warn(`[kb] "${entry.slug}" declares search columns ${parsed.file} does not have: ${missing.join(', ')}.`)
+  }
+  const keyColumn = block.keyColumn && columns.has(block.keyColumn) ? block.keyColumn : null
+  if (block.keyColumn && !keyColumn) {
+    console.warn(
+      `[kb] "${entry.slug}" declares its row key as "${block.keyColumn}", which ${parsed.file} has no column for; row positions are used instead.`,
+    )
+  }
+  if (parsed.rows.length > ROW_INDEX_MAX) {
+    console.warn(
+      `[kb] "${entry.slug}" has ${parsed.rows.length.toLocaleString()} rows; the first ${ROW_INDEX_MAX.toLocaleString()} are searchable.`,
+    )
+  }
+  const chunks: KbChunk[] = []
+  const rows = parsed.rows.slice(0, ROW_INDEX_MAX)
+  for (const [index, row] of rows.entries()) {
+    const title = (row[block.titleColumn] ?? '').trim()
+    // A row with no name is not a thing anybody can search for by name, and a
+    // nameless hit is a link a reader cannot read.
+    if (!title) continue
+    const declaredKey = keyColumn ? (row[keyColumn] ?? '').trim() : ''
+    const key = declaredKey || String(index)
+    const snippet = searchColumns
+      .map(name => (row[name] ?? '').trim())
+      .filter(Boolean)
+      .join(' · ')
+      .slice(0, ROW_MAX_CHARS)
+    chunks.push(makeRowChunk(entry, index, title, key, snippet))
+  }
+  return chunks
 }
 
 // --- Public map layers (P5-45) -------------------------------------------------
@@ -496,7 +628,7 @@ export async function buildKbIndex(): Promise<KbIndex> {
   const chunks: KbChunk[] = []
   const schemaBySlug = new Map<string, KbChunk>()
   const entryBySlug = new Map<string, KbChunk>()
-  const counts: KbCounts = { pages: 0, datasets: 0, documents: 0, notes: 0, links: 0, views: 0, layers: 0, sources: 0 }
+  const counts: KbCounts = { pages: 0, datasets: 0, documents: 0, notes: 0, links: 0, views: 0, layers: 0, sources: 0, rows: 0 }
   let datasetsRead = 0
   let documentChunks = 0
 
@@ -561,24 +693,43 @@ export async function buildKbIndex(): Promise<KbIndex> {
       chunks.push(...pageChunks)
     }
 
-    if (entry.kind === 'dataset' && datasetsRead < SCHEMA_MAX_DATASETS) {
-      datasetsRead++
-      try {
-        const { parsed } = await readDataset(entry.slug)
-        const chunk = makeChunk(
-          entry,
-          'schema',
-          0,
-          schemaChunkText(entry.title, parsed.file, parsed.rowCount, parsed.columns),
-          undefined,
-          `${href}?tab=data`,
-          layerId,
-        )
-        chunks.push(chunk)
-        schemaBySlug.set(entry.slug, chunk)
-      } catch {
-        // Not tabular, too large, or the bucket is unhappy — the entry is
-        // still in the index by its filing; only the schema is missing.
+    if (entry.kind === 'dataset') {
+      // P16-24: the rows themselves, when the manifest asks for them. Read
+      // inside the schema branch because it is the SAME (cached) parse — a
+      // second read of the file would double the cost of every build.
+      const declared = parseRowSearch(meta)
+      if ('error' in declared) {
+        console.warn(`[kb] "${entry.slug}" has an invalid rows declaration, so its rows are not searchable: ${declared.error}`)
+      }
+      const rowSearch = 'rows' in declared ? declared.rows : null
+      const wantSchema = datasetsRead < SCHEMA_MAX_DATASETS
+      if (wantSchema) datasetsRead++
+      if (wantSchema || rowSearch) {
+        try {
+          const { parsed } = await readDataset(entry.slug)
+          if (wantSchema) {
+            const chunk = makeChunk(
+              entry,
+              'schema',
+              0,
+              schemaChunkText(entry.title, parsed.file, parsed.rowCount, parsed.columns),
+              undefined,
+              `${href}?tab=data`,
+              layerId,
+            )
+            chunks.push(chunk)
+            schemaBySlug.set(entry.slug, chunk)
+          }
+          if (rowSearch) {
+            const rows = rowChunks(entry, parsed, rowSearch)
+            chunks.push(...rows)
+            counts.rows += rows.length
+          }
+        } catch {
+          // Not tabular, too large, or the bucket is unhappy — the entry is
+          // still in the index by its filing; only the schema and rows are
+          // missing.
+        }
       }
     }
   }
@@ -695,6 +846,17 @@ export const CONTEXT_BUDGET_CHARS = 24_000
 /** Chunks taken from any one entry, so a long page cannot be the whole answer. */
 const MAX_CHUNKS_PER_SLUG = 3
 const MAX_CHUNKS = 14
+/**
+ * Row excerpts in one selection (P16-24).
+ *
+ * Every row of a table is its own chunk with its own slug, so
+ * `MAX_CHUNKS_PER_SLUG` — which keeps one long page from being the whole
+ * answer — cannot see them: forty near-identical land-trust rows would be
+ * forty different slugs and would take the whole context. Three is enough for
+ * "which organisations are these?" and leaves the pages that explain them
+ * room to be read.
+ */
+export const MAX_ROW_EXCERPTS = 3
 
 export interface KbSelection {
   chunks: KbChunk[]
@@ -706,8 +868,10 @@ export interface KbSelection {
 function bump(counts: KbSelection['counts'], kind: string): void {
   if (kind === 'wiki') counts.pages++
   // A map layer IS county data — "read 2 datasets" is closer to the truth
-  // than "read 2 documents" in the client's loading line.
-  else if (kind === 'dataset' || kind === 'layer') counts.datasets++
+  // than "read 2 documents" in the client's loading line. A row is data too,
+  // and it is counted under its table (see `ownerSlug`), so three rows of one
+  // table read as one dataset.
+  else if (kind === 'dataset' || kind === 'layer' || kind === 'row') counts.datasets++
   else if (kind === 'note') counts.notes++
   else if (kind === 'source') counts.sources++
   else counts.documents++
@@ -772,11 +936,24 @@ export function selectContext(
       }
     }
   }
-  for (const { chunk } of scored) take(chunk)
+  // P16-24: rows may be excerpts, capped so they cannot be ALL the excerpts.
+  let rowsTaken = chosen.filter(c => c.source === 'row').length
+  for (const { chunk } of scored) {
+    if (chunk.source === 'row') {
+      if (rowsTaken >= MAX_ROW_EXCERPTS) continue
+      if (take(chunk)) rowsTaken++
+      continue
+    }
+    take(chunk)
+  }
 
   const counts = { pages: 0, datasets: 0, documents: 0, notes: 0, sources: 0 }
-  for (const slug of new Set(chosen.map(c => c.slug))) {
-    const kind = chosen.find(c => c.slug === slug)!.kind
+  // A row's own slug is `<dataset>#<key>`, so three rows of one table are
+  // three slugs. Counted under the thing that was read — the table — the
+  // line says "1 dataset", which is what happened.
+  const ownerSlug = (chunk: KbChunk): string => chunk.dataset?.slug ?? chunk.slug
+  for (const slug of new Set(chosen.map(ownerSlug))) {
+    const kind = chosen.find(c => ownerSlug(c) === slug)!.kind
     bump(counts, kind)
   }
   return { chunks: chosen, chars, counts }

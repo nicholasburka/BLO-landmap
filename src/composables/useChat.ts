@@ -12,31 +12,21 @@ import { executeTool, type ToolContext } from '@/lib/mapTools'
 import { useAuth } from '@/composables/useAuth'
 import { API_URL } from '@/lib/apiBase'
 import type { ScoringFilter } from '@/types/mapTypes'
-
-// Anthropic content block types (minimal subset we need)
-export interface TextBlock {
-  type: 'text'
-  text: string
-}
-
-export interface ToolUseBlock {
-  type: 'tool_use'
-  id: string
-  name: string
-  input: any
-}
-
-export interface ToolResultBlock {
-  type: 'tool_result'
-  tool_use_id: string
-  content: string
-}
-
-export type ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock
+// The public map's wire contract — declared as ours, not borrowed from the
+// Anthropic SDK (P16-3). See src/lib/publicChat.ts for why it mirrors the
+// SDK's field names anyway: a thread already in localStorage depends on it.
+import type {
+  PublicChatBlock,
+  PublicChatMessage,
+  PublicChatResponse,
+  PublicChatTextBlock,
+  PublicChatToolResultBlock,
+  PublicChatToolUseBlock,
+} from '@/lib/publicChat'
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
-  content: string | ContentBlock[]
+  content: string | PublicChatBlock[]
   /** Derived text for display in the UI */
   displayText?: string
   /** Tool calls made in this message (for UI rendering) */
@@ -66,14 +56,6 @@ export interface TurnSnapshot {
   currentCountyId: string | null
   currentCountyName: string | null
   listingsCount: number
-}
-
-interface ChatResponse {
-  message: {
-    content: ContentBlock[]
-    stop_reason: string
-  }
-  stopReason: string
 }
 
 const MAX_MESSAGES_SENT = 20
@@ -117,8 +99,9 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
   const activeTurnIndex: Ref<number> = ref(-1)
   const { getToken, clearAuth, ensureSession } = useAuth()
 
-  /** Build the message array to send to the server (last N, in Anthropic format) */
-  function buildRequestMessages(): any[] {
+  /** Build the message array to send to the server (last N, in the public
+   *  chat wire format — src/lib/publicChat.ts). */
+  function buildRequestMessages(): PublicChatMessage[] {
     let recent = messages.value.slice(-MAX_MESSAGES_SENT)
     // The naive slice can start mid-tool-exchange (a tool_result user
     // message, or an assistant message) — Anthropic rejects that with a
@@ -151,7 +134,7 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
   }
 
   /** POST to /api/chat and return the response */
-  async function postChat(): Promise<ChatResponse | null> {
+  async function postChat(): Promise<PublicChatResponse | null> {
     if (!API_URL) {
       // Misconfigured prod build (no VITE_API_URL) — apiBase already
       // logged the loud console error; don't fetch a dead localhost URL.
@@ -227,7 +210,7 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
         return null
       }
 
-      return (await res.json()) as ChatResponse
+      return (await res.json()) as PublicChatResponse
     } catch (err: any) {
       if (err.name === 'AbortError') {
         pushError('Request timed out. Try again.')
@@ -264,8 +247,8 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
       const assistantBlocks = response.message.content
 
       // Extract text and tool calls for display
-      const textBlocks = assistantBlocks.filter((b): b is TextBlock => b.type === 'text')
-      const toolUseBlocks = assistantBlocks.filter((b): b is ToolUseBlock => b.type === 'tool_use')
+      const textBlocks = assistantBlocks.filter((b): b is PublicChatTextBlock => b.type === 'text')
+      const toolUseBlocks = assistantBlocks.filter((b): b is PublicChatToolUseBlock => b.type === 'tool_use')
 
       const displayText = textBlocks.map((t) => t.text).join('\n').trim()
       const toolCalls = toolUseBlocks.map((t) => ({ name: t.name, input: t.input }))
@@ -284,7 +267,7 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
       }
 
       // Execute each tool call and collect results
-      const toolResults: ToolResultBlock[] = []
+      const toolResults: PublicChatToolResultBlock[] = []
       for (const toolUse of toolUseBlocks) {
         toolCallCount++
         const result = await executeTool(toolUse.name, toolUse.input, toolCtx)

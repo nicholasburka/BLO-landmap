@@ -1,0 +1,17 @@
+{
+  "id": "read-what-cejst-covers",
+  "tags": ["page"],
+  "prompt": "what does the CEJST county burden dataset actually cover?",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "answer": { "mustMatch": ["\\]\\(/"], "maxChars": 1000 }
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "CEJST county burden" } },
+    { "tool": "get_entry", "input": { "slug": "cejst-county-burden" } },
+    {
+      "text": "It is the [CEJST county burden](/library/datasets/cejst-county-burden) table: the federal screening tool's disadvantage indicators rolled up from census tract to county, one row per county, and it draws on the map as an internal county layer. Read \"covers\" rather than \"updated\" for how current it is — the second is when the bytes last moved in our storage."
+    }
+  ]
+}

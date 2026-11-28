@@ -1,0 +1,30 @@
+{
+  "id": "set-nine-states-one-call",
+  "tags": ["map", "set"],
+  "prompt": "compare the top 3 counties in each of these nine states: AL, AR, GA, LA, MS, NC, SC, TN and VA",
+  "situation": { "canShowMap": true, "pane": { "layers": [{ "id": "combined_scores_v2", "weight": 4 }] } },
+  "expect": {
+    "requiredTools": ["set_query_state"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "payload": {
+      "tool": "set_query_state",
+      "subset": { "regionStates": ["AL", "AR", "GA", "LA", "MS", "NC", "SC", "TN", "VA"] }
+    },
+    "answer": { "maxChars": 1000 }
+  },
+  "oracle": [
+    {
+      "tool": "set_query_state",
+      "input": {
+        "layers": [],
+        "filters": [],
+        "limit": 27,
+        "regionStates": ["AL", "AR", "GA", "LA", "MS", "NC", "SC", "TN", "VA"],
+        "explanation": "All nine states in one ranking, scored on the default livability index, showing 27 counties — three per state's worth, though the ranking is national within those nine rather than three from each."
+      }
+    },
+    {
+      "text": "One ranking across the nine states rather than nine rankings: the map cannot hold a separate top three per state, so it is showing 27 counties scored on the default livability index and restricted to those nine. If you want exactly three from each, say which state to start with and I will do them one at a time."
+    }
+  ]
+}

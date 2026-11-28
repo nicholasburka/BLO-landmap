@@ -1,0 +1,33 @@
+{
+  "id": "set-add-fifth-dataset",
+  "tags": ["set", "write"],
+  "prompt": "add the crude oil pipelines to the redevelopment dashboard set as a fifth dataset",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["get_working_set", "set_working_set_datasets"],
+    "order": [["get_working_set", "set_working_set_datasets"]],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "create_working_set", "remove_column", "rename_column", "build_index"],
+    "payload": {
+      "tool": "set_working_set_datasets",
+      "subset": {
+        "workingSet": "redevelopment-dashboard",
+        "datasets": ["redevelopment-sites", "cejst-county-burden", "power-plants", "coal-mines", "pipelines-crude"]
+      }
+    },
+    "proposal": { "tool": "set_working_set_datasets" },
+    "answer": { "maxChars": 900 }
+  },
+  "oracle": [
+    { "tool": "get_working_set", "input": { "slug": "redevelopment-dashboard" } },
+    {
+      "tool": "set_working_set_datasets",
+      "input": {
+        "workingSet": "redevelopment-dashboard",
+        "datasets": ["redevelopment-sites", "cejst-county-burden", "power-plants", "coal-mines", "pipelines-crude"]
+      }
+    },
+    {
+      "text": "Proposed the set's dataset list as all five — the four it already holds plus [crude oil pipelines](/library/datasets/pipelines-crude). The tool replaces rather than adds, so the four are named again on purpose; the derived columns on [the set](/sets/redevelopment-dashboard) are untouched."
+    }
+  ]
+}

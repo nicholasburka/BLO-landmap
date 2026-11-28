@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
-import type Anthropic from '@anthropic-ai/sdk'
+import { fakeModelClient, rejectingModelClient, textTurn, userTextOf } from '../testutils/fakeModelClient.js'
 
 /**
- * P5-61's model pass. The client is a stub, so what is asserted is the half
+ * P5-61's model pass. The model is a scripted fake, so what is asserted is the half
  * that has to be right whatever the model says: what it is shown, what
  * survives validation, and — the rule that matters most — that a stored URL is
  * always one WE harvested, never text the model wrote.
@@ -37,28 +37,7 @@ const {
   REASON_MAX_CHARS,
   DROPPED_MAX,
 } = await import('./linkPrune.js')
-type AnthropicLike = import('./askKb.js').AnthropicLike
 type LinkCandidate = import('./linkHarvest.js').LinkCandidate
-
-function textTurn(text: string, usage = { input_tokens: 900, output_tokens: 120 }): Anthropic.Messages.Message {
-  return {
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'stub',
-    content: [{ type: 'text', text, citations: null }],
-    stop_reason: 'end_turn',
-    stop_sequence: null,
-    usage,
-  } as unknown as Anthropic.Messages.Message
-}
-
-function stubClient(turn: Anthropic.Messages.Message | Error): { client: AnthropicLike; create: ReturnType<typeof vi.fn> } {
-  const create = vi.fn()
-  if (turn instanceof Error) create.mockRejectedValue(turn)
-  else create.mockResolvedValue(turn)
-  return { client: { messages: { create } } as unknown as AnthropicLike, create }
-}
 
 /** A page's worth of candidates: one real file, one API, and four that are
  *  navigation dressed up enough to have been harvested. */
@@ -104,7 +83,7 @@ const input = (over: Partial<Parameters<typeof pruneLinks>[0]> = {}) => ({
 
 describe('pruneLinks with a model', () => {
   it('keeps only the data links, with the reason and role for each', async () => {
-    const { client } = stubClient(textTurn(GOOD))
+    const { client } = fakeModelClient(textTurn(GOOD))
     const result = await pruneLinks(input(), { client })
 
     expect(result.pruned).toBe('model')
@@ -139,7 +118,7 @@ describe('pruneLinks with a model', () => {
   })
 
   it('reads the prose beside the links, keeping the sentence each field came from', async () => {
-    const { client } = stubClient(textTurn(GOOD))
+    const { client } = fakeModelClient(textTurn(GOOD))
     const { prose } = await pruneLinks(input(), { client })
 
     expect(prose).toMatchObject({
@@ -158,9 +137,9 @@ describe('pruneLinks with a model', () => {
   })
 
   it('shows the model the page and the numbered candidates, and nothing else', async () => {
-    const { client, create } = stubClient(textTurn(GOOD))
+    const { client, calls } = fakeModelClient(textTurn(GOOD))
     await pruneLinks(input({ text: 'Z'.repeat(PRUNE_TEXT_CHARS * 2) }), { client })
-    const body = String(create.mock.calls[0][0].messages[0].content)
+    const body = userTextOf(calls[0])
 
     expect(body).toContain('[1] https://epd.example.gov/files/wells-2024.csv')
     expect(body).toContain('nearby text: "The full set of results is available as a county-level CSV file."')
@@ -173,7 +152,7 @@ describe('pruneLinks with a model', () => {
 
   describe('the answer is validated as strictly as any other input', () => {
     const prune = async (payload: unknown) => {
-      const { client } = stubClient(textTurn(typeof payload === 'string' ? payload : JSON.stringify(payload)))
+      const { client } = fakeModelClient(textTurn(typeof payload === 'string' ? payload : JSON.stringify(payload)))
       return pruneLinks(input(), { client })
     }
 
@@ -215,7 +194,7 @@ describe('pruneLinks with a model', () => {
 
     it('keeps one entry per link and stops at the cap', async () => {
       const many = Array.from({ length: 30 }, (_, i) => ({ url: `https://x.example/${i}.csv`, via: 'anchor' as const }))
-      const { client } = stubClient(
+      const { client } = fakeModelClient(
         textTurn(JSON.stringify({ links: many.map((_, i) => ({ index: i, role: 'data-file', reason: `file ${i}` })) })),
       )
       const result = await pruneLinks(input({ candidates: many }), { client })
@@ -268,7 +247,7 @@ describe('pruneLinks with a model', () => {
 
 describe('with no model to ask', () => {
   it('keeps the candidates by URL shape, capped, and says they were not ranked', async () => {
-    const { client } = stubClient(new Error('401 authentication_error'))
+    const { client } = rejectingModelClient(new Error('401 authentication_error'))
     const result = await pruneLinks(input(), { client })
 
     expect(result.pruned).toBe('unranked')
@@ -297,7 +276,7 @@ describe('with no model to ask', () => {
   })
 
   it('has nothing to say about a page with no candidates', async () => {
-    const { client } = stubClient(textTurn(GOOD))
+    const { client } = fakeModelClient(textTurn(GOOD))
     expect(await pruneLinks(input({ candidates: [] }), { client })).toEqual({ links: [], candidates: 0, pruned: 'unranked' })
   })
 })
@@ -346,12 +325,12 @@ describe('the budget', () => {
   it('bills the tokens to whoever caused the look, and releases them on failure', async () => {
     const { getUsageSnapshot } = await import('../middleware/budget.js')
     const before = getUsageSnapshot().totalTokens
-    const { client } = stubClient(textTurn(GOOD, { input_tokens: 900, output_tokens: 120 }))
+    const { client } = fakeModelClient(textTurn(GOOD, { input: 900, output: 120 }))
     await pruneLinks(input(), { client, clientIp: '203.0.113.7' })
     expect(getUsageSnapshot().totalTokens - before).toBe(1020)
 
     const after = getUsageSnapshot().totalTokens
-    await pruneLinks(input(), { client: stubClient(new Error('boom')).client, clientIp: '203.0.113.7' })
+    await pruneLinks(input(), { client: rejectingModelClient(new Error('boom')).client, clientIp: '203.0.113.7' })
     expect(getUsageSnapshot().totalTokens).toBe(after)
   })
 })
@@ -372,9 +351,8 @@ describe('every fallback says why', () => {
     // Exactly what the live failure looked like: a well-formed answer that
     // stops in the middle, so the JSON never closes.
     const truncated = '{"isDataset": true, "links": [{"index": 1, "role": "data-file", "reason": "The annual res'
-    const message = textTurn(truncated)
-    ;(message as any).stop_reason = 'max_tokens'
-    const result = await pruneLinks(input(), { client: stubClient(message).client, label: 'epa-frs' })
+    const truncatedTurn = { ...textTurn(truncated), stopReason: 'max_tokens' as const }
+    const result = await pruneLinks(input(), { client: fakeModelClient(truncatedTurn).client, label: 'epa-frs' })
 
     expect(result.pruned).toBe('unranked')
     expect(result.pruneError).toMatch(/cut off at the \d+-token cap/)
@@ -385,7 +363,7 @@ describe('every fallback says why', () => {
 
   it('tells a truncated answer apart from one that ignored the schema', async () => {
     const spy = warn()
-    const result = await pruneLinks(input(), { client: stubClient(textTurn('I cannot help with that.')).client, label: 'x' })
+    const result = await pruneLinks(input(), { client: fakeModelClient(textTurn('I cannot help with that.')).client, label: 'x' })
     expect(result.pruneError).toBe('the answer was not JSON')
     // P5-75: the model was there and answered, so this is not an availability
     // problem and must not send an admin to the billing page.
@@ -398,7 +376,7 @@ describe('every fallback says why', () => {
     const spy = warn()
     const rateLimited: any = new Error('429 rate_limit_error')
     rateLimited.status = 429
-    const result = await pruneLinks(input(), { client: stubClient(rateLimited).client, label: 'y' })
+    const result = await pruneLinks(input(), { client: rejectingModelClient(rateLimited).client, label: 'y' })
     expect(result.pruneError).toBe('the model was rate-limited')
     expect(result.pruneErrorCode).toBe('rate-limited')
     expect(spy).toHaveBeenCalledWith('[link-prune] y: the model was rate-limited')
@@ -421,7 +399,7 @@ describe('every fallback says why', () => {
   })
 
   it('a successful pass carries no reason at all', async () => {
-    const result = await pruneLinks(input(), { client: stubClient(textTurn(GOOD)).client })
+    const result = await pruneLinks(input(), { client: fakeModelClient(textTurn(GOOD)).client })
     expect(result.pruneError).toBeUndefined()
     expect(result.pruneErrorCode).toBeUndefined()
   })
@@ -430,7 +408,7 @@ describe('every fallback says why', () => {
     const spy = warn()
     const refused: any = new Error('authentication_error')
     refused.status = 401
-    const result = await pruneLinks(input(), { client: stubClient(refused).client, label: 'billing' })
+    const result = await pruneLinks(input(), { client: rejectingModelClient(refused).client, label: 'billing' })
     expect(result.pruneError).toBe('the API key was refused')
     expect(result.pruneErrorCode).toBe('refused')
     spy.mockRestore()
@@ -442,7 +420,7 @@ describe('every fallback says why', () => {
  * down a path that said nothing, so each is now accepted on its own terms.
  */
 describe('the answer is read however the model wrapped it', () => {
-  const prune = async (raw: string) => pruneLinks(input(), { client: stubClient(textTurn(raw)).client })
+  const prune = async (raw: string) => pruneLinks(input(), { client: fakeModelClient(textTurn(raw)).client })
 
   it('unwraps a single-key wrapper', async () => {
     const wrapped = JSON.stringify({ result: JSON.parse(GOOD) })
@@ -471,7 +449,7 @@ describe('the answer is read however the model wrapped it', () => {
 
 describe('what the pass left out', () => {
   it('records the dropped URLs so the next reviewer can audit it', async () => {
-    const result = await pruneLinks(input(), { client: stubClient(textTurn(GOOD)).client })
+    const result = await pruneLinks(input(), { client: fakeModelClient(textTurn(GOOD)).client })
     expect(result.dropped).toEqual([
       'https://epd.example.gov/share?u=wells',
       'https://epd.example.gov/data.json',
@@ -482,7 +460,7 @@ describe('what the pass left out', () => {
   it('caps the dropped list rather than storing a link tree after all', async () => {
     const many = Array.from({ length: 60 }, (_, i) => ({ url: `https://x.example/${i}.csv`, via: 'anchor' as const }))
     const result = await pruneLinks(input({ candidates: many }), {
-      client: stubClient(textTurn(JSON.stringify({ links: [{ index: 0, role: 'data-file', reason: 'the one' }] }))).client,
+      client: fakeModelClient(textTurn(JSON.stringify({ links: [{ index: 0, role: 'data-file', reason: 'the one' }] }))).client,
     })
     expect(result.dropped).toHaveLength(DROPPED_MAX)
   })
@@ -536,7 +514,7 @@ describe('P5-62 · roles: an API is something a program can call', () => {
   ]
 
   it('demotes an "api" that no program could call to docs, and keeps the real one', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(
         JSON.stringify({
           links: [
@@ -583,7 +561,7 @@ describe('P5-62 · roles: an API is something a program can call', () => {
   })
 
   it('gives a query form the viewer role, not api', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(JSON.stringify({ links: [{ index: 3, role: 'api', reason: 'Pick a state and download the shapefile.' }] })),
     )
     const result = await pruneLinks(input({ candidates: EPA }), { client })
@@ -611,14 +589,14 @@ describe('P5-62 · coverage must not repeat the cadence sentence', () => {
   const cadence = 'The codes are updated once every ten years, after each decennial census.'
 
   it('drops a coverage that is the cadence sentence again', async () => {
-    const { client } = stubClient(textTurn(JSON.stringify({ updateCadence: cadence, coverage: cadence })))
+    const { client } = fakeModelClient(textTurn(JSON.stringify({ updateCadence: cadence, coverage: cadence })))
     const { prose } = await pruneLinks(input(), { client })
     expect(prose?.updateCadence).toBe(cadence)
     expect(prose?.coverage).toBeUndefined()
   })
 
   it('folds whitespace and case before deciding it is the same claim', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(JSON.stringify({ updateCadence: 'Updated annually', coverage: '  updated   ANNUALLY.  ' })),
     )
     const { prose } = await pruneLinks(input(), { client })
@@ -626,14 +604,14 @@ describe('P5-62 · coverage must not repeat the cadence sentence', () => {
   })
 
   it('drops a coverage that just repeats the geography', async () => {
-    const { client } = stubClient(textTurn(JSON.stringify({ geography: 'One row per county', coverage: 'one row per county' })))
+    const { client } = fakeModelClient(textTurn(JSON.stringify({ geography: 'One row per county', coverage: 'one row per county' })))
     const { prose } = await pruneLinks(input(), { client })
     expect(prose?.coverage).toBeUndefined()
     expect(prose?.geography).toBe('One row per county')
   })
 
   it('keeps a coverage that really says something else', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(JSON.stringify({ updateCadence: cadence, coverage: '2023 codes for all 3,143 US counties.' })),
     )
     const { prose } = await pruneLinks(input(), { client })
@@ -669,7 +647,7 @@ describe('P5-62 · evidence has to be a sentence', () => {
   })
 
   it('leaves the field but drops its unusable evidence', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(
         JSON.stringify({
           geography: 'One row per facility',
@@ -713,14 +691,14 @@ describe('P5-62 · an access note that repeats a kept link is folded into it', (
     })
 
   it('stores the claim once, on the link', async () => {
-    const { client } = stubClient(textTurn(answer()))
+    const { client } = fakeModelClient(textTurn(answer()))
     const result = await pruneLinks(input(), { client })
     expect(result.links[0].reason).toBe('The county-level results file. A CSV of every sampled well, by county.')
     expect(result.prose?.accessNotes).toEqual([{ kind: 'request', text: 'Raw lab reports are available on request.' }])
   })
 
   it('does not say the same words twice on one link', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(
         JSON.stringify({
           links: [{ index: 1, role: 'data-file', reason: 'A CSV of every sampled well, by county.' }],
@@ -736,7 +714,7 @@ describe('P5-62 · an access note that repeats a kept link is folded into it', (
   })
 
   it('keeps a note that names a link the pass did NOT keep', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(
         JSON.stringify({
           links: [{ index: 1, role: 'data-file', reason: 'The results file.' }],
@@ -750,7 +728,7 @@ describe('P5-62 · an access note that repeats a kept link is folded into it', (
   })
 
   it('trims the folded reason to the same cap as any other', async () => {
-    const { client } = stubClient(
+    const { client } = fakeModelClient(
       textTurn(
         JSON.stringify({
           links: [{ index: 1, role: 'data-file', reason: 'x'.repeat(REASON_MAX_CHARS - 20) }],
@@ -906,7 +884,7 @@ describe('P5-63 · a file index is ranked, not read', () => {
     ]
     const runs = []
     for (const answer of answers) {
-      const { client, create } = stubClient(textTurn(answer))
+      const { client, calls } = fakeModelClient(textTurn(answer))
       const result = await pruneLinks(
         { url: 'https://www2.census.gov/geo/tiger/TIGER2025/', text: 'Index of /geo/tiger/TIGER2025', candidates: TIGER },
         { client },
@@ -914,7 +892,7 @@ describe('P5-63 · a file index is ranked, not read', () => {
       runs.push(result)
       // The candidate list is not serialised at all — the TIGER page alone was
       // twelve thousand input tokens of addresses nobody would pick from.
-      const body = String(create.mock.calls[0][0].messages[0].content)
+      const body = userTextOf(calls[0])
       expect(body).not.toContain('TABBLOCK20')
       expect(body).toContain('have already been chosen')
     }

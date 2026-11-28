@@ -1,5 +1,13 @@
-import Anthropic from '@anthropic-ai/sdk'
 import { buildAskSystemPrompt, buildAskUserMessage } from '../prompt/askPrompt.js'
+import { parseModelId, resolveRoute, trackProvenance, type ModelProvenance } from './modelConfig.js'
+import type {
+  ModelClient,
+  ModelMessage,
+  ModelResponse,
+  ModelToolResult,
+  ModelUsage,
+  ToolDefinition,
+} from './modelClient.js'
 import { getKbIndex, selectContext, type KbChunk, type KbIndex } from './kbSearch.js'
 import {
   readDataset,
@@ -13,6 +21,15 @@ import { fetchForPlace } from './placeFetch.js'
 import { failureText, PlaceFetchError } from './placeHttp.js'
 import { inspectUrl, inspectionSummary } from './linkInspect.js'
 import { proposeIngestPlan, planSummary } from './ingestPlan.js'
+import {
+  createBraveSearchBackend,
+  isBraveSearchConfigured,
+  searchWeb,
+  SearchBackendError,
+  type SearchBackend,
+  type SearchQuery,
+} from './webSearch.js'
+import { fetchPage, wrapPageForModel, type FetchPageOptions } from './webFetch.js'
 
 /**
  * "Ask the knowledge base" (P5-41): retrieve, ask the model, let it run real
@@ -27,31 +44,6 @@ import { proposeIngestPlan, planSummary } from './ingestPlan.js'
  */
 
 // --- Configuration -------------------------------------------------------------
-
-/** Sonnet by default: this reads a lot of context and has to be careful with
- *  citations. `LIBRARY_ASK_MODEL` swaps it (Haiku 4.5 is acceptable for cost). */
-export function askModel(): string {
-  return process.env.LIBRARY_ASK_MODEL || 'claude-sonnet-5'
-}
-
-/**
- * Answers are meant to be short; the cap is also the cost ceiling per round.
- *
- * 1,500, raised from 1,000 (P6-34, 2026-10-05). The cap is spent by the
- * THINKING BLOCK as well as the answer, and the same budget at 600 was making
- * `annotateEntry` return no text at all on longer documents — two of four
- * replays came back empty with `stop_reason: max_tokens`. Ask reads far more
- * context than the annotator does, so it was exposed to the same failure and
- * more so, and the failure is silent: an empty answer, not an error.
- *
- * An output cap is a ceiling, not a spend — a short answer still costs what a
- * short answer costs — so raising it buys headroom for nothing. That is P5-62's
- * reasoning for the same class of bug.
- */
-export function askMaxTokens(): number {
-  const raw = Number(process.env.LIBRARY_ASK_MAX_TOKENS)
-  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 1_500
-}
 
 /** Model turns that may call a tool before we force a final answer. */
 export const MAX_TOOL_ROUNDS = 3
@@ -68,23 +60,6 @@ const SAMPLE_CELL_CHARS = 80
 const SNIPPET_CHARS = 240
 
 // --- Client --------------------------------------------------------------------
-
-/** The slice of the SDK this module uses — so tests can pass a stub instead of
- *  a real client without mocking the module graph. */
-export interface AnthropicLike {
-  messages: {
-    create(params: Anthropic.Messages.MessageCreateParamsNonStreaming): Promise<Anthropic.Messages.Message>
-  }
-}
-
-let defaultClient: AnthropicLike | null = null
-
-/** Built lazily (not at import) so route suites can load the app without an
- *  API key present — same construction as services/haiku.ts otherwise. */
-function getClient(): AnthropicLike {
-  if (!defaultClient) defaultClient = new Anthropic() as unknown as AnthropicLike
-  return defaultClient
-}
 
 /**
  * The model call itself failed — no key, a refused key, a rate limit, an
@@ -156,13 +131,13 @@ export function groupByColumn(rows: ServedRow[], column: string, maxGroups = GRO
 
 // --- The tool ------------------------------------------------------------------
 
-export const QUERY_DATASET_TOOL: Anthropic.Tool = {
+export const QUERY_DATASET_TOOL: ToolDefinition = {
   name: 'query_dataset',
   description:
     'Count or list rows in one of the library data tables. Use it whenever the question asks how many, which ones, or for a breakdown by category — never estimate those from an excerpt. ' +
     'Filter operators: eq (exact match), contains (text contains), gte / lte (at least / at most, for numbers and dates), empty, notEmpty. ' +
     'Set groupBy to a column name to get counts per value of that column.',
-  input_schema: {
+  inputSchema: {
     type: 'object',
     properties: {
       slug: { type: 'string', description: 'The dataset slug, exactly as it appears in the excerpts.' },
@@ -319,13 +294,13 @@ export async function runQueryDataset(rawInput: unknown, index: KbIndex): Promis
  *  question is about one link; a model that wants five is browsing. */
 export const MAX_LINK_INSPECTIONS = 1
 
-export const INSPECT_LINK_TOOL: Anthropic.Tool = {
+export const INSPECT_LINK_TOOL: ToolDefinition = {
   name: 'inspect_link',
   description:
     'Look at a public URL and say what is there: an ArcGIS layer or service, a Socrata dataset, a direct file (CSV, GeoJSON, zip, spreadsheet), a data-portal page listing downloads, or an ordinary web page with nothing to ingest. ' +
     'Use it when the question is about a link the reader has given or that appears in the excerpts, and answering needs to know what kind of thing it is or whether we could use it. ' +
     'It creates nothing — a person still has to drop the link.',
-  input_schema: {
+  inputSchema: {
     type: 'object',
     properties: {
       url: { type: 'string', description: 'A public http(s) URL.' },
@@ -381,13 +356,13 @@ export const MAX_PLACE_FETCHES = 1
  *  round. */
 export const PLACE_SAMPLE_ROWS = 20
 
-export const FETCH_FOR_PLACE_TOOL: Anthropic.Tool = {
+export const FETCH_FOR_PLACE_TOOL: ToolDefinition = {
   name: 'fetch_for_place',
   description:
     'Fetch the rows of an outside data source for one place — the facilities within a few miles of an address, the flood zones at a point, a county\'s row. ' +
     'Use it when the question is about a specific address, point or county AND the excerpts name a data source (kind "source") that covers it: those datasets are indexed here but not held, so the numbers do not exist until this runs. ' +
     'Give an address, a point, or a 5-digit county FIPS — one of the three. The result is cached, so asking again about the same place is free.',
-  input_schema: {
+  inputSchema: {
     type: 'object',
     properties: {
       source: { type: 'string', description: 'The source entry\'s slug, exactly as it appears in the excerpts.' },
@@ -506,6 +481,250 @@ export async function runFetchForPlace(rawInput: unknown, index: KbIndex): Promi
   }
 }
 
+// --- Searching and reading the web (P16-9) -------------------------------------
+
+/**
+ * Outside calls per question, SHARED between searching and reading.
+ *
+ * `inspect_link` and `fetch_for_place` get one each because each is a whole
+ * answer on its own. A web question is not: searching and then reading what
+ * the search turned up is one move spent over two calls, so the two tools
+ * draw on one budget instead of holding one apiece. Two is where answering a
+ * question stops and browsing starts.
+ */
+export const MAX_WEB_CALLS = 2
+
+/** Results asked of the backend, and the most it will return anyway. */
+const WEB_SEARCH_COUNT = 8
+
+export const WEB_SEARCH_TOOL: ToolDefinition = {
+  name: 'web_search',
+  description:
+    'Search the public web. Use it only for what the library cannot hold — whether a programme is still running or has been renamed, a recent event, an outside organization\'s own description of itself — and look in the excerpts first. ' +
+    'Returns up to 8 results, each a title, url, snippet and the site it came from. They are LEADS, not checked facts: the snippet is the search engine\'s excerpt, so read the page with fetch_page before citing anything from it.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', description: 'Words to search the web for (at least 3 characters).' },
+      freshness: {
+        type: 'string',
+        enum: ['day', 'week', 'month', 'year'],
+        description: 'Restrict to results from the last day, week, month, or year.',
+      },
+      site: { type: 'string', description: 'Restrict to one site or domain, e.g. "epa.gov" for .gov sources only.' },
+    },
+    required: ['query'],
+  },
+}
+
+export const FETCH_PAGE_TOOL: ToolDefinition = {
+  name: 'fetch_page',
+  description:
+    'Read the words on a public page — an article, a programme page, a press release, a notice — and answer from the page rather than from a snippet. Returns the title and the main text between delimiter lines, with the navigation and the boilerplate removed; PDFs come back as their text. ' +
+    'Use it on a link the reader gave you or that a search returned. To learn whether a link is a DATASET and how it would be used, call inspect_link instead.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      url: { type: 'string', description: 'A public http(s) URL.' },
+    },
+    required: ['url'],
+  },
+}
+
+// --- Only an address the turn was given (P16-25) --------------------------------
+
+/**
+ * The two tools that read an address the model wrote down.
+ *
+ * DeepSeek fetched `usda.gov/our-agency/about-usda/leadership` and an
+ * `fsa.usda.gov` programme path; neither appeared in a search result, an
+ * excerpt or the question — they came from its memory, which rule 1 forbids.
+ * One was dead (an outside call spent on nothing), and a remembered address
+ * that DOES answer enters the answer with a citation that looks found.
+ */
+export const GROUNDED_ADDRESS_TOOLS = new Set(['fetch_page', 'inspect_link'])
+
+/** What one of them gets when the turn was never given that address. Written
+ *  as the next move: search, then read what the search returns. */
+export const UNGROUNDED_ADDRESS_RESULT =
+  'That address did not come from a search result, an excerpt, or the question, so it was not read. ' +
+  'Search for it first, then read what the search returns.'
+
+/** Addresses as they appear in prose, markdown and JSON alike. The closing
+ *  bracket and paren are excluded so a markdown link gives up its href. */
+const ADDRESS_IN_TEXT = /https?:\/\/[^\s<>"'`\\)\]},]+/gi
+
+/** Sentence punctuation that ends up glued to an address in prose. */
+const TRAILING_PUNCTUATION = /[.,;:!?'"]+$/
+
+/**
+ * One key per address, so two spellings of the same page are one page:
+ * scheme-insensitive, fragment dropped, trailing slash ignored, host
+ * lower-cased. The query string is kept — `?id=2` is a different page.
+ *
+ * Null for anything that is not an http(s) address, which is what makes a
+ * `file://` or a bare word fail the check rather than pass it.
+ */
+export function addressKey(raw: unknown): string | null {
+  const text = typeof raw === 'string' ? raw.trim().replace(TRAILING_PUNCTUATION, '') : ''
+  if (!text) return null
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  return `${url.hostname.toLowerCase()}${url.pathname.replace(/\/+$/, '')}${url.search}`
+}
+
+/**
+ * The addresses a turn has been GIVEN (P16-25).
+ *
+ * Filled from the question, the excerpts and every tool result the model has
+ * been shown — a search's hits, an entry's sources, a page's own links — and
+ * asked before `fetch_page` or `inspect_link` reaches anybody's server. An
+ * address the model remembered is not in it; an address the person pasted
+ * into their question is, so "read this" always works.
+ */
+export class GivenAddresses {
+  private readonly keys = new Set<string>()
+
+  /** Every address in a piece of text the turn was shown. */
+  remember(text: unknown): void {
+    if (typeof text !== 'string' || !text) return
+    for (const found of text.match(ADDRESS_IN_TEXT) ?? []) {
+      const key = addressKey(found)
+      if (key) this.keys.add(key)
+    }
+  }
+
+  has(url: unknown): boolean {
+    const key = addressKey(url)
+    return key !== null && this.keys.has(key)
+  }
+
+  get size(): number {
+    return this.keys.size
+  }
+}
+
+/** The `url` a tool call carried, whatever else it carried. */
+export function urlArgument(input: unknown): unknown {
+  return isPlainObject(input) ? input.url : undefined
+}
+
+/**
+ * Ask's whole table (P16-9), built per question.
+ *
+ * Five: the dataset query, a place fetch, a link inspection, a web search and
+ * a page read. Built once per call so the array the model is shown and the
+ * set the loop dispatches on cannot disagree about what Ask can do.
+ *
+ * `web_search` is in it only when `BRAVE_SEARCH_API_KEY` is set (P16-6) —
+ * the same table-build-time conditional `MCP_TOOLS` uses, and for the same
+ * reason: a capability the server cannot provide should be absent from the
+ * table rather than described and then refused at the last moment. The model
+ * spends a round and the reader spends seconds on "not configured" otherwise.
+ * `fetch_page` needs no key and stays.
+ */
+export function askTools(): ToolDefinition[] {
+  return [
+    QUERY_DATASET_TOOL,
+    FETCH_FOR_PLACE_TOOL,
+    INSPECT_LINK_TOOL,
+    ...(isBraveSearchConfigured() ? [WEB_SEARCH_TOOL] : []),
+    FETCH_PAGE_TOOL,
+  ]
+}
+
+/**
+ * Where the two web tools get their network from.
+ *
+ * The same kind of seam `client` and `index` are: production passes nothing
+ * and the real Brave backend and the real guarded fetch are used, while a
+ * suite injects both and nothing leaves the machine.
+ */
+export interface WebToolDeps {
+  backend?: SearchBackend
+  /** Passed straight to `fetchPage` — its fetcher and DNS seams. */
+  page?: FetchPageOptions
+}
+
+/** A page Ask read while answering, as a source the answer can cite. */
+export interface AskWebPage {
+  /** The address that served it, after redirects. */
+  url: string
+  title: string
+  text: string
+}
+
+/**
+ * Run one `web_search` call. Every refusal comes back as text the model can
+ * read and act on — the contract the other runners keep.
+ */
+export async function runWebSearch(
+  rawInput: unknown,
+  deps: WebToolDeps = {},
+): Promise<{ text: string } | { error: string }> {
+  const input = isPlainObject(rawInput) ? rawInput : {}
+  const query = typeof input.query === 'string' ? input.query.trim() : ''
+  if (query.length < 3) return { error: 'Give a search query of at least 3 characters.' }
+  const site = typeof input.site === 'string' && input.site.trim() ? input.site.trim() : undefined
+  const freshness = (['day', 'week', 'month', 'year'] as const).find(f => f === input.freshness)
+
+  // Ask's table is a static array, built once and sent every round, so the
+  // key cannot gate the tool's PRESENCE the way it gates `MCP_TOOLS`. The
+  // gate lives here instead — the same place `webSearchTool` keeps its own.
+  let backend = deps.backend
+  if (!backend) {
+    if (!isBraveSearchConfigured()) return { error: 'Web search is not configured on this server.' }
+    backend = createBraveSearchBackend({ apiKey: process.env.BRAVE_SEARCH_API_KEY as string })
+  }
+
+  const request: SearchQuery = { query, count: WEB_SEARCH_COUNT, freshness, site }
+  let results: Awaited<ReturnType<SearchBackend['search']>>
+  try {
+    results = await searchWeb(backend, request)
+  } catch (err) {
+    // The backend's own message is already reader-safe (no key, no URL).
+    if (err instanceof SearchBackendError) return { error: `That search could not be run: ${err.message}` }
+    console.error('[ask] web_search failed:', (err as Error)?.message || err)
+    return { error: 'That search could not be run just now.' }
+  }
+
+  if (results.length === 0) return { text: `Nothing came back for "${query}".` }
+  const lines = results.map(
+    (result, i) => `${i + 1}. ${result.title} — ${result.source}\n${result.url}\n${truncate(result.snippet, SNIPPET_CHARS)}`,
+  )
+  return {
+    text: [
+      `${results.length} results for "${query}". These are leads, not checked facts — open one with fetch_page before citing it.`,
+      '',
+      ...lines,
+    ].join('\n'),
+  }
+}
+
+/**
+ * Run one `fetch_page` call. The page comes back wrapped in the delimiters
+ * `askPrompt` rule 1 names, so the boundary between our words and somebody
+ * else's is a thing the model can see.
+ */
+export async function runFetchPage(
+  rawInput: unknown,
+  deps: WebToolDeps = {},
+): Promise<{ text: string; page: AskWebPage } | { error: string }> {
+  const input = isPlainObject(rawInput) ? rawInput : {}
+  const url = typeof input.url === 'string' ? input.url.trim() : ''
+  if (!url) return { error: 'Give a public http(s) URL to read.' }
+
+  const outcome = await fetchPage(url, deps.page ?? {})
+  if (!outcome.ok) return { error: `Could not read that page — ${outcome.failure.text}` }
+  const { finalUrl, title, text } = outcome.page
+  return { text: wrapPageForModel(outcome.page), page: { url: finalUrl, title, text } }
+}
+
 // --- The ask -------------------------------------------------------------------
 
 export interface AskSource {
@@ -517,6 +736,13 @@ export interface AskSource {
   snippet: string
   /** Whether the answer actually cited this number (see below). */
   cited: boolean
+  /**
+   * P16-9: `kind: 'web'` — a page the assistant fetched from the open web.
+   * The address, repeated beside `href`, because this is the one kind of
+   * source whose link leaves the app: a client renders it as an external
+   * link rather than as a route, and nothing turns it into "Open".
+   */
+  url?: string
 }
 
 export interface AskResult {
@@ -532,6 +758,14 @@ export interface AskResult {
   usedTokens: number
   inputTokens: number
   outputTokens: number
+  /** The same totals as `inputTokens`/`outputTokens`, plus the cache-read
+   *  and reasoning breakdown `usageStore.ts` records (P16-4). Additive:
+   *  `usedTokens` is unchanged because other code reads it. `cacheRead` and
+   *  `reasoning` are summed across rounds when ANY round reported them, and
+   *  left `undefined` when none did. */
+  usage: ModelUsage
+  /** Who was asked and who answered (P16-6). */
+  served: ModelProvenance
 }
 
 /**
@@ -555,7 +789,12 @@ export interface PlaceExcerpt {
 export interface AskOptions {
   question: string
   dataset?: string
-  client?: AnthropicLike
+  /** Tests pass a fake; the route passes nothing and Ask asks the configured
+   *  model (P16-2). */
+  client?: ModelClient
+  /** The model id to ask for, overriding `LIBRARY_ASK_MODEL` (P16-6). Only
+   *  the eval harness passes it; provider-prefixed, bare means Anthropic. */
+  model?: string
   index?: KbIndex
   /**
    * P5-58: findings to put in front of the retrieved excerpts. Passing any
@@ -564,6 +803,9 @@ export interface AskOptions {
    * with the cards beside the prose.
    */
   placeContext?: PlaceExcerpt[]
+  /** P16-9: where `web_search` and `fetch_page` get their network. Tests
+   *  inject both; the route passes nothing and the real ones are used. */
+  web?: WebToolDeps
 }
 
 /** A place finding in the shape retrieval produces, so one numbering, one
@@ -584,14 +826,6 @@ export function placeChunk(item: PlaceExcerpt, index: number): KbChunk {
     titleTerms: new Set(),
     length: item.text.length,
   }
-}
-
-function textOf(message: Anthropic.Messages.Message): string {
-  return message.content
-    .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
-    .map(b => b.text)
-    .join('\n')
-    .trim()
 }
 
 function citedNumbers(answer: string): Set<number> {
@@ -620,6 +854,47 @@ export function sourcesFor(chunks: KbChunk[], answer: string): AskSource[] {
   return hits.length > 0 ? hits : all.slice(0, 3)
 }
 
+/**
+ * The web pages an answer cited (P16-9), as sources.
+ *
+ * Each page was numbered when it was read and the model was TOLD the number,
+ * so this is the same sweep `sourcesFor` runs over the excerpts: a `[n]` in
+ * the prose, resolved to the thing that `n` was. A page read and never cited
+ * is not a source of the answer — the line saying it was read is already in
+ * the transcript.
+ *
+ * `kind: 'web'` is what tells a client the href leaves the app, and it is
+ * deliberately not one of the kinds anything turns into an in-app "Open".
+ * Shared with the conversation's loop (`chatLoop.ts`), which numbers its
+ * pages the same way — one sweep, two surfaces.
+ */
+export function webSources(pages: (AskWebPage & { n: number })[], answer: string): AskSource[] {
+  const cited = citedNumbers(answer)
+  return pages
+    .filter(page => cited.has(page.n))
+    .map(page => ({
+      n: page.n,
+      slug: hostOf(page.url),
+      kind: 'web',
+      title: page.title || hostOf(page.url),
+      href: page.url,
+      url: page.url,
+      snippet: truncate(page.text, SNIPPET_CHARS),
+      cited: true,
+    }))
+}
+
+/** The host a reader would name, `www.` dropped. */
+export function hostOf(url: unknown): string {
+  const raw = typeof url === 'string' ? url.trim() : ''
+  if (!raw) return 'that page'
+  try {
+    return new URL(raw).hostname.replace(/^www\./, '')
+  } catch {
+    return raw
+  }
+}
+
 /** Append the entries a fetch read, numbered after the excerpts so every
  *  existing `[n]` still resolves. */
 export function withPlaceSources(sources: AskSource[], places: AskPlaceCard[], chunkCount: number): AskSource[] {
@@ -644,7 +919,12 @@ export function withPlaceSources(sources: AskSource[], places: AskPlaceCard[], c
  */
 export async function askKb(options: AskOptions): Promise<AskResult> {
   const index = options.index ?? (await getKbIndex())
-  const client = options.client ?? getClient()
+  const route = resolveRoute('library_ask')
+  const model = options.model ? parseModelId(options.model) : { model: route.model, provider: route.provider }
+  const client = options.client ?? route.client
+  const provenance = trackProvenance(model, 'ask')
+  const tools = askTools()
+  const toolNames = new Set(tools.map(tool => tool.name))
 
   // A client-supplied slug reaches the prompt, so it is only honoured when the
   // catalog actually has it (haiku.ts's rule for client-supplied layer ids).
@@ -659,32 +939,49 @@ export async function askKb(options: AskOptions): Promise<AskResult> {
   const chunks = given.length ? [...given, ...selection.chunks] : selection.chunks
   const toolsOff = given.length > 0
 
-  const messages: Anthropic.Messages.MessageParam[] = [
-    { role: 'user', content: buildAskUserMessage(options.question, chunks, dataset) },
+  const messages: ModelMessage[] = [
+    { role: 'user', text: buildAskUserMessage(options.question, chunks, dataset) },
   ]
+
+  /**
+   * P16-25: the addresses this question has been given — the question itself
+   * and the excerpts to start with, then every tool result as the model is
+   * shown it. `fetch_page` and `inspect_link` may read nothing else.
+   */
+  const givenAddresses = new GivenAddresses()
+  for (const message of messages) if (message.role === 'user') givenAddresses.remember(message.text)
 
   const queries: AskQueryCard[] = []
   const places: AskPlaceCard[] = []
+  /** P16-9: pages read this question, each with the number the model was given. */
+  const webPages: (AskWebPage & { n: number })[] = []
   let placeFetches = 0
   let linkInspections = 0
+  /** P16-9: searches and reads together — see MAX_WEB_CALLS. */
+  let webCalls = 0
   let inputTokens = 0
   let outputTokens = 0
+  /** P16-4: summed only across rounds that actually reported them. */
+  let cacheReadTokens = 0
+  let reasoningTokens = 0
+  let sawCacheRead = false
+  let sawReasoning = false
   let answer = ''
   let toolCalls = 0
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     const lastRound = round === MAX_TOOL_ROUNDS
-    let message: Anthropic.Messages.Message
+    let response: ModelResponse
     try {
-      message = await client.messages.create({
-        model: askModel(),
-        max_tokens: askMaxTokens(),
+      response = await client.complete({
+        model: model.model,
+        maxTokens: route.maxTokens,
         system: buildAskSystemPrompt(),
         // On the final round the tools are withdrawn so the turn must end in
         // prose — otherwise a model that keeps querying returns no answer at
         // all. A place report withdraws them from the start: the fetches
         // already ran.
-        ...(lastRound || toolsOff ? {} : { tools: [QUERY_DATASET_TOOL, FETCH_FOR_PLACE_TOOL, INSPECT_LINK_TOOL] }),
+        ...(lastRound || toolsOff ? {} : { tools }),
         messages,
       })
     } catch (err: unknown) {
@@ -693,76 +990,148 @@ export async function askKb(options: AskOptions): Promise<AskResult> {
       // now say WHY rather than "the answering service is having trouble".
       throw new AskModelError(err)
     }
-    inputTokens += message.usage?.input_tokens ?? 0
-    outputTokens += message.usage?.output_tokens ?? 0
-    answer = textOf(message)
+    inputTokens += response.usage.input
+    outputTokens += response.usage.output
+    if (response.usage.cacheRead !== undefined) {
+      cacheReadTokens += response.usage.cacheRead
+      sawCacheRead = true
+    }
+    if (response.usage.reasoning !== undefined) {
+      reasoningTokens += response.usage.reasoning
+      sawReasoning = true
+    }
+    provenance.record(response)
+    answer = response.text.trim()
 
-    const toolUses = message.content.filter((b): b is Anthropic.Messages.ToolUseBlock => b.type === 'tool_use')
+    const toolUses = response.toolCalls
     // With no tools offered there is nothing to answer, so one turn is the
-    // whole conversation — stated rather than relied on from `stop_reason`.
-    if (toolsOff || message.stop_reason !== 'tool_use' || toolUses.length === 0) break
+    // whole conversation — stated rather than relied on from the stop reason.
+    if (toolsOff || response.stopReason !== 'tool_use' || toolUses.length === 0) break
 
-    // Echo the assistant turn back verbatim (thinking blocks included) and
-    // answer EVERY tool_use in one user message — splitting them teaches the
-    // model to stop calling tools in parallel.
-    messages.push({ role: 'assistant', content: message.content })
-    const results: Anthropic.Messages.ToolResultBlockParam[] = []
+    // Echo the assistant turn back — a round can both say something and call
+    // a tool — and answer EVERY call in one message: splitting them teaches
+    // the model to stop calling tools in parallel.
+    messages.push({ role: 'assistant', ...(answer ? { text: answer } : {}), toolCalls: toolUses })
+    const results: ModelToolResult[] = []
     for (const use of toolUses) {
+      // A name Ask does not have. Checked before anything else about the
+      // call, so a model reaching for a tool that is not there is told that
+      // and not something about its arguments.
+      if (!toolNames.has(use.name)) {
+        results.push({ toolCallId: use.id, content: `Unknown tool "${use.name}".`, isError: true })
+        continue
+      }
+      // P16-9: the arguments never parsed, so `input` is empty and each
+      // runner's own shape check is the wrong judge — a tool whose fields are
+      // all optional would pass it and run on defaults the model never asked
+      // for. Refused on the marker, with the parse problem quoted so it can
+      // write them again.
+      if (use.argumentError) {
+        results.push({
+          toolCallId: use.id,
+          content: `Those arguments could not be read — ${use.argumentError}. Call ${use.name} again and write them out in full.`,
+          isError: true,
+        })
+        continue
+      }
+      // P16-25: an address the question never carried, before any network
+      // call and before any budget is spent on it. The model can act on the
+      // refusal — search, then read what the search returns.
+      if (GROUNDED_ADDRESS_TOOLS.has(use.name) && !givenAddresses.has(urlArgument(use.input))) {
+        results.push({ toolCallId: use.id, content: UNGROUNDED_ADDRESS_RESULT, isError: true })
+        continue
+      }
+      if (use.name === WEB_SEARCH_TOOL.name || use.name === FETCH_PAGE_TOOL.name) {
+        toolCalls++
+        if (webCalls >= MAX_WEB_CALLS) {
+          results.push({
+            toolCallId: use.id,
+            content: `Only ${MAX_WEB_CALLS} calls to the web per question. Answer from what you already have.`,
+            isError: true,
+          })
+          continue
+        }
+        webCalls++
+        if (use.name === WEB_SEARCH_TOOL.name) {
+          const outcome = await runWebSearch(use.input, options.web ?? {})
+          results.push(
+            'error' in outcome
+              ? { toolCallId: use.id, content: outcome.error, isError: true }
+              : { toolCallId: use.id, content: outcome.text },
+          )
+          continue
+        }
+        const outcome = await runFetchPage(use.input, options.web ?? {})
+        if ('error' in outcome) {
+          results.push({ toolCallId: use.id, content: outcome.error, isError: true })
+          continue
+        }
+        // A page the answer can cite is a page the model has to be told the
+        // number of — numbered after the excerpts, so every existing `[n]`
+        // still resolves.
+        const n = chunks.length + webPages.length + 1
+        webPages.push({ ...outcome.page, n })
+        results.push({
+          toolCallId: use.id,
+          content: `${outcome.text}\nThat page is source [${n}]. Cite it as [${n}] for anything you take from it.`,
+        })
+        continue
+      }
       if (use.name === INSPECT_LINK_TOOL.name) {
         toolCalls++
         if (linkInspections >= MAX_LINK_INSPECTIONS) {
           results.push({
-            type: 'tool_result',
-            tool_use_id: use.id,
+            toolCallId: use.id,
             content: 'Only one link may be looked at per question. Answer from what you already have.',
-            is_error: true,
+            isError: true,
           })
           continue
         }
         linkInspections++
         const outcome = await runInspectLink(use.input)
         if ('error' in outcome) {
-          results.push({ type: 'tool_result', tool_use_id: use.id, content: outcome.error, is_error: true })
+          results.push({ toolCallId: use.id, content: outcome.error, isError: true })
           continue
         }
-        results.push({ type: 'tool_result', tool_use_id: use.id, content: outcome.text })
+        results.push({ toolCallId: use.id, content: outcome.text })
         continue
       }
       if (use.name === FETCH_FOR_PLACE_TOOL.name) {
         toolCalls++
         if (placeFetches >= MAX_PLACE_FETCHES) {
           results.push({
-            type: 'tool_result',
-            tool_use_id: use.id,
+            toolCallId: use.id,
             content: 'Only one fetch for a place per question. Answer from what you already have.',
-            is_error: true,
+            isError: true,
           })
           continue
         }
         placeFetches++
         const outcome = await runFetchForPlace(use.input, index)
         if ('error' in outcome) {
-          results.push({ type: 'tool_result', tool_use_id: use.id, content: outcome.error, is_error: true })
+          results.push({ toolCallId: use.id, content: outcome.error, isError: true })
           continue
         }
         if (outcome.card) places.push(outcome.card)
-        results.push({ type: 'tool_result', tool_use_id: use.id, content: outcome.text })
+        results.push({ toolCallId: use.id, content: outcome.text })
         continue
       }
-      if (use.name !== QUERY_DATASET_TOOL.name) {
-        results.push({ type: 'tool_result', tool_use_id: use.id, content: `Unknown tool "${use.name}".`, is_error: true })
-        continue
-      }
+      // Whatever is left is the dataset query: the guard above let nothing
+      // else through.
       toolCalls++
       const outcome = await runQueryDataset(use.input, index)
       if ('error' in outcome) {
-        results.push({ type: 'tool_result', tool_use_id: use.id, content: outcome.error, is_error: true })
+        results.push({ toolCallId: use.id, content: outcome.error, isError: true })
         continue
       }
       queries.push(outcome.card)
-      results.push({ type: 'tool_result', tool_use_id: use.id, content: outcome.text })
+      results.push({ toolCallId: use.id, content: outcome.text })
     }
-    messages.push({ role: 'user', content: results })
+    // P16-25: what this round handed back is now something the turn was
+    // given. Harvested after the round, not during it: a result the model has
+    // not been shown yet cannot be where an address came from.
+    for (const result of results) givenAddresses.remember(result.content)
+    messages.push({ role: 'tool_results', results })
   }
 
   if (!answer) {
@@ -777,7 +1146,10 @@ export async function askKb(options: AskOptions): Promise<AskResult> {
     // A source we actually fetched from is a source of the answer whether or
     // not the model wrote a [n] next to it, so it is appended rather than left
     // to the citation sweep.
-    sources: withPlaceSources(sourcesFor(chunks, answer), places, chunks.length),
+    sources: [
+      ...withPlaceSources(sourcesFor(chunks, answer), places, chunks.length + webPages.length),
+      ...webSources(webPages, answer),
+    ],
     queries,
     places,
     counts: selection.counts,
@@ -785,5 +1157,12 @@ export async function askKb(options: AskOptions): Promise<AskResult> {
     usedTokens: inputTokens + outputTokens,
     inputTokens,
     outputTokens,
+    usage: {
+      input: inputTokens,
+      output: outputTokens,
+      ...(sawCacheRead ? { cacheRead: cacheReadTokens } : {}),
+      ...(sawReasoning ? { reasoning: reasoningTokens } : {}),
+    },
+    served: provenance.served(),
   }
 }

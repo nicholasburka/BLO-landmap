@@ -824,9 +824,14 @@ describe('inspectUrl - what the live check found (P5-61)', () => {
     const result = await inspectUrl('https://epd.example.gov/programs/wells', { ...opts(fetchImpl), prune: prune as any })
     expect(result.pruneError).toBe('the API key was refused')
     expect(result.pruneErrorCode).toBe('refused')
-    // Read back off a manifest, anything outside the four codes is dropped.
+    // Read back off a manifest, anything outside the known codes is dropped.
     expect(parseInspection(result)!.pruneErrorCode).toBe('refused')
     expect(parseInspection({ ...result, pruneErrorCode: 'out-of-credit' })!.pruneErrorCode).toBeUndefined()
+    // P16-6's three, which a second provider makes reachable: a prune that
+    // failed on a paused budget must read back as one and not as no reason.
+    for (const code of ['provider-budget', 'provider-unavailable', 'timeout']) {
+      expect(parseInspection({ ...result, pruneErrorCode: code })!.pruneErrorCode).toBe(code)
+    }
   })
 
   it('a page with typed structured data still gets roles on its links', async () => {

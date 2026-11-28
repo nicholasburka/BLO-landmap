@@ -24,7 +24,7 @@
  * against today's rows — it is a recipe, not a snapshot — and says so when
  * the number of matching rows has moved since it was saved.
  */
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import AskBox from '@/components/AskBox.vue'
 import ColumnSummaryPanel from '@/components/ColumnSummary.vue'
@@ -104,6 +104,16 @@ const props = defineProps<{
    * the table sorts a set's analysis through code that already existed.
    */
   extraColumns?: JoinedColumn[]
+  /**
+   * P16-24: the column a `?row=` link's key is read from, when the dataset's
+   * manifest declares its rows searchable.
+   *
+   * The host passes it because the host has the manifest: this component asks
+   * the schema route, which carries columns and a layer block, not the
+   * manifest's `rows` declaration. Blank means the key is a row position in
+   * the file, which is what the index falls back to as well.
+   */
+  rowKeyColumn?: string
   /**
    * P7-2: the host page provides the map, so do not offer a second one.
    *
@@ -234,6 +244,75 @@ async function loadRows(): Promise<void> {
   }
 }
 
+// --- One row, linked to (P16-24) ---------------------------------------------------------------
+
+/**
+ * `?row=<key>` names one row: a search hit, or anything else that refers to a
+ * thing living inside this table. The row is highlighted and scrolled to when
+ * it is on the page in front of the reader; when it is not — page 7 of the
+ * table, or a sort the link knew nothing about — it is fetched on its own and
+ * opened in the drawer, because a link that names a row and then shows page 1
+ * is a link that did not work.
+ *
+ * The key is the declared key column's value, or the row's position in the
+ * file when the table declares no key column — the same two rules the index
+ * followed when it built the link.
+ */
+const rowKey = computed(() => (typeof route.query.row === 'string' ? route.query.row.trim() : ''))
+
+function isLinkedRow(row: DatasetRow): boolean {
+  if (!rowKey.value) return false
+  return props.rowKeyColumn
+    ? cellOf(row, props.rowKeyColumn).trim() === rowKey.value
+    : String(row._row) === rowKey.value
+}
+
+/** The linked row, as found on the page in front of the reader. */
+const selectedRow = computed<DatasetRow | null>(() => shownRows.value.find(isLinkedRow) ?? null)
+
+async function scrollToSelectedRow(): Promise<void> {
+  await nextTick()
+  const el = document.querySelector('[data-testid="row-selected"]')
+  // jsdom has no scrollIntoView, and neither has a page that has not drawn
+  // the row yet.
+  if (el && typeof (el as HTMLElement).scrollIntoView === 'function') {
+    ;(el as HTMLElement).scrollIntoView({ block: 'center' })
+  }
+}
+
+let linkedRowRequest = 0
+/** Find the linked row: on the page, or asked for by itself. */
+async function resolveLinkedRow(): Promise<void> {
+  const id = ++linkedRowRequest
+  if (!rowKey.value || !schema.value) return
+  if (selectedRow.value) {
+    await scrollToSelectedRow()
+    return
+  }
+  try {
+    const asked = props.rowKeyColumn
+      ? // The key column names the row wherever the table has sorted it to.
+        await fetchDatasetRows(slug.value, {
+          file: state.value.file,
+          filter: [{ column: props.rowKeyColumn, op: 'eq', value: rowKey.value }],
+          limit: 1,
+        })
+      : // A position is a position in the file, so the row is on the page that
+        // holds it — which the pager's own arithmetic names.
+        await fetchDatasetRows(slug.value, {
+          file: state.value.file,
+          page: Math.floor(Math.max(0, Number(rowKey.value)) / limit.value) + 1,
+          limit: limit.value,
+        })
+    if (id !== linkedRowRequest) return
+    const found = asked.rows.find(isLinkedRow) ?? null
+    if (found) openRow.value = found
+  } catch {
+    // A stale key, a renamed column, a table that has moved on: the table
+    // itself is still the answer, and nothing is marked.
+  }
+}
+
 // Only the table's own keys trigger a reload. `layers` (P5-48) changes what
 // the table SHOWS, not what the server is asked for, so it must not cost a
 // round trip.
@@ -242,9 +321,17 @@ watch(
   async () => {
     await loadSchema()
     await loadRows()
+    // P16-24: the rows a `?row=` link may point into have only just arrived.
+    await resolveLinkedRow()
   },
   { immediate: true },
 )
+
+// A new `?row=` over a table already on screen (a second search hit, say)
+// costs no reload — only the mark moves.
+watch(rowKey, () => {
+  void resolveLinkedRow()
+})
 
 // --- Search (debounced) ---------------------------------------------------------------
 
@@ -1256,7 +1343,17 @@ function recordHref(row: DatasetRow): string | null {
               <tr v-if="loadingRows && rows.length === 0" v-for="n in 3" :key="`sk-${n}`" class="data-row data-row--skeleton" aria-hidden="true">
                 <td v-for="c in visibleColumns" :key="c.name"><span class="sk-cell"></span></td>
               </tr>
-              <tr v-for="row in shownRows" :key="row._row" class="data-row" tabindex="0" @click="showRow(row)" @keydown.enter="showRow(row)">
+              <!-- P16-24: the row a `?row=` link named, marked where it is. -->
+              <tr
+                v-for="row in shownRows"
+                :key="row._row"
+                class="data-row"
+                :class="{ 'data-row--linked': isLinkedRow(row) }"
+                :data-testid="isLinkedRow(row) ? 'row-selected' : undefined"
+                tabindex="0"
+                @click="showRow(row)"
+                @keydown.enter="showRow(row)"
+              >
                 <td v-for="c in visibleColumns" :key="c.name" :class="`type-${c.type}`" :title="cellOf(row, c.name)">
                   {{ cellOf(row, c.name) }}
                 </td>
@@ -2063,6 +2160,13 @@ td.type-number {
 .data-row:focus {
   background: var(--blo-green-soft);
   outline: none;
+}
+
+/* P16-24: the row a link named. Held, not a hover — a reader who followed a
+   search hit has to see which row it was while they read it. */
+.data-row--linked > td {
+  background: var(--blo-green-soft, rgba(55, 179, 74, 0.14));
+  box-shadow: inset 0 1px 0 var(--blo-green-deep, #1f7a2e), inset 0 -1px 0 var(--blo-green-deep, #1f7a2e);
 }
 
 .pager {

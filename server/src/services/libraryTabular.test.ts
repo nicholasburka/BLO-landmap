@@ -23,6 +23,7 @@ const {
   selectRows,
   filterRows,
   parseRowsQuery,
+  distinctColumnValues,
   pickTabularFile,
   readDataset,
   clearTabularCache,
@@ -37,6 +38,7 @@ const {
   SUMMARY_GROUP_TOP_N,
   HISTOGRAM_BINS,
   DATE_BUCKETS_MAX,
+  VALUES_SEEN_MAX,
 } = await import('./libraryTabular.js')
 const { initLibraryDb, closeLibraryDb } = await import('./libraryDb.js')
 const { initLibraryBucket, closeLibraryBucket } = await import('./libraryBucket.js')
@@ -651,6 +653,30 @@ describe('filterRows / selectRows (shared with queryRows)', () => {
     expect(queryRows(ds, { ...query, page: 2, limit: 2 }).rows.map(r => r.org)).toEqual(
       selectRows(ds, query).slice(2, 4).map(r => r.row.org),
     )
+  })
+})
+
+describe('distinctColumnValues (P16-18)', () => {
+  it('lists a column’s distinct values in file order, blanks skipped', () => {
+    const ds = parseTabular(csv('org,tier\nA,Tier 1\nB,Tier 2\nC,Tier 1\nD,\nE,Unverified\n'), 'x.csv')
+    expect(distinctColumnValues(ds, 'tier')).toEqual(['Tier 1', 'Tier 2', 'Unverified'])
+  })
+
+  it('stops at twelve values rather than walking a whole file to report them', () => {
+    const rows = Array.from({ length: 5_000 }, (_, i) => `v${i}`).join('\n')
+    const ds = parseTabular(csv(`id\n${rows}\n`), 'x.csv')
+    const values = distinctColumnValues(ds, 'id')
+    expect(values).toHaveLength(VALUES_SEEN_MAX)
+    expect(VALUES_SEEN_MAX).toBe(12)
+    // File order, and the pass stopped the moment it had twelve.
+    expect(values[0]).toBe('v0')
+    expect(values[11]).toBe('v11')
+  })
+
+  it('takes a cap, and answers an unknown column with nothing at all', () => {
+    const ds = parseTabular(csv('org,tier\nA,Tier 1\nB,Tier 2\nC,Tier 3\n'), 'x.csv')
+    expect(distinctColumnValues(ds, 'tier', 2)).toEqual(['Tier 1', 'Tier 2'])
+    expect(distinctColumnValues(ds, 'nope')).toEqual([])
   })
 })
 

@@ -61,13 +61,23 @@ export const DASHBOARD_HTML = `<!doctype html>
           <ul id="themes" class="themes"></ul>
         </div>
         <div class="card">
-          <h2>Recent requests</h2>
+          <h2>Cost by provider</h2>
           <div class="table-wrap">
-            <table id="recent">
-              <thead><tr><th>Time</th><th>Path</th><th>Status</th><th>Tokens</th><th>ms</th><th>Tier</th></tr></thead>
+            <table id="providers">
+              <thead><tr><th>Provider</th><th>Requests</th><th>Tokens</th><th>Cost</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Recent requests</h2>
+        <div class="table-wrap">
+          <table id="recent">
+            <thead><tr><th>Time</th><th>Path</th><th>Status</th><th>Model</th><th>Tokens</th><th>Cost</th><th>ms</th><th>Tier</th></tr></thead>
+            <tbody></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -125,6 +135,10 @@ export const DASHBOARD_JS = String.raw`(function(){
   var $=function(id){return document.getElementById(id);};
   function show(el,on){el.hidden=!on;}
   function fmt(n){return (n||0).toLocaleString();}
+  // P16-4: a cost column is dollars, and "we don't know" (no price for this
+  // model) must never look like "this was free" — so null renders as the
+  // word, not as a number, and a real $0 still renders as a number.
+  function fmtUsd(n){return (n===null||n===undefined)?'unpriced':'$'+Number(n).toFixed(4);}
 
   function svgEl(name,attrs){
     var el=document.createElementNS('http://www.w3.org/2000/svg',name);
@@ -145,7 +159,7 @@ export const DASHBOARD_JS = String.raw`(function(){
       var x=pad+i*bw+4, y=base-h;
       var g=svgEl('g',{'class':'bar'});
       var r=svgEl('rect',{x:x,y:y,width:Math.max(bw-8,3),height:Math.max(h,1),rx:3});
-      var title=svgEl('title',{}); title.textContent=d.day+' — '+fmt(d.totalTokens)+' tokens, '+fmt(d.requests)+' req';
+      var title=svgEl('title',{}); title.textContent=d.day+' — '+fmt(d.totalTokens)+' tokens, '+fmt(d.requests)+' req, '+fmtUsd(d.costUsd);
       r.appendChild(title); g.appendChild(r);
       if(i%Math.ceil(daily.length/8||1)===0){
         var t=svgEl('text',{'class':'tick',x:x,y:H-8}); t.textContent=d.day.slice(5); g.appendChild(t);
@@ -159,11 +173,17 @@ export const DASHBOARD_JS = String.raw`(function(){
   function renderStats(data){
     var t=data.today||{}, sum=(data.daily||[]).reduce(function(a,d){return a+d.totalTokens;},0);
     var reqs=(data.daily||[]).reduce(function(a,d){return a+d.requests;},0);
+    // Same "unpriced days contribute nothing, but don't blank the total"
+    // rule as one day's costUsd (usageStore.ts) — only null when EVERY day
+    // in the window was unpriced.
+    var pricedDays=(data.daily||[]).filter(function(d){return d.costUsd!=null;});
+    var windowCost=pricedDays.length?pricedDays.reduce(function(a,d){return a+d.costUsd;},0):null;
     var cells=[
       ['Today tokens', fmt(t.totalTokens)+' / '+fmt(t.totalBudget)],
       ['Today unique IPs', fmt(t.uniqueIps)],
       ['Window tokens', fmt(sum)],
-      ['Window requests', fmt(reqs)]
+      ['Window requests', fmt(reqs)],
+      ['Window cost', fmtUsd(windowCost)]
     ];
     $('stats').innerHTML=cells.map(function(c){
       return '<div class="stat"><div class="n">'+c[1]+'</div><div class="l">'+c[0]+'</div></div>';
@@ -183,7 +203,15 @@ export const DASHBOARD_JS = String.raw`(function(){
     tb.innerHTML=recent.map(function(r){
       var time=new Date(r.ts).toLocaleString();
       var cls=r.status>=400?' class="err"':'';
-      return '<tr><td>'+time+'</td><td>'+r.path+'</td><td'+cls+'>'+r.status+'</td><td>'+fmt(r.totalTokens)+'</td><td>'+fmt(r.durationMs)+'</td><td>'+r.tier+'</td></tr>';
+      return '<tr><td>'+time+'</td><td>'+r.path+'</td><td'+cls+'>'+r.status+'</td><td>'+(r.model||'—')+'</td><td>'+fmt(r.totalTokens)+'</td><td>'+fmtUsd(r.costUsd)+'</td><td>'+fmt(r.durationMs)+'</td><td>'+r.tier+'</td></tr>';
+    }).join('');
+  }
+
+  function renderProviders(providers){
+    var tb=$('providers').querySelector('tbody');
+    if(!providers.length){tb.innerHTML='<tr><td colspan="4" class="muted">No provider data yet</td></tr>';return;}
+    tb.innerHTML=providers.map(function(p){
+      return '<tr><td>'+p.provider+'</td><td>'+fmt(p.requests)+'</td><td>'+fmt(p.tokens)+'</td><td>'+fmtUsd(p.costUsd)+'</td></tr>';
     }).join('');
   }
 
@@ -210,6 +238,7 @@ export const DASHBOARD_JS = String.raw`(function(){
         renderPersistence(data.persistence);
         renderStats(data); drawChart(data.daily||[]);
         renderThemes(data.themes||[]); renderRecent(data.recent||[]);
+        renderProviders(data.providers||[]);
       })
       .catch(function(err){
         show($('loading'),false);

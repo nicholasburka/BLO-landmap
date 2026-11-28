@@ -11,6 +11,10 @@
  * put to the Ask index's page chunks as well, and the pages that match are
  * listed under "Inside documents" with the page number — the one case where a
  * search reads the text of a document rather than its filing.
+ *
+ * P16-24 adds the other thing a filing cannot find: a thing that lives as a
+ * ROW inside a table. Those come back under "Rows", beside the datasets, with
+ * the table named and a link that opens it at that row.
  */
 import { internalFetch } from './apiBase'
 import {
@@ -50,6 +54,17 @@ export type GroupName = (typeof GROUPS)[number]
 /** The second half of the answer (spec §D.14) — pages of documents rather than
  *  filed rows, so it is named apart from the kinds and always comes last. */
 export const INSIDE_DOCUMENTS = 'Inside documents'
+
+/**
+ * Things that live as a ROW inside a table (P16-24).
+ *
+ * Named apart from the kinds for the same reason as the group above: an
+ * organisation in the organizations table is not a catalog row, so no chip
+ * counts it and no `kind` names it. It is shown next to the datasets, because
+ * that is where it lives and because a reader looking for an organisation
+ * should not have to read past the pages to find it.
+ */
+export const ROWS = 'Rows'
 
 /**
  * Which group a catalog kind belongs to.
@@ -98,7 +113,7 @@ export interface SearchItem {
 }
 
 export interface SearchGroup {
-  name: GroupName | typeof INSIDE_DOCUMENTS
+  name: GroupName | typeof INSIDE_DOCUMENTS | typeof ROWS
   items: SearchItem[]
 }
 
@@ -284,6 +299,30 @@ export async function searchInsideDocuments(q: string, limit?: number): Promise<
   return (body.results ?? []) as TextHit[]
 }
 
+// --- Rows (P16-24) ------------------------------------------------------------
+
+/** One row of one dataset, as the server scored it. */
+export interface RowHit {
+  /** The table the row lives in — what `/library/<dataset>` opens. */
+  dataset: string
+  datasetTitle: string
+  /** The row's key inside that table, which `?row=` carries. */
+  key: string
+  title: string
+  href: string
+  snippet: string
+  score: number
+}
+
+export async function searchRows(q: string, limit?: number): Promise<RowHit[]> {
+  const params = new URLSearchParams({ q: q.trim() })
+  if (limit) params.set('limit', String(limit))
+  const res = await internalFetch(`/api/library/search-rows?${params.toString()}`)
+  if (!res.ok) throw new Error(`row search failed (${res.status})`)
+  const body = await res.json()
+  return (body.results ?? []) as RowHit[]
+}
+
 /**
  * Where a match inside a document opens: the entry hub's Files tab with the
  * viewer on that file and the page in the hash — the shape `openView` writes
@@ -322,6 +361,29 @@ function itemForHit(hit: TextHit): SearchItem {
   }
 }
 
+/** A row hit as a result row: the row's own name, the table it lives in as
+ *  its badge, and the link that opens the table at that row. */
+function itemForRow(hit: RowHit): SearchItem {
+  return {
+    key: `row:${hit.dataset}:${hit.key}`,
+    title: hit.title,
+    href: hit.href,
+    badge: hit.datasetTitle,
+    verdict: '',
+    snippet: hit.snippet,
+  }
+}
+
+/** The rows group, beside the datasets it comes from. With no Datasets group
+ *  on the page it leads: the reader asked for a thing, and these are things. */
+function withRows(groups: SearchGroup[], hits: RowHit[]): SearchGroup[] {
+  if (hits.length === 0) return groups
+  const at = groups.findIndex(group => group.name === 'Datasets')
+  const out = [...groups]
+  out.splice(at < 0 ? 0 : at + 1, 0, { name: ROWS, items: hits.map(itemForRow) })
+  return out
+}
+
 function groupEntries(entries: CatalogEntry[]): SearchGroup[] {
   const byGroup = new Map<GroupName, SearchItem[]>()
   for (const entry of entries) {
@@ -352,23 +414,24 @@ function groupEntries(entries: CatalogEntry[]): SearchGroup[] {
  * the search and once by everything else — with the two able to disagree.
  * The set is one row and the page has already fetched it.
  *
- * A key is `<kind>:<slug>` for a catalog row and `text:<entryId>:…` for a
- * match found inside a document, so both are narrowed by the same slug set.
- * `matched` is recounted, because a count that disagrees with the list under
- * it is the bug P6-23 named.
+ * A key is `<kind>:<slug>` for a catalog row, `text:<entryId>:…` for a match
+ * found inside a document and `row:<dataset>:<key>` for a row inside a table,
+ * so all three are narrowed by the same slug set — a row is in the set when
+ * its table is. `matched` is recounted, because a count that disagrees with
+ * the list under it is the bug P6-23 named.
  */
 export function narrowToSet(outcome: SearchOutcome, slugs: readonly string[]): SearchOutcome {
   const keep = new Set(slugs)
   const inSet = (key: string): boolean => {
     const parts = key.split(':')
-    if (parts[0] === 'text') return keep.has(parts[1] ?? '')
+    if (parts[0] === 'text' || parts[0] === 'row') return keep.has(parts[1] ?? '')
     return keep.has(parts.slice(1).join(':'))
   }
   const groups = outcome.groups
     .map(group => ({ ...group, items: group.items.filter(item => inSet(item.key)) }))
     .filter(group => group.items.length > 0)
   const matched = groups.reduce(
-    (n, group) => n + (group.name === INSIDE_DOCUMENTS ? 0 : group.items.length),
+    (n, group) => n + (group.name === INSIDE_DOCUMENTS || group.name === ROWS ? 0 : group.items.length),
     0,
   )
   // The facet chips go. They are counted off everything the QUERY matched,
@@ -389,14 +452,21 @@ export async function searchEverything(q: string, filters: SearchFilters = {}): 
   // chips have already narrowed it to — otherwise picking a topic would hide
   // every other topic and the only way back would be Clear. Unfiltered the
   // two asks are the same request, and the catalog cache answers the second.
-  const [entries, all] = await Promise.all([
+  const [entries, all, rowHits] = await Promise.all([
     fetchCatalog(catalogFilters(query, filters)),
     filtered ? fetchCatalog({ q: query }) : Promise.resolve(null),
+    // P16-24: rows, whatever the catalog found — a row is a thing, not a
+    // fallback for a thin answer, so it is not held behind the threshold the
+    // document search sits behind. A chip is a catalog concept (a row has no
+    // organization and no topic), so a narrowed search keeps to filed rows,
+    // the same rule the document search follows. A failed row search costs
+    // the reader nothing.
+    filtered ? Promise.resolve([] as RowHit[]) : searchRows(query).catch(() => [] as RowHit[]),
   ])
   // P6-20: the registry rows join the catalog rows before grouping, so they
   // land in the `Layers` group the order already reserves for them. Facets are
   // counted off the unfiltered match for the same reason the catalog half is.
-  const groups = groupEntries([...entries, ...layerEntries(query, filters)])
+  const groups = withRows(groupEntries([...entries, ...layerEntries(query, filters)]), rowHits)
   const facets = facetsFor([...(all ?? entries), ...layerEntries(query, {})])
   // `matched` stays a count of CATALOG rows: it is what decides whether the
   // documents are worth searching, and three map layers are no reason to stop

@@ -219,7 +219,7 @@ codes and tokens, at boot and every fifteen minutes after.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `search_library` | `query`, `kind?` (`wiki`\|`dataset`\|`document`\|`note`\|`view`\|`incoming`\|`link`\|`source`\|`working-set`), `topic?` (one id from `list_topics`), `organization?` (a publisher id, e.g. `epa`, `usda-fs`), `shape?` (`areas`\|`points`\|`statistics`\|`records`), `limit?` (1–50, default 10) | Matching entries by name **and** by contents: slug, kind, title, category, **topic**, **purpose**, **organization** (+ `organizationLabel`: who published it), **shape** (+ `shapeLabel`: areas and boundaries · sites and points · statistics by county or tract · records without a location), description, **`whatItAnswers`** (one line naming a question that entry can answer — the one field that says what the data can be ASKED rather than what subject it belongs to), **`dates`** (`covers` / `published` / `fetched` — when the data is from; see below), link. `topic`, `organization` and `shape` each narrow the results, and apply to the content matches as well as the name matches |
+| `search_library` | `query`, `kind?` (`wiki`\|`dataset`\|`document`\|`note`\|`view`\|`incoming`\|`link`\|`source`\|`working-set`), `topic?` (one id from `list_topics`), `organization?` (a publisher id, e.g. `epa`, `usda-fs`), `shape?` (`areas`\|`points`\|`statistics`\|`records`), `limit?` (1–50, default 10) | Matching entries by name **and** by contents: slug, kind, title, category, **topic**, **purpose**, **organization** (+ `organizationLabel`: who published it), **shape** (+ `shapeLabel`: areas and boundaries · sites and points · statistics by county or tract · records without a location), description, **`whatItAnswers`** (one line naming a question that entry can answer — the one field that says what the data can be ASKED rather than what subject it belongs to), **`dates`** (`covers` / `published` / `fetched` — when the data is from; see below), link (`href`) and **`ref`** (the reference to write when you name it — see below). Some results are a **row inside a table** rather than an entry of its own (see below). `topic`, `organization` and `shape` each narrow the results, and apply to the content matches as well as the name matches |
 | `list_topics` | — | The subjects the library files everything under: id, plain-word label, what each covers, and how many entries carry it — plus the four purposes (`strategy`, `research`, `outreach`, `ideas`), which say what a document is FOR rather than what it is about, and a count of entries nothing has filed under a subject yet. Call it before `search_library` when the question is "what do we have on X" |
 | `get_entry` | `slug` | The full catalog record: status, tags, source, `whatItAnswers`, `dates`, files (name + size), URL, supersession pointers, the `readiness` verdict (below), `documents` — the document copies the entry already holds and a count of the ones only its page has (below) — and `provenance` / `unverified`: how each value got there, and which of them nobody has checked (below) |
 | `read_page` | `slug` | A wiki page's markdown |
@@ -293,6 +293,60 @@ Two rules for reading it:
 - **It is usually a model's reading**, applied by default and queued for a
   person to check. `get_entry`'s `unverified` list says when nobody has, and
   the same rule applies as to any unverified value: say so when you quote it.
+
+### A thing that lives as a row (P16-24)
+
+`search_library` searches the **catalog**, so an organisation, site or facility
+held as a ROW inside a table used to be invisible to it — the false negative
+the postmortem named. A table that declares its rows searchable now puts them
+in the results beside the entries, as their own kind:
+
+```json
+{
+  "slug": "organizations#69",
+  "kind": "row",
+  "title": "Land Loss Prevention Project",
+  "dataset": "organizations",
+  "datasetTitle": "Organizations",
+  "description": "Legal aid and Black farmer advocacy leadership",
+  "href": "/library/organizations?row=69",
+  "ref": "[Land Loss Prevention Project](/library/organizations?row=69)"
+}
+```
+
+A row carries **only** these: the filing fields are absent rather than empty,
+because a row has no topic, no publisher, no coverage and no dates of its own,
+and fifteen blank fields per row would spend the result clip saying nothing.
+`dataset` is the one extra thing a row needs — what it is a row OF, and where
+`get_entry` and `query_dataset` go next.
+
+Two bounds: at most **5** row hits in one page of results, so one table cannot
+push every page and note off the answer; and **a narrowed search returns no
+rows at all** (`topic`, `organization`, `shape`, `coverage`, `state`), because
+every one of those asks about an entry's filing and a row has none — better to
+hand back nothing than something nobody checked. `kind: "row"` restricts to
+rows; any other `kind` leaves them out.
+
+### The reference (P16-26)
+
+Every result that carries a title and a link also carries **`ref`**: that thing
+as a markdown link, its title as the text and its in-app path as the href.
+
+```
+[Land Loss Prevention Project](/library/organizations?row=llpp)
+[Water sources brief](/wiki/water-sources-brief)
+```
+
+It is on `search_library` hits (rows included), `get_entry`, `read_page`,
+`query_dataset`, `list_views` / `get_view`, `list_layers` / `get_layer` and
+`get_working_set`. **Copy it as it stands** when you name the thing in an
+answer: a reader handed a title with no link has to go and search for it a
+second time.
+
+`ref` is not a duplicate of `href`. `href` is where the thing is, absolute
+whenever the server is configured with a public site URL, for a client that
+opens it; `ref` is always the in-app path, because it is written into prose
+that renders inside the app.
 
 ### When a dataset is from (P7-10)
 

@@ -121,11 +121,29 @@ const markdownArg = z
   .max(WRITE_BODY_MAX)
   .describe('Markdown. Plain text is fine; it is stored verbatim.')
 
+/**
+ * Tags as a model actually passes them (P16-27).
+ *
+ * 17 of 168 attempts on the 2026-11-28 run were refused for one reason:
+ * `tags: "heirs-property, mississippi, gap"` — one comma-separated string
+ * where the schema wanted an array, which zod reports twice over ("expected
+ * array, received string" and then the 20-item cap read as a 20-CHARACTER
+ * cap on the string it was handed). The person loses the whole note over a
+ * punctuation choice, so the string is split instead of refused. Every entry
+ * is split on commas, so `["a, b"]` normalises too, and the limits are
+ * unchanged: at most `WRITE_TAGS_MAX` tags of `WRITE_TAG_MAX` characters.
+ */
+export function splitTags(value: string | string[]): string[] {
+  const parts = Array.isArray(value) ? value : [value]
+  return parts.flatMap(part => String(part).split(',')).map(tag => tag.trim()).filter(Boolean)
+}
+
 const tagsArg = z
-  .array(z.string().trim().min(1).max(WRITE_TAG_MAX))
-  .max(WRITE_TAGS_MAX)
+  .union([z.string(), z.array(z.string())])
+  .transform(splitTags)
+  .pipe(z.array(z.string().max(WRITE_TAG_MAX)).max(WRITE_TAGS_MAX))
   .optional()
-  .describe('Short lowercase tags, at most 20.')
+  .describe('Short lowercase tags, at most 20 — an array, or one comma-separated string ("land, title, heirs").')
 
 function cleanTags(value: string[] | undefined): string[] {
   return (value ?? []).map(t => t.trim()).filter(Boolean)

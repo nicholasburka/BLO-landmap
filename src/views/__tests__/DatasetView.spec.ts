@@ -1522,3 +1522,115 @@ describe('the explorer over a working set (P7-2)', () => {
     vi.useRealTimers()
   })
 })
+
+/**
+ * P16-24: a link that names one row — a search hit for a thing that lives
+ * inside this table. `?row=<key>` has to land the reader ON that row, not on
+ * page 1 of a table they then have to search themselves.
+ */
+describe('DatasetView — the row a link named (P16-24)', () => {
+  /** The organizations table as it really is: a `#` column the manifest
+   *  declares as the row key, so a link survives the table being re-sorted. */
+  const KEYED_SCHEMA: DatasetSchema = {
+    ...SCHEMA,
+    columns: [{ name: '#', type: 'string', filled: 3, distinct: 3 }, ...SCHEMA.columns],
+  }
+  const KEYS = ['1', '69', '2']
+  const KEYED_PAGE: RowsPage = {
+    ...PAGE,
+    rows: PAGE.rows.map((row, i) => ({ ...row, '#': KEYS[i] })),
+  }
+  /** A row the first page does not hold — page 7 of a long table. */
+  const FAR_ROW = {
+    _row: 312,
+    '#': '404',
+    Organization: 'Land Loss Prevention Project',
+    Tier: 'Tier 3',
+    'HQ State': 'NC',
+    Score: '',
+    Website: 'https://www.landloss.org',
+  }
+
+  async function mountWithRow(query: string, props: Record<string, unknown> = {}) {
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/library/:slug/data', component: DatasetView },
+        { path: '/library/:slug', component: { template: '<div />' } },
+        { path: '/ask', component: { template: '<div />' } },
+      ],
+    })
+    await router.push(`/library/orgs/data${query}`)
+    await router.isReady()
+    const wrapper = mount(DatasetView, {
+      props: { embedded: true, rowKeyColumn: '#', ...props },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  beforeEach(() => {
+    mockedSchema.mockResolvedValue(KEYED_SCHEMA)
+    mockedRows.mockResolvedValue(KEYED_PAGE)
+  })
+
+  it('marks the row the key names, and asks for nothing extra', async () => {
+    const w = await mountWithRow('?row=69')
+    const marked = w.findAll('[data-testid="row-selected"]')
+    expect(marked).toHaveLength(1)
+    expect(marked[0].text()).toContain('Southwest Georgia Project')
+    expect(marked[0].classes()).toContain('data-row--linked')
+    // The row was on the page the table asked for anyway.
+    expect(mockedRows).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it('marks nothing when no row is named', async () => {
+    const w = await mountWithRow('')
+    expect(w.find('[data-testid="row-selected"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('reads the key as a row position when the table declares no key column', async () => {
+    const w = await mountWithRow('?row=2', { rowKeyColumn: '' })
+    const marked = w.findAll('[data-testid="row-selected"]')
+    expect(marked).toHaveLength(1)
+    expect(marked[0].text()).toContain('Truly Living Well')
+    w.unmount()
+  })
+
+  /** The link has to work from a search page that knows nothing about which
+   *  page of the table the row is on. */
+  it('fetches and shows a row the page in front of the reader does not hold', async () => {
+    mockedRows.mockImplementation(async (_slug, state) =>
+      state.filter?.length
+        ? { rows: [FAR_ROW], total: 1, page: 1, limit: 1 }
+        : KEYED_PAGE,
+    )
+    const w = await mountWithRow('?row=404')
+    expect(mockedRows.mock.calls[1][1].filter).toEqual([{ column: '#', op: 'eq', value: '404' }])
+    const drawer = w.get('[data-testid="row-drawer"]')
+    expect(drawer.text()).toContain('Land Loss Prevention Project')
+    expect(drawer.text()).toContain('Row 313')
+    w.unmount()
+  })
+
+  it('leaves the table standing when the named row cannot be fetched', async () => {
+    mockedRows.mockImplementation(async (_slug, state) => {
+      if (state.filter?.length) throw new Error('rows request failed')
+      return KEYED_PAGE
+    })
+    const w = await mountWithRow('?row=404')
+    expect(w.find('[data-testid="row-drawer"]').exists()).toBe(false)
+    expect(w.findAll('tr.data-row')).toHaveLength(3)
+    expect(w.find('[data-testid="dataset-error"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('holds the mark with a background, not only a hover', async () => {
+    const rule = ruleFor(readStyles('src/views/DatasetView.vue'), '.data-row--linked > td')
+    expect(rule).toBeTruthy()
+    expect(rule).toContain('background')
+  })
+})

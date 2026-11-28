@@ -4,8 +4,10 @@ import { join } from 'node:path'
 import { harvestLinks, type LinkCandidate } from '../../src/services/linkHarvest.js'
 import { pageText } from '../../src/services/linkInspect.js'
 import { pruneLinks, type KeptLink, type LinkRole, type ProseRead } from '../../src/services/linkPrune.js'
-import { getAssistantClient, type AnthropicLike } from '../../src/services/assistantCall.js'
-import { askModel } from '../../src/services/askKb.js'
+import { getModelClient } from '../../src/services/assistantCall.js'
+import type { ModelClient } from '../../src/services/modelClient.js'
+import { resolveRoute } from '../../src/services/modelConfig.js'
+import { costUsd } from '../../src/services/modelPrices.js'
 import {
   GOLDEN_DIR,
   RESULTS_DIR,
@@ -48,6 +50,7 @@ interface RunScore {
   pruneError?: string
   inputTokens: number
   outputTokens: number
+  cacheReadTokens: number
   ms: number
 }
 
@@ -81,6 +84,7 @@ interface PageScore {
   agreement: number
   inputTokens: number
   outputTokens: number
+  cacheReadTokens: number
   ms: number
   fellBack: number
   /** Named, so the table can be read without the JSON beside it. */
@@ -92,22 +96,15 @@ interface PageScore {
 // --- Price -------------------------------------------------------------------
 
 /**
- * List price per million tokens, for an ESTIMATE and nothing more.
- *
- * Not a bill: it ignores caching, batch discounts and every other thing that
- * moves a real invoice. It is here so "is this pass worth running on every
- * dropped link?" has a number in front of it instead of a shrug.
+ * List price for an ESTIMATE and nothing more — from the one price table the
+ * dashboard uses (`src/services/modelPrices.ts`, P16-4), so a co-op model is
+ * priced here the day it is priced there. Not a bill: it ignores batch
+ * discounts and every other thing that moves a real invoice. It is here so
+ * "is this pass worth running on every dropped link?" has a number in front
+ * of it instead of a shrug. `null` means "unpriced", never "free".
  */
-const PRICE_PER_MTOK: Record<string, { input: number; output: number }> = {
-  'claude-sonnet-5': { input: 2, output: 10 },
-  'claude-opus-5': { input: 5, output: 25 },
-  'claude-haiku-4-5': { input: 1, output: 5 },
-}
-
-function estimateDollars(model: string, inputTokens: number, outputTokens: number): number | null {
-  const price = PRICE_PER_MTOK[model]
-  if (!price) return null
-  return (inputTokens * price.input + outputTokens * price.output) / 1_000_000
+function estimateDollars(model: string, inputTokens: number, outputTokens: number, cacheReadTokens = 0): number | null {
+  return costUsd(model, { input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens })
 }
 
 // --- A client that remembers what it cost ------------------------------------
@@ -115,6 +112,10 @@ function estimateDollars(model: string, inputTokens: number, outputTokens: numbe
 interface Call {
   inputTokens: number
   outputTokens: number
+  /** P16-1: the part of the input the API served from its prompt cache. Zero
+   *  everywhere today — no cache breakpoint is ever set — and recorded so the
+   *  day one is set shows up here rather than only on the invoice. */
+  cacheRead: number
   ms: number
   text: string
 }
@@ -125,28 +126,27 @@ interface Call {
  * `pruneLinks` returns links and prose, which is right — a caller should not
  * have to carry token counts around to store an inspection. The eval needs
  * them, so it takes them at the seam it already has: the injected client.
+ *
+ * P16-1: that seam is a `ModelClient` now, which is why the casts and the
+ * block-walking are gone — the usage arrives named.
  */
-function recordingClient(): { client: AnthropicLike; calls: Call[] } {
-  const inner = getAssistantClient()
+function recordingClient(): { client: ModelClient; calls: Call[] } {
+  const inner = getModelClient()
   const calls: Call[] = []
-  const client = {
-    messages: {
-      create: async (params: any) => {
-        const started = Date.now()
-        const message = await inner.messages.create(params)
-        calls.push({
-          inputTokens: (message as any).usage?.input_tokens ?? 0,
-          outputTokens: (message as any).usage?.output_tokens ?? 0,
-          ms: Date.now() - started,
-          text: ((message as any).content ?? [])
-            .filter((b: any) => b.type === 'text')
-            .map((b: any) => b.text)
-            .join('\n'),
-        })
-        return message
-      },
+  const client: ModelClient = {
+    async complete(request) {
+      const started = Date.now()
+      const response = await inner.complete(request)
+      calls.push({
+        inputTokens: response.usage.input,
+        outputTokens: response.usage.output,
+        cacheRead: response.usage.cacheRead ?? 0,
+        ms: Date.now() - started,
+        text: response.text,
+      })
+      return response
     },
-  } as unknown as AnthropicLike
+  }
   return { client, calls }
 }
 
@@ -195,7 +195,7 @@ function jaccard(a: string[], b: string[]): number {
 
 // --- One page ----------------------------------------------------------------
 
-async function scorePage(slug: string, runs: number, client: AnthropicLike, calls: Call[]): Promise<PageScore> {
+async function scorePage(slug: string, runs: number, client: ModelClient, calls: Call[]): Promise<PageScore> {
   const { capture, html } = readCapture(slug)
   const label = readLabel(slug)
   const finalUrl = new URL(capture.finalUrl)
@@ -219,6 +219,7 @@ async function scorePage(slug: string, runs: number, client: AnthropicLike, call
       ...(pruned.pruneError ? { pruneError: pruned.pruneError } : {}),
       inputTokens: call?.inputTokens ?? 0,
       outputTokens: call?.outputTokens ?? 0,
+      cacheReadTokens: call?.cacheRead ?? 0,
       ms: call?.ms ?? Date.now() - started,
     })
   }
@@ -246,6 +247,7 @@ function summarise(slug: string, label: Label, candidates: number, results: RunS
     tagGot: 0,
     inputTokens: 0,
     outputTokens: 0,
+    cacheReadTokens: 0,
     ms: 0,
     fellBack: 0,
   }
@@ -298,6 +300,7 @@ function summarise(slug: string, label: Label, candidates: number, results: RunS
     }
     totals.inputTokens += run.inputTokens
     totals.outputTokens += run.outputTokens
+    totals.cacheReadTokens += run.cacheReadTokens
     totals.ms += run.ms
     if (run.pruned !== 'model') totals.fellBack++
   }
@@ -334,6 +337,7 @@ function summarise(slug: string, label: Label, candidates: number, results: RunS
     agreement: pairs.length ? pairs.reduce((a, b) => a + b, 0) / pairs.length : 1,
     inputTokens: totals.inputTokens / n,
     outputTokens: totals.outputTokens / n,
+    cacheReadTokens: totals.cacheReadTokens / n,
     ms: totals.ms / n,
     fellBack: totals.fellBack,
     missedUrls: [...missedUrls],
@@ -414,6 +418,9 @@ interface Summary {
   proseWanted: number
   inputTokens: number
   outputTokens: number
+  /** P16-1: cache reads, averaged per page. Nothing sets a cache breakpoint
+   *  yet, so a non-zero number here is news. */
+  cacheReadTokens: number
   ms: number
   dollarsPerPage: number | null
   fellBack: number
@@ -446,17 +453,19 @@ function summariseAll(scores: PageScore[], model: string): Summary {
     proseWanted: sum(s => s.proseWanted),
     inputTokens,
     outputTokens,
+    cacheReadTokens: sum(s => s.cacheReadTokens) / (scores.length || 1),
     ms: sum(s => s.ms) / (scores.length || 1),
-    dollarsPerPage: estimateDollars(model, inputTokens, outputTokens),
+    dollarsPerPage: estimateDollars(model, inputTokens, outputTokens, sum(s => s.cacheReadTokens) / (scores.length || 1)),
     fellBack: sum(s => s.fellBack),
   }
 }
 
 function summaryLine(summary: Summary, model: string): string {
+  const cached = summary.cacheReadTokens ? ` · ${Math.round(summary.cacheReadTokens)} cached input tokens per page` : ''
   const cost =
-    summary.dollarsPerPage === null
+    (summary.dollarsPerPage === null
       ? `cost unknown for ${model}`
-      : `~$${summary.dollarsPerPage.toFixed(4)} per page (estimated from tokens at ${model}'s list price)`
+      : `~$${summary.dollarsPerPage.toFixed(4)} per page (estimated from tokens at ${model}'s list price)`) + cached
   return (
     `links: precision ${(summary.precision * 100).toFixed(0)}% recall ${(summary.recall * 100).toFixed(0)}% · ` +
     `roles ${(summary.roleAccuracy * 100).toFixed(0)}% · ` +
@@ -637,7 +646,8 @@ async function main(): Promise<void> {
     process.exit(1)
   }
 
-  const model = askModel()
+  // The prune pass goes through callAssistant, which is the assistant route (P16-6).
+  const model = resolveRoute('assistant').model
   console.log(`${slugs.length} pages × ${runs} run${runs === 1 ? '' : 's'} against ${model}\n`)
   const { client, calls } = recordingClient()
   const scores: PageScore[] = []

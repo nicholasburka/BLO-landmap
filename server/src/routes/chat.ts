@@ -1,8 +1,9 @@
 import { Router } from 'express'
-import type Anthropic from '@anthropic-ai/sdk'
 import { chatHaiku, type ClientChatContext } from '../services/haiku.js'
+import type { PublicChatMessage } from '../services/publicChatBlocks.js'
 import { settleReservation } from '../middleware/budget.js'
 import { recordUsage, hashIp } from '../services/usageStore.js'
+import { costUsd } from '../services/modelPrices.js'
 import { themesFromMessages } from '../prompt/themes.js'
 import { listInternalLayers } from '../services/internalLayers.js'
 import { isLibraryEnabled } from '../services/libraryDb.js'
@@ -63,7 +64,10 @@ export function validateMessages(messages: unknown): string | null {
  * POST /api/chat
  *
  * Body: { messages, context? }
- *   - messages: Anthropic message history
+ *   - messages: the public map's own message history shape (P16-3,
+ *     src/lib/publicChat.ts / services/publicChatBlocks.ts) — not an SDK
+ *     type. The browser owns the agentic loop and posts its whole thread
+ *     back on every call.
  *   - context.activeFilters: threshold filters currently applied on the map
  *     (Phase 4b). Server includes them in the system prompt so the LLM
  *     knows not to clobber user-set filters unless asked.
@@ -72,7 +76,7 @@ export function validateMessages(messages: unknown): string | null {
  */
 router.post('/api/chat', async (req, res) => {
   const { messages, context } = req.body as {
-    messages?: Anthropic.Messages.MessageParam[]
+    messages?: PublicChatMessage[]
     context?: ClientChatContext
   }
 
@@ -102,6 +106,11 @@ router.post('/api/chat', async (req, res) => {
       tier,
       themes,
       ipHash: hashIp(clientIp),
+      model: result.served.servedModel,
+      provider: result.served.servedProvider,
+      cacheReadTokens: result.usage.cacheRead,
+      reasoningTokens: result.usage.reasoning,
+      costUsd: costUsd(result.served.servedModel, result.usage),
     })
     res.json({
       message: result.message,

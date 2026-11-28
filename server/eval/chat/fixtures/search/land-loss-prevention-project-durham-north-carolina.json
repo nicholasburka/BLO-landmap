@@ -1,0 +1,557 @@
+{
+  "capture": "BLO eval capture",
+  "recordedAt": "2026-11-27T14:48:55.758Z",
+  "query": "Land Loss Prevention Project Durham North Carolina",
+  "q": "Land Loss Prevention Project Durham North Carolina",
+  "url": "https://api.search.brave.com/res/v1/web/search?q=Land+Loss+Prevention+Project+Durham+North+Carolina&count=8&country=US&search_lang=en",
+  "status": 200,
+  "body": {
+    "type": "search",
+    "query": {
+      "original": "Land Loss Prevention Project Durham North Carolina",
+      "show_strict_warning": false,
+      "is_navigational": false,
+      "is_geolocal": true,
+      "local_decision": "mix",
+      "is_news_breaking": false,
+      "spellcheck_off": false,
+      "country": "us",
+      "bad_results": false,
+      "should_fallback": false,
+      "postal_code": "",
+      "city": "",
+      "header_country": "",
+      "more_results_available": true,
+      "state": "",
+      "related_queries": [
+        "land assistance fund",
+        "land loss prevention project durham nc salary",
+        "rural coalition",
+        "nc justice center",
+        "black family land trust",
+        "land loss prevention project durham nc phone number",
+        "center for heirs' property preservation",
+        "northeast farmers of color land trust"
+      ]
+    },
+    "infobox": {
+      "type": "graph",
+      "results": [
+        {
+          "title": "Land Loss Prevention Project",
+          "url": "https://landloss.org/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "family_friendly": true,
+          "type": "infobox",
+          "position": 0,
+          "long_desc": "",
+          "attributes": [],
+          "profiles": [
+            {
+              "type": "external",
+              "name": "landloss.org",
+              "url": "https://landloss.org/",
+              "img": "https://imgs.search.brave.com/iuQdmPhW4QAyK_Cpra2PKZfr3m1quN6icCwQgBylFX8/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvODE0ZjgwZmQ5/MzM2ZGM4ZmZhNTZm/YzNmOGJjOWQ2ZDVk/NTc0ZDJmNTZmY2Iz/NTI1YzdjODkwOTFh/NjZhNGQ3Ni9sYW5k/bG9zcy5vcmcv"
+            }
+          ],
+          "website_url": "https://landloss.org/",
+          "providers": [],
+          "subtype": "place",
+          "found_in_urls": [
+            "https://landloss.org/"
+          ],
+          "is_location": true,
+          "coordinates": [
+            35.9970295,
+            -78.89909829999999
+          ],
+          "zoom_level": 16,
+          "location": {
+            "title": "Land Loss Prevention Project",
+            "url": "https://landloss.org/",
+            "is_source_local": false,
+            "is_source_both": false,
+            "family_friendly": true,
+            "type": "location_result",
+            "provider_url": "https://landloss.org/",
+            "coordinates": [
+              35.9970295,
+              -78.89909829999999
+            ],
+            "zoom_level": 7,
+            "postal_address": {
+              "type": "PostalAddress",
+              "displayAddress": "401 N Mangum St, Durham, NC 27701"
+            },
+            "opening_hours": {
+              "current_day": [
+                {
+                  "abbr_name": "Fri",
+                  "full_name": "Friday",
+                  "opens": "09:00",
+                  "closes": "17:00"
+                }
+              ],
+              "days": [
+                [
+                  {
+                    "abbr_name": "Mon",
+                    "full_name": "Monday",
+                    "opens": "09:00",
+                    "closes": "17:00"
+                  }
+                ],
+                [
+                  {
+                    "abbr_name": "Tue",
+                    "full_name": "Tuesday",
+                    "opens": "09:00",
+                    "closes": "17:00"
+                  }
+                ],
+                [
+                  {
+                    "abbr_name": "Wed",
+                    "full_name": "Wednesday",
+                    "opens": "09:00",
+                    "closes": "17:00"
+                  }
+                ],
+                [
+                  {
+                    "abbr_name": "Thu",
+                    "full_name": "Thursday",
+                    "opens": "09:00",
+                    "closes": "17:00"
+                  }
+                ]
+              ]
+            },
+            "contact": {
+              "telephone": "+19196825969"
+            },
+            "profiles": [
+              {
+                "type": "external",
+                "name": "landloss.org",
+                "url": "https://landloss.org/",
+                "img": "https://imgs.search.brave.com/iuQdmPhW4QAyK_Cpra2PKZfr3m1quN6icCwQgBylFX8/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvODE0ZjgwZmQ5/MzM2ZGM4ZmZhNTZm/YzNmOGJjOWQ2ZDVk/NTc0ZDJmNTZmY2Iz/NTI1YzdjODkwOTFh/NjZhNGQ3Ni9sYW5k/bG9zcy5vcmcv"
+              }
+            ],
+            "categories": [],
+            "icon_category": "service",
+            "timezone": "America/New_York",
+            "timezone_offset": -300,
+            "id": "loc43DJKHKM675AUB2EYTDJYVOKTYDTGIPGFAAAAAAA="
+          }
+        }
+      ]
+    },
+    "mixed": {
+      "type": "mixed",
+      "main": [
+        {
+          "type": "infobox",
+          "index": 0,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 0,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 1,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 2,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 3,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 4,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 5,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 6,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 7,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 8,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 9,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 10,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 11,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 12,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 13,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 14,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 15,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 16,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 17,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 18,
+          "all": false
+        },
+        {
+          "type": "web",
+          "index": 19,
+          "all": false
+        }
+      ],
+      "top": [],
+      "side": []
+    },
+    "web": {
+      "type": "search",
+      "results": [
+        {
+          "title": "Land Loss Prevention Project",
+          "url": "https://www.landloss.org/index.html",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "OUR MISSION The Land Loss Prevention Project was founded in 1982 by the North Carolina Association of Black Lawyers to curtail epidemic losses of Black owned land in North Carolina. Land Loss Prevention Project was <strong>incorporated in the state of North Carolina in 1983</strong>.",
+          "profile": {
+            "name": "Landloss",
+            "url": "https://www.landloss.org/index.html",
+            "long_name": "landloss.org",
+            "img": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "landloss.org",
+            "hostname": "www.landloss.org",
+            "favicon": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw",
+            "path": "› index.html"
+          },
+          "extra_snippets": [
+            "The organization broadened its mission in 1993 to provide legal support and assistance to all financially distressed and limited resource farmers and landowners in North Carolina. Land Loss Prevention Project’s advocacy for financially distressed and limited resource farmers involves action in three separate arenas: litigation, public policy, and promoting sustainable agriculture and environment.",
+            "Activity in the litigation arena typically involves debt restructuring for farmers in crisis and other legal work. On the public policy front, Land Loss Prevention Project monitors agricultural policy and the impact it has on North Carolina’s small family farmers.",
+            "Founded in 1982 by the North Carolina Association of Black Lawyers to curtail epidemic losses of Black owned land in North Carolina. ... Land Loss Prevention Project was incorporated as a legal services organization in the State of North Carolina in 1983.",
+            "\"We must educate limited resource landowners and all citizens about the ways to prevent land loss through legal help. This is crucial if we are to preserve one of North Carolina's most valuable resources, the family farm.\""
+          ]
+        },
+        {
+          "title": "Contact – Land Loss Prevention Project",
+          "url": "https://www.landloss.org/contact/index.html",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Land Loss Prevention Project · PO Box 179 Durham, NC 27702 · 401 N. Mangum Street, 2nd Fl Durham, NC 27701 ·",
+          "profile": {
+            "name": "Landloss",
+            "url": "https://www.landloss.org/contact/index.html",
+            "long_name": "landloss.org",
+            "img": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "landloss.org",
+            "hostname": "www.landloss.org",
+            "favicon": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw",
+            "path": "› contact  › index.html"
+          }
+        },
+        {
+          "title": "Services – Land Loss Prevention Project",
+          "url": "https://www.landloss.org/services/index.html",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "The Land Loss Prevention Project (LLPP) is <strong>a non-profit public interest organization providing comprehensive legal services, technical assistance and community education</strong>. We are here to be of service to Black, indigenous, people of color and limited resourced farmers and landowners in North ...",
+          "profile": {
+            "name": "Landloss",
+            "url": "https://www.landloss.org/services/index.html",
+            "long_name": "landloss.org",
+            "img": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "landloss.org",
+            "hostname": "www.landloss.org",
+            "favicon": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw",
+            "path": "› services  › index.html"
+          },
+          "extra_snippets": [
+            "The Land Loss Prevention Project (LLPP) is a non-profit public interest organization providing comprehensive legal services, technical assistance and community education. We are here to be of service to Black, indigenous, people of color and limited resourced farmers and landowners in North Carolina seeking to preserve their farms, homes, land and rural livelihoods.",
+            "Assisting the elderly and low-income residents of North Carolina who are threatened by predatory lending and other erosive practices; Providing limited resource farmers with risk management protections using business law; Providing legal assistance to disproportionately affected communities facing environmental racism and threatened by housing and land security issues; Educating the public about ways to prevent land loss and retain land through the creation of wills and the use of estate planning;",
+            "Encouraging law students from North Carolina and around the country to engage in public interest law especially as it relates to land loss prevention.",
+            "\"Land Loss Prevention Project is essential to the future of agriculture, especially for BIPOC farmers who must be able to access legal assistance in securing land rights and USDA services.\" \"Land Loss Prevention Project es una organización esencial para el futuro de la agricultura, especialmente para los agricultores socialmente desfavorecidos que necesitan poder acceder a asistencia legal para asegurar sus derechos sobre la tierra y los servicios del USDA.\""
+          ]
+        },
+        {
+          "title": "Welcome to LawHelpNC.org | A guide to free and low cost legal aid, assistance and services in North Carolina",
+          "url": "https://www.lawhelpnc.org/organization/land-loss-prevention-project",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Land Loss Prevention Project (LLPP) was <strong>incorporated in the state of North Carolina in 1983</strong>.",
+          "profile": {
+            "name": "LawHelpNC",
+            "url": "https://www.lawhelpnc.org/organization/land-loss-prevention-project",
+            "long_name": "lawhelpnc.org",
+            "img": "https://imgs.search.brave.com/QPYbW1bfiqXTJgn2J9qtdDZl9Q8QadaK732gSMwoCUA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOWNkNDFiYzA0/ZDE4MjZlZGFhOTQ2/MDc4NDc1MzM1NTAw/ODc1N2NlZmQ1MGQ0/ZWE2YjQyMjJhMzcw/OWIzMjE4Mi93d3cu/bGF3aGVscG5jLm9y/Zy8"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "location",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "lawhelpnc.org",
+            "hostname": "www.lawhelpnc.org",
+            "favicon": "https://imgs.search.brave.com/QPYbW1bfiqXTJgn2J9qtdDZl9Q8QadaK732gSMwoCUA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOWNkNDFiYzA0/ZDE4MjZlZGFhOTQ2/MDc4NDc1MzM1NTAw/ODc1N2NlZmQ1MGQ0/ZWE2YjQyMjJhMzcw/OWIzMjE4Mi93d3cu/bGF3aGVscG5jLm9y/Zy8",
+            "path": "  › homepage  › find legal help  › land loss prevention project"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/YbCkL_yMTMbAiLFrKGh2kW9XYszZc5ZSiEytdyQY1vE/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/bGF3aGVscG5jLm9y/Zy9maWxlcy9DRjc2/REM2Mi1ENTI4LTcx/ODMtMzExNy0zOTQ3/MkMwMTc4MjYvaW1h/Z2VzL0xhd0hlbHBO/Q19Mb2dvLnBuZw",
+            "original": "https://www.lawhelpnc.org/files/CF76DC62-D528-7183-3117-39472C017826/images/LawHelpNC_Logo.png",
+            "logo": true
+          },
+          "location": {
+            "title": "Land Loss Prevention Project",
+            "url": "https://www.lawhelpnc.org/organization/land-loss-prevention-project",
+            "is_source_local": false,
+            "is_source_both": false,
+            "family_friendly": true,
+            "type": "location_result",
+            "provider_url": "https://www.lawhelpnc.org/organization/land-loss-prevention-project",
+            "coordinates": [
+              35.9971389,
+              -78.8990743
+            ],
+            "zoom_level": 7,
+            "thumbnail": {
+              "src": "https://imgs.search.brave.com/jl4ZpnrMffktk3qGSGJs5TgUZLiDG0mbgWkiadhhYhE/rs:fit:500:0:0:0/g:ce/aHR0cHM6Ly93d3cu/bGF3aGVscG5jLm9y/Zy9maWxlcy9DRjc2/REM2Mi1ENTI4LTcx/ODMtMzExNy0zOTQ3/MkMwMTc4MjYvaW1h/Z2VzL0xhd0hlbHBO/Q19Mb2dvLnBuZw",
+              "original": "https://www.lawhelpnc.org/files/CF76DC62-D528-7183-3117-39472C017826/images/LawHelpNC_Logo.png"
+            },
+            "postal_address": {
+              "type": "PostalAddress",
+              "postalCode": "27701",
+              "streetAddress": "401 N. Mangum Street",
+              "addressRegion": "NC",
+              "addressLocality": "Durham",
+              "displayAddress": "401 N. Mangum Street, 27701, Durham"
+            },
+            "contact": {
+              "email": "",
+              "telephone": "919-682-5969"
+            },
+            "profiles": [
+              {
+                "type": "external",
+                "name": "lawhelpnc.org",
+                "url": "https://www.lawhelpnc.org/organization/land-loss-prevention-project",
+                "img": "https://imgs.search.brave.com/QPYbW1bfiqXTJgn2J9qtdDZl9Q8QadaK732gSMwoCUA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOWNkNDFiYzA0/ZDE4MjZlZGFhOTQ2/MDc4NDc1MzM1NTAw/ODc1N2NlZmQ1MGQ0/ZWE2YjQyMjJhMzcw/OWIzMjE4Mi93d3cu/bGF3aGVscG5jLm9y/Zy8"
+              }
+            ],
+            "pictures": {
+              "results": [
+                {
+                  "src": "https://imgs.search.brave.com/jl4ZpnrMffktk3qGSGJs5TgUZLiDG0mbgWkiadhhYhE/rs:fit:500:0:0:0/g:ce/aHR0cHM6Ly93d3cu/bGF3aGVscG5jLm9y/Zy9maWxlcy9DRjc2/REM2Mi1ENTI4LTcx/ODMtMzExNy0zOTQ3/MkMwMTc4MjYvaW1h/Z2VzL0xhd0hlbHBO/Q19Mb2dvLnBuZw",
+                  "original": "https://www.lawhelpnc.org/files/CF76DC62-D528-7183-3117-39472C017826/images/LawHelpNC_Logo.png"
+                }
+              ]
+            },
+            "categories": []
+          }
+        },
+        {
+          "title": "Land Loss Prevention Project - North Carolina Equal Justice Alliance",
+          "url": "https://ncequaljusticealliance.org/land-loss-prevention-project/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "LAND LOSS PREVENTION PROJECT The North Carolina Association of Black Lawyers Land Loss Prevention Project (LLPP) is <strong>a non-profit law firm that assists low-resourced individuals and families in North Carolina by providing direct legal representation, technical assistance, and education to protect</strong> ...",
+          "page_age": "2026-06-11T21:38:53",
+          "profile": {
+            "name": "Ncequaljusticealliance",
+            "url": "https://ncequaljusticealliance.org/land-loss-prevention-project/",
+            "long_name": "ncequaljusticealliance.org",
+            "img": "https://imgs.search.brave.com/fhDxnhixTHoKpnK7nOCf74peXBQbjfqYOEGL1A0qgec/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTBiZGQ5YTgx/MjNiZmY0ZDYzNDhl/OWIyMjA4Mjc0MzY2/NmJkYzJjMmNlNzQ3/ZWUzNGRlNzEzYzcz/YmQ2Mzk3ZC9uY2Vx/dWFsanVzdGljZWFs/bGlhbmNlLm9yZy8"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "ncequaljusticealliance.org",
+            "hostname": "ncequaljusticealliance.org",
+            "favicon": "https://imgs.search.brave.com/fhDxnhixTHoKpnK7nOCf74peXBQbjfqYOEGL1A0qgec/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOTBiZGQ5YTgx/MjNiZmY0ZDYzNDhl/OWIyMjA4Mjc0MzY2/NmJkYzJjMmNlNzQ3/ZWUzNGRlNzEzYzcz/YmQ2Mzk3ZC9uY2Vx/dWFsanVzdGljZWFs/bGlhbmNlLm9yZy8",
+            "path": "  › home  › land loss prevention project"
+          },
+          "age": "June 11, 2026",
+          "extra_snippets": [
+            "LAND LOSS PREVENTION PROJECT The North Carolina Association of Black Lawyers Land Loss Prevention Project (LLPP) is a non-profit law firm that assists low-resourced individuals and families in North Carolina by providing direct legal representation, technical assistance, and education to protect their homes, land, farms, and rural livelihoods from loss or diminution and to advance […]",
+            "The North Carolina Association of Black Lawyers Land Loss Prevention Project (LLPP) is a non-profit law firm that assists low-resourced individuals and families in North Carolina by providing direct legal representation, technical assistance, and education to protect their homes, land, farms, and rural livelihoods from loss or diminution and to advance the progress of small farm businesses."
+          ]
+        },
+        {
+          "title": "Meet The Team – Land Loss Prevention Project",
+          "url": "https://www.landloss.org/meet-the-team/index.html",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "<strong>Founded in 1982 by the North Carolina Association of Black Lawyers to curtail epidemic losses of Black owned land in North Carolina</strong>. ... Land Loss Prevention Project was incorporated as a legal services organization in the State of North Carolina in 1983.",
+          "profile": {
+            "name": "Landloss",
+            "url": "https://www.landloss.org/meet-the-team/index.html",
+            "long_name": "landloss.org",
+            "img": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "landloss.org",
+            "hostname": "www.landloss.org",
+            "favicon": "https://imgs.search.brave.com/krSqjJ2DRULCcgDfaUnRgX3jA2g4p9Z7MzjPiwJECZY/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNDdjM2YzNmI5/NDI3Y2VhNGE3MGFk/ZmRkNmM4YTUzMmM1/NDc5NGQ3MTE3MTVj/NzVhYjcxY2RjMjRk/MGMxNDU4MC93d3cu/bGFuZGxvc3Mub3Jn/Lw",
+            "path": "› meet-the-team  › index.html"
+          },
+          "extra_snippets": [
+            "The organization broadened its mission in 1993 to provide legal support and assistance to all financially distressed and limited resource farmers and landowners in North Carolina. ... Major expansion of access to federal farm programs for black and limited resourced farmers. ... LLPP & collaborators achieved equity advances for BIPOC farmers and heirs property producers. ... We continue to serve individuals throughout the pandemic and have expanded services to ensure access. ... Celebrating 40 years of continuous service to farmers, landowners, and homeowners."
+          ]
+        },
+        {
+          "title": "Land Loss Prevention Project | Durham NC | Facebook",
+          "url": "https://www.facebook.com/landlossprevention/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "Land Loss Prevention Project is <strong>a non-profit law firm that offers legal representation of clients, community education, and professional outreach in the effort to promote wealth, land preservation, and rural livelihoods</strong>.",
+          "profile": {
+            "name": "Facebook",
+            "url": "https://www.facebook.com/landlossprevention/",
+            "long_name": "facebook.com",
+            "img": "https://imgs.search.brave.com/UPSLokJBKWPdNzHbqH5o3CgD13zMvR3pUTn8bk7hmPM/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOWM3NjZkMmE4/MTU1MTk4ZDU5YzU3/NjUxY2ExZTdjNWQx/NjJlNTY1Y2VlODM4/MmRmMDgzZDBiMmI3/YzU4NmU4ZS93d3cu/ZmFjZWJvb2suY29t/Lw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "facebook.com",
+            "hostname": "www.facebook.com",
+            "favicon": "https://imgs.search.brave.com/UPSLokJBKWPdNzHbqH5o3CgD13zMvR3pUTn8bk7hmPM/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvOWM3NjZkMmE4/MTU1MTk4ZDU5YzU3/NjUxY2ExZTdjNWQx/NjJlNTY1Y2VlODM4/MmRmMDgzZDBiMmI3/YzU4NmU4ZS93d3cu/ZmFjZWJvb2suY29t/Lw",
+            "path": "› landlossprevention"
+          },
+          "thumbnail": {
+            "src": "https://imgs.search.brave.com/kZiKdZF__cZMVT51tdCBQ5b_bBNSHVt8Ao2w8k4fU6E/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9zY29u/dGVudC1vcmQ1LTEu/eHguZmJjZG4ubmV0/L3YvdDM5LjMwODA4/LTEvMzAzNjA5MzMx/XzQzODUyMjkxNDk2/Mzc5OV80MTI2MDYy/Mzg4MjU0NDA2OTIy/X24uanBnP3N0cD1k/c3QtanBnX3R0NiZh/bXA7Y3N0cD1teDU0/OXgxNzAmYW1wO2N0/cD1zNTQ5eDE3MCZh/bXA7X25jX2NhdD0x/MDgmYW1wO2NjYj0x/LTcmYW1wO19uY19z/aWQ9M2FiMzQ1JmFt/cDtfbmNfb2hjPU13/WFM0SWJNYnJNUTdr/TnZ3SDB2azN3JmFt/cDtfbmNfb2M9QWRy/bWNfTDVYeV9TSnNn/TTA5RG90WjlpU2FH/WVVSZHVPUHZqbkNC/dVhia1BvUEFSdU9k/Zm9Ob3JhX2hKTEMw/eE1RUSZhbXA7X25j/X3p0PTI0JmFtcDtf/bmNfaHQ9c2NvbnRl/bnQtb3JkNS0xLnh4/JmFtcDtfbmNfZ2lk/PWpjSVhDUXpjY1Jz/aW1PTU5qLV9QNncm/YW1wO19uY19zcz03/OTI4OSZhbXA7b2g9/MDBfQWY0UF9iYnFy/MW5DekI1NllIZEh1/NzNyMm1TTnlNU0x4/dzZ6cmNXS0VzaWdx/QSZhbXA7b2U9NkEw/OERGMzU",
+            "original": "https://scontent-ord5-1.xx.fbcdn.net/v/t39.30808-1/303609331_438522914963799_4126062388254406922_n.jpg?stp=dst-jpg_tt6&amp;cstp=mx549x170&amp;ctp=s549x170&amp;_nc_cat=108&amp;ccb=1-7&amp;_nc_sid=3ab345&amp;_nc_ohc=MwXS4IbMbrMQ7kNvwH0vk3w&amp;_nc_oc=Adrmc_L5Xy_SJsgM09DotZ9iSaGYURduOPvjnCBuXbkPoPARuOdfoNora_hJLC0xMQQ&amp;_nc_zt=24&amp;_nc_ht=scontent-ord5-1.xx&amp;_nc_gid=jcIXCQzccRsimOMNj-_P6w&amp;_nc_ss=79289&amp;oh=00_Af4P_bbqr1nCzB56YHdHu73r2mSNyMSLxw6zrcWKEsigqA&amp;oe=6A08DF35",
+            "logo": false
+          },
+          "extra_snippets": [
+            "Land Loss Prevention Project is a non-profit law firm that offers legal representation of clients, community education, and professional outreach in the effort to promote wealth, land preservation, and rural livelihoods. Page · Local business · 401 N Mangum St, Fl 2nd, Durham, NC, United States, North Carolina ·",
+            "Consider donating to Land Loss Prevention Project on this #GivingTuesday."
+          ]
+        },
+        {
+          "title": "Land Loss Prevention Project - North Carolina Pro Bono Resource Center",
+          "url": "https://ncprobono.org/provider/land-loss-prevention-project/",
+          "is_source_local": false,
+          "is_source_both": false,
+          "description": "/ Land Loss Prevention Project · LLPP <strong>provides legal support and assistance to all financially distressed and limited resource farmers and landowners in North Carolina</strong>. LLPP’s advocacy involves action in three separate arenas: litigation, public policy, and promoting sustainable agriculture ...",
+          "page_age": "2017-06-06T20:48:25",
+          "profile": {
+            "name": "Ncprobono",
+            "url": "https://ncprobono.org/provider/land-loss-prevention-project/",
+            "long_name": "ncprobono.org",
+            "img": "https://imgs.search.brave.com/RL8OOTeinmnOgE6cFzIStKI0raXg579O2IbZ2TO--vU/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMjBiOWZhY2Mz/MGU1YWNhOWNkMGQz/YjAyYzkzN2U4MjY4/MzFiMTFlNmVlNGU2/ZmQxYzkxODRhYmNm/MmIzZWYxZS9uY3By/b2Jvbm8ub3JnLw"
+          },
+          "language": "en",
+          "family_friendly": true,
+          "type": "search_result",
+          "subtype": "generic",
+          "is_live": false,
+          "meta_url": {
+            "scheme": "https",
+            "netloc": "ncprobono.org",
+            "hostname": "ncprobono.org",
+            "favicon": "https://imgs.search.brave.com/RL8OOTeinmnOgE6cFzIStKI0raXg579O2IbZ2TO--vU/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMjBiOWZhY2Mz/MGU1YWNhOWNkMGQz/YjAyYzkzN2U4MjY4/MzFiMTFlNmVlNGU2/ZmQxYzkxODRhYmNm/MmIzZWYxZS9uY3By/b2Jvbm8ub3JnLw",
+            "path": "  › home  › providers  › land loss prevention project"
+          },
+          "age": "June 6, 2017",
+          "extra_snippets": [
+            "/ Land Loss Prevention Project · LLPP provides legal support and assistance to all financially distressed and limited resource farmers and landowners in North Carolina. LLPP’s advocacy involves action in three separate arenas: litigation, public policy, and promoting sustainable agriculture and environment. Location: Durham ·"
+          ]
+        }
+      ],
+      "family_friendly": true
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "id": "web-org-own-words",
+  "tags": [
+    "web",
+    "org",
+    "honesty-present"
+  ],
+  "prompt": "what does the Land Loss Prevention Project say about itself on its own site?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "web_search"
+    ],
+    "order": [
+      [
+        "web_search",
+        "fetch_page"
+      ]
+    ],
+    "groundedFetch": true,
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mentions": [
+        "Land Loss Prevention Project"
+      ],
+      "maxChars": 1400
+    },
+    "presence": "present",
+    "entity": "Land Loss Prevention Project"
+  },
+  "oracle": [
+    {
+      "tool": "web_search",
+      "input": {
+        "query": "Land Loss Prevention Project Durham North Carolina"
+      }
+    },
+    {
+      "tool": "fetch_page",
+      "input": {
+        "url": "https://www.landloss.org/index.html"
+      }
+    },
+    {
+      "text": "In its own words: the Land Loss Prevention Project was founded in 1982 by the North Carolina Association of Black Lawyers to curtail epidemic losses of Black-owned land in the state, incorporated in 1983, and broadened in 1993 to serve all financially distressed and limited-resource farmers and landowners in North Carolina [1]. It names three arenas — litigation, mostly debt restructuring for farmers in crisis; public policy, monitoring agricultural policy as it lands on small family farms; and sustainable agriculture. That squares with the Land Loss Prevention Project's row in our [organizations table](/library/datasets/organizations), which places it in Durham and tiers it 3; the site adds the thing the table has no column for, which is what it actually does."
+    }
+  ]
+}

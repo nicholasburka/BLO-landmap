@@ -5,8 +5,14 @@ import { dailyBudgetMiddleware, settleReservation } from '../middleware/budget.j
 import { isLibraryEnabled, writeAudit } from '../services/libraryDb.js'
 import { isBucketEnabled } from '../services/libraryBucket.js'
 import { recordUsage, hashIp } from '../services/usageStore.js'
+import { costUsd } from '../services/modelPrices.js'
 import { askKb, AskModelError } from '../services/askKb.js'
 import { failureOf } from '../services/assistantCall.js'
+// The honesty line for a failed turn, shared with the chat so the two
+// surfaces cannot drift (P16-6). A route importing a service is the allowed
+// direction; `MODEL_UNAVAILABLE` below is still declared here because the
+// chat's copy of THAT sentence predates the shared one.
+import { failureAnswer } from '../services/chatLoop.js'
 
 /**
  * POST /api/library/ask (P5-41) — a cited answer from the library, plus the
@@ -86,6 +92,12 @@ router.post(
         tier: 'internal',
         themes: [],
         ipHash: hashIp(clientIp),
+        // P16-4: who actually answered, and what it cost at list price.
+        model: result.served.servedModel,
+        provider: result.served.servedProvider,
+        cacheReadTokens: result.usage.cacheRead,
+        reasoningTokens: result.usage.reasoning,
+        costUsd: costUsd(result.served.servedModel, result.usage),
       })
       void writeAudit({
         userId: user?.id ?? null,
@@ -124,7 +136,9 @@ router.post(
         const { reason, code } = failureOf(err.modelError)
         console.warn('[library] ask: the model is unavailable —', reason)
         res.status(503).json({
-          error: MODEL_UNAVAILABLE,
+          // P16-6: a paused MONTHLY allowance is not "try again in a minute",
+          // and the chat says so in the same words.
+          error: failureAnswer(code),
           // Admins only: "the key was refused" is a billing job somebody can
           // go and do, and it is nobody else's business that we have a key.
           ...(user?.role === 'admin' ? { reason: code } : {}),

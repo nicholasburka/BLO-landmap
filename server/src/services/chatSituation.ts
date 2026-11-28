@@ -1,5 +1,7 @@
 import { PUBLIC_LAYERS } from './kbSearch.js'
-import type { InternalLayerManifestEntry } from './internalLayers.js'
+import { listInternalLayers, type InternalLayerManifestEntry } from './internalLayers.js'
+import { isLibraryEnabled } from './libraryDb.js'
+import { countyLabel } from './placeFetch.js'
 
 /**
  * What the reader is looking at, rendered for the turn (P14-3).
@@ -135,4 +137,22 @@ export function renderPaneContext(
       'Use it to resolve what "this" and "these" mean, and to avoid drawing again what is already drawn. ' +
       'If their question is about something else, answer the question.',
   ].join('\n')
+}
+
+/**
+ * The block for one request's pane, with every name looked up here.
+ *
+ * The caller hands over pointers (layer ids, a GEOID, state codes) and this
+ * supplies the prose, so nothing a client sends can arrive in the prompt as
+ * text of its own choosing — rule 1 above, enforced at the only place a
+ * request becomes a prompt. It lives beside `renderPaneContext` rather than
+ * in the route because the eval harness builds the same block for a case's
+ * `situation` and two copies of a resolution rule is one copy too many.
+ */
+export async function renderSituation(pane: PaneContext | undefined): Promise<string> {
+  if (!pane) return ''
+  const layers = isLibraryEnabled() ? await listInternalLayers().catch(() => []) : []
+  const geoId = typeof pane.county?.geoId === 'string' ? pane.county.geoId : ''
+  const countyName = /^\d{5}$/.test(geoId) ? await countyLabel(geoId).catch(() => '') : ''
+  return renderPaneContext(pane, layers, countyName)
 }

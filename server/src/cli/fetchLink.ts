@@ -8,7 +8,7 @@ import { Readable, Transform } from 'node:stream'
 import { getFile, putFile, putFileFromPath, listFiles } from '../services/libraryBucket.js'
 import { isLibraryEnabled } from '../services/libraryDb.js'
 import { reindexCatalog } from '../services/libraryCatalog.js'
-import { isForbiddenHostname, isPrivateAddress, literalIp } from '../services/hostGuard.js'
+import { fetchGuarded, LinkFetchError, type LookupFn } from '../services/guardedFetch.js'
 import { contentTypeFor } from '../services/contentTypes.js'
 
 /**
@@ -20,12 +20,11 @@ import { contentTypeFor } from '../services/contentTypes.js'
  * The URL came from a teammate's paste, so it is treated as hostile input:
  * every host (the original and every redirect hop) must resolve only to
  * public addresses, redirects are followed by hand so each hop is checked,
- * and each request has a hard timeout.
+ * and each request has a hard timeout. That guard is `services/guardedFetch`
+ * — shared with the fetch queue, the place adapters and the page reader.
  */
 
 export const FETCH_MAX_BYTES = Number(process.env.LIBRARY_UPLOAD_MAX_BYTES) > 0 ? Number(process.env.LIBRARY_UPLOAD_MAX_BYTES) : 200 * 1024 * 1024
-export const FETCH_TIMEOUT_MS = 60_000
-export const MAX_REDIRECTS = 5
 
 /** The cap, read at call time. The CLI is a one-shot process so the constant
  *  above is enough for it, but the server-side queue (P5-47) lives for the
@@ -33,26 +32,6 @@ export const MAX_REDIRECTS = 5
 export function fetchMaxBytes(): number {
   const raw = Number(process.env.LIBRARY_UPLOAD_MAX_BYTES)
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 200 * 1024 * 1024
-}
-
-/** Why a fetch failed, in a form a caller can turn into plain words for a
- *  reader (P5-47) without matching on message text. */
-export type FetchFailureCode =
-  | 'bad-scheme'
-  | 'not-public'
-  | 'too-many-redirects'
-  | 'http-error'
-  | 'too-large'
-  | 'timeout'
-  | 'network'
-
-export class LinkFetchError extends Error {
-  code: FetchFailureCode
-  constructor(message: string, code: FetchFailureCode) {
-    super(message)
-    this.name = 'LinkFetchError'
-    this.code = code
-  }
 }
 
 const EXT_BY_TYPE: Record<string, string> = {
@@ -99,24 +78,6 @@ export function normalizeContentType(raw: string | null): string {
   return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type) ? type : 'application/octet-stream'
 }
 
-export type LookupFn = (hostname: string, options: { all: true }) => Promise<{ address: string; family: number }[]>
-
-/** True only when the hostname is not a reserved name and every address it
- *  names (literal or resolved) is public. Reserved names and literal
- *  addresses are decided without touching DNS. */
-export async function isPublicHost(hostname: string, lookup: LookupFn = dns.lookup): Promise<boolean> {
-  if (isForbiddenHostname(hostname)) return false
-  const literal = literalIp(hostname)
-  if (literal) return !isPrivateAddress(literal)
-  let addresses: { address: string }[]
-  try {
-    addresses = await lookup(hostname, { all: true })
-  } catch {
-    return false
-  }
-  return addresses.length > 0 && addresses.every(a => !isPrivateAddress(a.address))
-}
-
 export interface FetchLinkOptions {
   /** Test seam: where the temp file goes (see FetchToTempOptions.tmpDir). */
   tmpDir?: string
@@ -131,47 +92,6 @@ export interface FetchLinkResult {
   size: number
   contentType: string
   reindexed: boolean
-}
-
-/** GET with redirects followed by hand: each hop must be http(s) on a
- *  public host, and the chain is capped. Returns the final response and
- *  the URL that actually served it (the real filename lives there). */
-async function fetchGuarded(
-  start: URL,
-  fetchImpl: typeof fetch,
-  lookup: LookupFn,
-  log: (s: string) => void,
-): Promise<{ res: Response; finalUrl: URL }> {
-  let url = start
-  for (let hop = 0; ; hop++) {
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      throw new LinkFetchError(`refusing to fetch a non-http(s) url: ${url.protocol}`, 'bad-scheme')
-    }
-    if (!(await isPublicHost(url.hostname, lookup))) {
-      throw new LinkFetchError(`refusing to fetch ${url.hostname}: not a public host`, 'not-public')
-    }
-    log(hop === 0 ? `Fetching ${url} …` : `Following redirect to ${url} …`)
-    let res: Response
-    try {
-      res = await fetchImpl(url.toString(), { redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
-    } catch (err: any) {
-      // Transport failures (DNS, reset, TLS) and the hard timeout are the two
-      // endings worth one retry from a queue; every other failure below is a
-      // decision, not an accident, and retrying it would only repeat it.
-      const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError'
-      throw new LinkFetchError(
-        timedOut
-          ? `no answer within ${Math.round(FETCH_TIMEOUT_MS / 1000)}s`
-          : `could not reach ${url.hostname}: ${err?.message || err}`,
-        timedOut ? 'timeout' : 'network',
-      )
-    }
-    const location = res.headers.get('location')
-    if (res.status < 300 || res.status >= 400 || !location) return { res, finalUrl: url }
-    if (hop >= MAX_REDIRECTS) throw new LinkFetchError(`too many redirects (more than ${MAX_REDIRECTS})`, 'too-many-redirects')
-    await res.body?.cancel().catch(() => {})
-    url = new URL(location, url)
-  }
 }
 
 export interface FetchToTempOptions {

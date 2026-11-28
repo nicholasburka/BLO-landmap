@@ -46,6 +46,28 @@ describe('estimateRequestTokens', () => {
   })
 })
 
+describe('maxOutputTokensEstimate (P16-4)', () => {
+  it('equals the largest route cap today — library_chat’s 4,000', async () => {
+    const { maxOutputTokensEstimate } = await freshBudget()
+    expect(maxOutputTokensEstimate()).toBe(4_000)
+  })
+
+  it('moves when a route is configured with a bigger cap than any route has today', async () => {
+    process.env.PUBLIC_CHAT_MAX_TOKENS = '9000'
+    const { maxOutputTokensEstimate } = await freshBudget()
+    expect(maxOutputTokensEstimate()).toBe(9_000)
+  })
+
+  it('tracks whichever route is biggest, not just library_chat', async () => {
+    // Shrink library_chat below every other route's default — the biggest
+    // cap is now public_chat's 2,048, and the estimate must follow THAT,
+    // not stay pinned to library_chat just because it usually wins.
+    process.env.LIBRARY_CHAT_MAX_TOKENS = '1000'
+    const { maxOutputTokensEstimate } = await freshBudget()
+    expect(maxOutputTokensEstimate()).toBe(2_048)
+  })
+})
+
 describe('reserve / settle', () => {
   it('reservation counts against the caps and settles down to actuals', async () => {
     const budget = await freshBudget()
@@ -75,14 +97,15 @@ describe('dailyBudgetMiddleware', () => {
   })
 
   it('reserves the estimate so concurrent requests cannot all slip under the cap', async () => {
-    // Each tiny request reserves ~2050 tokens (output ceiling dominates);
-    // a 4000 cap admits one reservation but not two.
-    process.env.DAILY_BUDGET_TOKENS = '4000'
+    // Each tiny request reserves ~4004 tokens (the output ceiling dominates —
+    // library_chat's 4,000-token cap, P16-4's maxOutputTokensEstimate());
+    // a 4100 cap admits one reservation but not two.
+    process.env.DAILY_BUDGET_TOKENS = '4100'
     const budget = await freshBudget()
     const first = mockReqRes({ q: 'hello' })
     budget.dailyBudgetMiddleware(first.req, first.res, first.next)
     expect(first.next).toHaveBeenCalled()
-    expect(first.res.locals.budgetReservation as number).toBeGreaterThan(2048)
+    expect(first.res.locals.budgetReservation as number).toBeGreaterThan(4000)
     // Second identical request: cap already consumed by the reservation.
     const second = mockReqRes({ q: 'hello' })
     budget.dailyBudgetMiddleware(second.req, second.res, second.next)

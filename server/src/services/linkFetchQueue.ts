@@ -3,12 +3,13 @@ import { getFile, putFile, putFileFromPath, isBucketEnabled } from './libraryBuc
 import { libraryQuery, isLibraryEnabled, writeAudit } from './libraryDb.js'
 import { getCatalogEntry, indexFileBackedEntry } from './libraryCatalog.js'
 import { contentTypeFor } from './contentTypes.js'
-import { fetchToTemp, fetchMaxBytes, LinkFetchError, type LookupFn } from '../cli/fetchLink.js'
+import { fetchToTemp, fetchMaxBytes } from '../cli/fetchLink.js'
+import { LinkFetchError, type LookupFn } from './guardedFetch.js'
 import { suggestForEntry, type SuggestOutcome } from './suggestFiling.js'
 import { clearKbIndex } from './kbSearch.js'
 import { reportsDetachedWork } from './detachedWork.js'
 import { inspectUrl, inspectionText, type Inspection } from './linkInspect.js'
-import type { AnthropicLike } from './assistantCall.js'
+import type { ModelClient } from './modelClient.js'
 import { writeInspection, patchEntryManifest } from './entryManifest.js'
 import { applyInferredFromInspection } from './remediate.js'
 
@@ -68,7 +69,7 @@ export interface LinkFetchJob {
   /** P6-8: the model client the annotation pass asks. Only a test passes one;
    *  production builds its own. It doubles as the annotate seam — under a test
    *  runner a job carrying neither runs nothing at all (see `seamMissing`). */
-  assistant?: AnthropicLike
+  assistant?: ModelClient
   tmpDir?: string
 }
 

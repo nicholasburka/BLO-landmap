@@ -27,6 +27,8 @@ import {
   NOTE_TITLE_MAX,
   ANSWER_NOTE_CATEGORY,
   ANSWER_NOTE_TAG,
+  ADMIN_REASON_TEXT,
+  type AskFailureReason,
   type AskQuery,
   type AskAnswer,
 } from '@/lib/ask'
@@ -133,6 +135,34 @@ describe('askErrorMessage', () => {
     expect(askErrorMessage(new AskRequestError(503, generic, 'model-error'), admin)).toBe(
       'The model returned an error — try again in a minute.',
     )
+  })
+
+  /**
+   * P16-6 — three codes a second provider makes reachable.
+   *
+   * The budget one is the sentence that matters: the cycle is a MONTH, so
+   * "try again in a minute" is the wrong instruction and the reader's own copy
+   * (the server's, shown through the 503 branch below) says so plainly.
+   */
+  it('names the three failures a second provider brings, for an admin', () => {
+    const generic = 'The answering service is unavailable right now. Please try again in a minute.'
+    const admin = { isAdmin: true }
+    expect(askErrorMessage(new AskRequestError(503, generic, 'provider-budget'), admin)).toMatch(/allowance.*MODEL_FALLBACK/)
+    expect(askErrorMessage(new AskRequestError(503, generic, 'provider-unavailable'), admin)).toMatch(/provider is unavailable/)
+    expect(askErrorMessage(new AskRequestError(503, generic, 'timeout'), admin)).toMatch(/did not answer in time/)
+    // Every code the server can send has a sentence: a code missing from the
+    // table arrives as no reason at all and the admin learns nothing.
+    for (const reason of Object.keys(ADMIN_REASON_TEXT)) expect(ADMIN_REASON_TEXT[reason as AskFailureReason]).toBeTruthy()
+  })
+
+  it('shows a reader the server’s own sentence for a paused monthly allowance', () => {
+    // The server stores and streams this one (chatLoop.MODEL_BUDGET_SPENT),
+    // because the honesty line in the thread has to say it too.
+    const allowance =
+      'The assistant’s monthly allowance with its provider is used up. Nothing was lost — your question is still in the box.'
+    const error = new AskRequestError(503, allowance, 'provider-budget')
+    expect(askErrorMessage(error)).toBe(allowance)
+    expect(askErrorMessage(error)).not.toMatch(/minute|shorter way/)
   })
 
   it('gives a member the generic sentence, never the reason', () => {

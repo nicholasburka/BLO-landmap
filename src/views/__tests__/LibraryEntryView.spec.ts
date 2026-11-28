@@ -87,7 +87,12 @@ const mockedFirstRun = vi.mocked(completeFirstRunStep)
 const mockedMapHref = vi.mocked(mapHrefForInternalLayerId)
 const mockedAnnotate = vi.mocked(annotateAgain)
 
-const DatasetViewStub = { template: '<div data-testid="dataset-view-stub">table</div>' }
+const DatasetViewStub = {
+  // P16-24: the row key column is handed down from the manifest, so the stub
+  // has to say what it was given.
+  props: ['embedded', 'rowKeyColumn'],
+  template: '<div data-testid="dataset-view-stub" :data-row-key-column="rowKeyColumn">table</div>',
+}
 /** P5-57: the panel has its own spec; here we only care that it appears, for
  *  the right entry, pointed at the place the link named. */
 const PlaceFetchPanelStub = {
@@ -186,6 +191,36 @@ describe('LibraryEntryView hub (P5-37)', () => {
     await w.get('[role="tab"][data-tab="overview"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  /** P16-24: a search hit for a thing inside this table links to
+   *  `/library/<slug>?row=<key>`. It has to land on the rows. */
+  it('opens on the table when the link names a row, and hands the key column down', async () => {
+    mockedEntry.mockResolvedValue(
+      entry({
+        meta: {
+          description: 'Who we know.',
+          rows: { titleColumn: 'Organization', searchColumns: ['Organization'], keyColumn: '#' },
+        },
+      }),
+    )
+    const w = await mountAt('/library/organizations?row=69')
+    const table = w.get('[data-testid="dataset-view-stub"]')
+    expect(table.attributes('data-row-key-column')).toBe('#')
+    expect(w.get('[role="tab"][data-tab="data"]').attributes('aria-selected')).toBe('true')
+    // The link is still the link: nothing rewrote the URL behind the reader.
+    expect(router.currentRoute.value.query).toEqual({ row: '69' })
+  })
+
+  it('stays on the overview for a row link to an entry with no table', async () => {
+    mockedEntry.mockResolvedValue(entry({ kind: 'wiki', files: [{ key: 'library/wiki/home.md', size: 10 }], meta: {} }))
+    const w = await mountAt('/library/organizations?row=69')
+    expect(w.find('[data-testid="dataset-view-stub"]').exists()).toBe(false)
+  })
+
+  it('hands down no key column when the table declares no rows', async () => {
+    const w = await mountAt('/library/organizations?tab=data')
+    expect(w.get('[data-testid="dataset-view-stub"]').attributes('data-row-key-column')).toBe('')
   })
 
   it('Mentions lists wiki pages and saved views; Map lists views and the show-on-map action', async () => {

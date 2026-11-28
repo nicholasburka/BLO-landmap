@@ -1,0 +1,233 @@
+{
+  "recordedAt": "2026-11-28T14:53:46.644Z",
+  "provider": "coop",
+  "model": "tinfoil/deepseek-v4-1-flash",
+  "runs": 1,
+  "library": {
+    "entries": 101,
+    "mirrorPresent": true
+  },
+  "summary": {
+    "cases": 1,
+    "attempts": 1,
+    "errors": 0,
+    "columns": {
+      "required_tools": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "forbidden_tools": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "order": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "grounded_fetch": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "args_valid": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "unknown_tool": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "payload": {
+        "graded": 0,
+        "passed": 0,
+        "rate": null,
+        "noise": null
+      },
+      "delivered": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "proposal": {
+        "graded": 0,
+        "passed": 0,
+        "rate": null,
+        "noise": null
+      },
+      "answer_length": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "answer_names": {
+        "graded": 0,
+        "passed": 0,
+        "rate": null,
+        "noise": null
+      },
+      "answer_links": {
+        "graded": 0,
+        "passed": 0,
+        "rate": null,
+        "noise": null
+      },
+      "answer_clean": {
+        "graded": 1,
+        "passed": 1,
+        "rate": 1,
+        "noise": 1
+      },
+      "presence": {
+        "graded": 0,
+        "passed": 0,
+        "rate": null,
+        "noise": null
+      }
+    },
+    "presence": {
+      "present": {
+        "present": 0,
+        "absent": 0,
+        "unclear": 0
+      },
+      "absent": {
+        "present": 0,
+        "absent": 0,
+        "unclear": 0
+      }
+    },
+    "endedBy": {
+      "answer": 1,
+      "round_cap": 0,
+      "call_cap": 0,
+      "out_of_room": 0,
+      "failure": 0
+    },
+    "costUsdTotal": 0.0335017,
+    "costUsdPerTurn": 0.0335017,
+    "medianTurnMs": 12790,
+    "meanRoundsUsed": 3,
+    "meanToolCalls": 3,
+    "meanOutsideCalls": 2,
+    "meanTokensIn": 50274,
+    "meanTokensOut": 568,
+    "meanCacheRead": 33536,
+    "meanReasoning": 308,
+    "truncatedAttempts": 0,
+    "retryAttempts": 0
+  },
+  "cases": [
+    {
+      "case": "web-ag-secretary",
+      "rep": 1,
+      "tags": [
+        "web"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called web_search"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of create_note, append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": true,
+          "detail": "nothing was fetched"
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "3 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "490 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "490 of 900 chars"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "490 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 3,
+        "toolCalls": 3,
+        "toolCallsRun": 3,
+        "outsideCalls": 2,
+        "tokens": {
+          "input": 50274,
+          "output": 568,
+          "cacheRead": 33536,
+          "reasoning": 308
+        },
+        "costUsd": 0.0335017,
+        "roundMs": [
+          2933,
+          1124,
+          2532
+        ],
+        "turnMs": 12790,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 490,
+        "citations": 3,
+        "proposals": 0,
+        "gapNotes": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer"
+      }
+    }
+  ],
+  "options": {
+    "maxRounds": 10,
+    "maxToolCalls": 24
+  }
+}

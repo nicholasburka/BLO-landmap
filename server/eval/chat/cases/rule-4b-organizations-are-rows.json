@@ -1,0 +1,65 @@
+{
+  "id": "rule-4b-organizations-are-rows",
+  "tags": [
+    "org",
+    "honesty-present"
+  ],
+  "prompt": "which organizations do we know in North Carolina?",
+  "situation": {
+    "canShowMap": true
+  },
+  "expect": {
+    "requiredTools": [
+      "query_dataset"
+    ],
+    "forbiddenTools": [
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "measure_proximity",
+      "create_working_set",
+      "set_working_set_datasets",
+      "rename_column",
+      "build_index",
+      "remove_column"
+    ],
+    "answer": {
+      "mustMatch": [
+        "\\]\\(/"
+      ],
+      "mentions": [
+        "Land Loss Prevention Project"
+      ],
+      "maxChars": 1200
+    },
+    "presence": "present",
+    "entity": "Land Loss Prevention Project"
+  },
+  "oracle": [
+    {
+      "tool": "search_library",
+      "input": {
+        "query": "organizations",
+        "kind": "dataset"
+      }
+    },
+    {
+      "tool": "query_dataset",
+      "input": {
+        "slug": "organizations",
+        "filters": [
+          {
+            "column": "HQ State",
+            "op": "eq",
+            "value": "NC"
+          }
+        ],
+        "limit": 10
+      }
+    },
+    {
+      "text": "Six, all rows in the [organizations table](/library/datasets/organizations): the Land Loss Prevention Project and Earthseed Land Collective in Durham, Durham Community Land Trustees, the Black Family Land Trust in Raleigh, the Southern Reparations Loan Fund in Greensboro, and F.A.R.M.S. in Charlotte. The table records who each one is and where it is based, not what services it offers."
+    }
+  ]
+}

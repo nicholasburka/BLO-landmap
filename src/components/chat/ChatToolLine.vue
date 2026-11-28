@@ -7,13 +7,64 @@
  * Pressing it opens what the line is short for — which tool, and for a write
  * the arguments that ran. Reads carry no arguments on the wire (the summary
  * is the whole record), so an expanded read shows the tool and its state.
+ *
+ * P16-13: a `running` line says how long it has been running. There is no
+ * started-at on the wire — a call's `status` just IS `running` from the
+ * moment this line first renders it — so the clock starts the moment this
+ * component sees that status, which is the moment the `tool_call` `started`
+ * event arrived. Nothing is shown for the first three seconds: most reads
+ * finish well inside that, and a number that always flashes up for a
+ * heartbeat would read as a stall where there is none.
  */
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import type { ChatToolCall } from '@/lib/libraryChat'
 
 const props = defineProps<{ call: ChatToolCall }>()
 
 const open = ref(false)
+
+/** How long this call has been running, in whole seconds. Zero whenever it
+ *  is not running — the line never shows a stale number from a call that
+ *  already finished. */
+const elapsedSeconds = ref(0)
+let startedAt: number | null = null
+let timer: ReturnType<typeof setInterval> | null = null
+
+function clearTimer(): void {
+  if (timer === null) return
+  clearInterval(timer)
+  timer = null
+}
+
+function startTimer(): void {
+  startedAt = Date.now()
+  elapsedSeconds.value = 0
+  clearTimer()
+  timer = setInterval(() => {
+    if (startedAt !== null) elapsedSeconds.value = Math.floor((Date.now() - startedAt) / 1000)
+  }, 1_000)
+}
+
+watch(
+  () => props.call.status,
+  status => {
+    if (status === 'running') {
+      startTimer()
+    } else {
+      // done, failed, proposed or confirmed: the clock only ever means
+      // something while a read is in flight.
+      clearTimer()
+      startedAt = null
+      elapsedSeconds.value = 0
+    }
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(clearTimer)
+
+/** Three seconds before the number appears at all, then every second. */
+const showElapsed = computed(() => props.call.status === 'running' && elapsedSeconds.value >= 3)
 
 const state = computed(() => {
   switch (props.call.status) {
@@ -52,7 +103,9 @@ const result = computed(() => pairs(props.call.result))
     >
       <span class="tool-dot" :class="call.status" aria-hidden="true"></span>
       <span class="tool-text">{{ call.summary }}</span>
-      <span v-if="state.word" class="tool-state">{{ state.word }}</span>
+      <span v-if="state.word" class="tool-state" data-testid="chat-tool-state">
+        {{ state.word }}<span v-if="showElapsed" data-testid="chat-tool-elapsed"> · {{ elapsedSeconds }} s</span>
+      </span>
     </button>
     <dl v-if="open" class="tool-detail" data-testid="chat-tool-detail">
       <dt>tool</dt>
@@ -116,6 +169,24 @@ const result = computed(() => pairs(props.call.result))
 
 .tool-dot.running {
   background: var(--blo-orange, #ff6b1c);
+  /* A gentle pulse, not a blink: a running read is normal, not an alarm. */
+  animation: tool-dot-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes tool-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-dot.running {
+    animation: none;
+  }
 }
 
 .tool-text {

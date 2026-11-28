@@ -1,5 +1,7 @@
 import { libraryQuery } from './libraryDb.js'
 import type { AskSource } from './askKb.js'
+import type { AssistantFailureCode } from './assistantCall.js'
+import type { ModelProvenance } from './modelConfig.js'
 
 /**
  * The store behind Chat (P6-7a): threads and their messages.
@@ -54,7 +56,14 @@ export interface ChatToolCall {
   result?: Record<string, unknown>
 }
 
-/** The numbered sources of one answer — the same shape Ask cites with. */
+/**
+ * The numbered sources of one answer — the same shape Ask cites with.
+ *
+ * P16-9: `kind` gained `'web'`, a page the assistant fetched from the open
+ * web, which carries its address in `url` as well as `href`. It is the one
+ * citation whose link leaves the app: a client renders it as an external
+ * link, and nothing turns it into an in-app "Open".
+ */
 export type ChatCitation = AskSource
 
 export interface ChatRow {
@@ -66,6 +75,38 @@ export interface ChatRow {
   archived: boolean
 }
 
+/**
+ * What a message carries besides its words.
+ *
+ * A `JSONB` column, so it stays open — but the keys that mean something are
+ * named here rather than left to be learnt from three call sites. `served`
+ * is P16-6's: every stored answer says which model and provider actually
+ * produced it, so "which model wrote this?" is answerable about a thread from
+ * last month and not only about the turn in flight.
+ */
+export interface ChatMessageMeta extends Record<string, unknown> {
+  /** Set instead of an answer when the model could not be reached (P5-75). */
+  failed?: AssistantFailureCode
+  /** Who was asked and who answered (P16-6). */
+  served?: ModelProvenance
+  /**
+   * The answer as the MODEL wrote it, when the restore pass changed it
+   * (P16-26).
+   *
+   * `text` is what the reader sees — the prose with the references the model
+   * dropped put back — and this is what it wrote before that, so a trace can
+   * still say whether the model linked what it named. Absent when the pass
+   * added nothing, which is most turns and every turn before P16-26: there
+   * would be nothing in it but a second copy of `text`. Never sent to a
+   * client (`routes/libraryChat.ts`'s `publicMessage`).
+   */
+  textRaw?: string
+  /** How many references the restore pass added (P16-26). Absent means none. */
+  refsAdded?: number
+  /** On a `summary` message: the last message it stands in for. */
+  throughMessageId?: number
+}
+
 export interface ChatMessageRow {
   id: number
   chatId: number
@@ -73,7 +114,7 @@ export interface ChatMessageRow {
   text: string
   toolCalls: ChatToolCall[]
   citations: ChatCitation[]
-  meta: Record<string, unknown>
+  meta: ChatMessageMeta
   createdAt: string
 }
 
@@ -130,7 +171,7 @@ function toMessage(row: Record<string, any>): ChatMessageRow {
     text: row.text ?? '',
     toolCalls: asJson<ChatToolCall[]>(row.tool_calls, []),
     citations: asJson<ChatCitation[]>(row.citations, []),
-    meta: asJson<Record<string, unknown>>(row.meta, {}),
+    meta: asJson<ChatMessageMeta>(row.meta, {}),
     createdAt: new Date(row.created_at).toISOString(),
   }
 }
@@ -204,7 +245,7 @@ export interface NewChatMessage {
   text: string
   toolCalls?: ChatToolCall[]
   citations?: ChatCitation[]
-  meta?: Record<string, unknown>
+  meta?: ChatMessageMeta
 }
 
 export async function appendMessage(message: NewChatMessage): Promise<ChatMessageRow> {

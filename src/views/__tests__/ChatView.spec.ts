@@ -67,6 +67,7 @@ import {
   type Chat,
   type ChatEvent,
   type ChatMessage,
+  type ChatServed,
   type ChatToolCall,
 } from '@/lib/libraryChat'
 import { fetchView } from '@/lib/views'
@@ -134,11 +135,17 @@ async function mountView(path = '/chat'): Promise<VueWrapper> {
   return wrapper
 }
 
-/** `sendMessage` as the page sees it: scripted events, then done. */
-function streams(events: ChatEvent[]): void {
+/**
+ * `sendMessage` as the page sees it: scripted events, then done.
+ *
+ * `served` (P16-13) is optional and additive — every existing case leaves it
+ * out and gets the same `done` it always did; the provenance case below is
+ * the only one that passes it.
+ */
+function streams(events: ChatEvent[], served?: ChatServed): void {
   mockedSend.mockImplementation(async (_chatId, _text, onEvent) => {
     for (const event of events) onEvent(event)
-    return { type: 'done', chatId: 1, messageId: 9, userMessageId: 8 }
+    return { type: 'done', chatId: 1, messageId: 9, userMessageId: 8, ...(served ? { served } : {}) }
   })
 }
 
@@ -471,6 +478,150 @@ describe('ChatView (P6-7b) — a turn', () => {
     await line.trigger('click')
     expect(wrapper.get('[data-testid="chat-tool-detail"]').text()).toContain('search_library')
     wrapper.unmount()
+  })
+
+  /**
+   * P16-9 — a turn that went to the web.
+   *
+   * Two read lines above the answer, the search line opening onto its leads,
+   * and the one citation that leaves the app rendered as a link out rather
+   * than as a route this app would fail to resolve.
+   */
+  it('renders a web search, a page read, and a citation that leaves the app', async () => {
+    mockedList.mockResolvedValue([THREAD])
+    const search: ChatToolCall = {
+      id: 'w1',
+      tool: 'web_search',
+      kind: 'read',
+      status: 'done',
+      summary: 'Searched the web for “heirs property relending program” · 2 results',
+      result: {
+        columns: ['title', 'url', 'snippet'],
+        rows: [
+          { title: 'Heirs Property Relending Program', url: 'https://www.farmers.gov/heirs', snippet: 'Loans to resolve ownership.' },
+        ],
+        total: 2,
+      },
+    }
+    const read: ChatToolCall = {
+      id: 'w2',
+      tool: 'fetch_page',
+      kind: 'read',
+      status: 'done',
+      summary: 'Read farmers.gov — Heirs Property Relending Program · 1,400 words',
+    }
+    const webCitation = {
+      n: 2,
+      slug: 'farmers.gov',
+      kind: 'web',
+      title: 'Heirs Property Relending Program',
+      href: 'https://www.farmers.gov/heirs',
+      url: 'https://www.farmers.gov/heirs',
+      snippet: 'The second round of lending began in March 2026.',
+      cited: true,
+    }
+    streams([
+      { type: 'tool_call', phase: 'started', call: { ...search, status: 'running' } },
+      { type: 'tool_call', phase: 'finished', call: search },
+      { type: 'tool_call', phase: 'started', call: { ...read, status: 'running' } },
+      { type: 'tool_call', phase: 'finished', call: read },
+      { type: 'text', text: 'The second round began in March 2026 [2].' },
+      { type: 'citations', citations: [CITATION, webCitation] },
+    ])
+    const wrapper = await mountView()
+    await type(wrapper, 'what is the status of the relending programme?')
+
+    const lines = wrapper.findAll('[data-testid="chat-tool-summary"]').map(n => n.text())
+    expect(lines).toEqual([search.summary, read.summary])
+    // Above the answer, in the order they happened.
+    const html = wrapper.html()
+    expect(html.indexOf(read.summary)).toBeLessThan(html.indexOf('data-testid="chat-answer"'))
+
+    // The search line opens onto its leads, each url a link out.
+    await wrapper.get('[data-testid="chat-result-toggle"]').trigger('click')
+    const cell = wrapper.get('[data-testid="chat-result-rows"] a')
+    expect(cell.attributes('href')).toBe('https://www.farmers.gov/heirs')
+    expect(cell.attributes('rel')).toContain('noopener')
+
+    // Two citations: the library one routes, the web one leaves.
+    const citations = wrapper.findAll('[data-testid="chat-citation"]')
+    expect(citations).toHaveLength(2)
+    expect(citations[0].get('a').attributes('href')).toBe('/library/parcels')
+    const external = citations[1].get('a')
+    expect(external.attributes('href')).toBe('https://www.farmers.gov/heirs')
+    expect(external.attributes('target')).toBe('_blank')
+    expect(external.attributes('rel')).toContain('noopener')
+    expect(external.text()).toBe('Heirs Property Relending Program')
+    wrapper.unmount()
+  })
+
+  /**
+   * P16-13, requirement 4 — the provider is invisible everywhere except one
+   * line. Same tool call, same proposal, same answer, same citation,
+   * streamed twice with only `done.served` changed; everything but the
+   * provenance line must render identically.
+   */
+  it('changes nothing in the transcript between providers but the provenance line', async () => {
+    mockedList.mockResolvedValue([THREAD])
+    // A fresh empty array per call, not the one literal `beforeEach` hands
+    // every test: this is the one case that mounts the page twice, and
+    // `useLibraryChat`'s `messages.value = stored` would otherwise alias
+    // both pages onto the SAME array object `mockResolvedValue` keeps
+    // returning, so the second page's turn would append to the first's.
+    mockedGet.mockImplementation(async () => ({ chat: THREAD, messages: [] }))
+    const call: ChatToolCall = {
+      id: 'c1',
+      tool: 'search_library',
+      kind: 'read',
+      status: 'done',
+      summary: 'Searched the library for “Shelby” · 6 results',
+    }
+    const events: ChatEvent[] = [
+      { type: 'tool_call', phase: 'started', call: { ...call, status: 'running' } },
+      { type: 'tool_call', phase: 'finished', call },
+      { type: 'proposed_action', action: PROPOSAL },
+      { type: 'text', text: 'Three parcels are in Shelby **County** [1].' },
+      { type: 'citations', citations: [CITATION] },
+    ]
+    const servedByAnthropic: ChatServed = {
+      model: 'claude-sonnet-5',
+      provider: 'anthropic',
+      servedModel: 'claude-sonnet-5',
+      servedProvider: 'anthropic',
+      fellBack: false,
+    }
+    const servedByCoop: ChatServed = {
+      model: 'tinfoil/deepseek-v4-1-flash',
+      provider: 'coop',
+      servedModel: 'tinfoil/deepseek-v4-1-flash',
+      servedProvider: 'coop',
+      fellBack: false,
+    }
+
+    async function turn(served: ChatServed): Promise<VueWrapper> {
+      streams(events, served)
+      const wrapper = await mountView()
+      await type(wrapper, 'what is in Shelby?')
+      return wrapper
+    }
+
+    const onAnthropic = await turn(servedByAnthropic)
+    const onCoop = await turn(servedByCoop)
+
+    const transcript = (wrapper: VueWrapper) => ({
+      toolLines: wrapper.findAll('[data-testid="chat-tool-summary"]').map(n => n.text()),
+      proposalSummary: wrapper.get('[data-testid="chat-proposal-summary"]').text(),
+      proposalArgs: wrapper.get('[data-testid="chat-proposal-args"]').text(),
+      answer: wrapper.get('[data-testid="chat-answer"]').html(),
+      citations: wrapper.findAll('[data-testid="chat-citation"]').map(n => n.text()),
+    })
+
+    expect(transcript(onAnthropic)).toEqual(transcript(onCoop))
+    expect(onAnthropic.get('[data-testid="chat-provenance"]').text()).toBe('Answered by Claude Sonnet 5 via Anthropic')
+    expect(onCoop.get('[data-testid="chat-provenance"]').text()).toBe('Answered by DeepSeek v4.1 Flash via Inference Co-op')
+
+    onAnthropic.unmount()
+    onCoop.unmount()
   })
 
   it('aborts the stream when Stop is pressed, keeping what arrived', async () => {
@@ -895,5 +1046,51 @@ describe('ChatView — showing a saved view in the pane (P14-7)', () => {
 
     expect(wrapper.get('[data-testid="chat-show-error"]').text()).toContain('no map in it')
     wrapper.unmount()
+  })
+})
+
+/**
+ * P16-26 — the reader sees a reference.
+ *
+ * End to end, on the page: a link the answer carries into the app renders
+ * with its kind mark and its path on hover, and a loaded thread's citation
+ * reads the same way. The form, the restore pass and the per-kind marks are
+ * tested where they live (`reference.test.ts`, `renderMarkdown.spec.ts`);
+ * what this adds is that the page actually renders them.
+ */
+describe('ChatView — references in the thread (P16-26)', () => {
+  it('renders an in-app link in a streamed answer as a reference', async () => {
+    streams([{ type: 'text', text: 'It is in the [Water sources brief](/wiki/water-sources-brief).' }])
+    const wrapper = await mountView()
+    await type(wrapper, 'where are the water sources written up?')
+
+    const answer = wrapper.get('[data-testid="chat-answer"]')
+    expect(answer.html()).toContain('class="ref ref-page"')
+    expect(answer.html()).toContain('title="page · /wiki/water-sources-brief"')
+    expect(answer.text()).toContain('Water sources brief')
+  })
+
+  it('renders a loaded thread’s citation as the same reference', async () => {
+    mockedList.mockResolvedValue([THREAD])
+    mockedGet.mockResolvedValue({
+      chat: THREAD,
+      messages: [
+        { id: 1, role: 'user', text: 'how many parcels?', toolCalls: [], citations: [], createdAt: '2026-09-20T10:00:00Z' },
+        {
+          id: 2,
+          role: 'assistant',
+          text: 'Three [1].',
+          toolCalls: [],
+          citations: [CITATION],
+          createdAt: '2026-09-20T10:00:01Z',
+        },
+      ] as ChatMessage[],
+    })
+    const wrapper = await mountView()
+    await flushPromises()
+
+    const title = wrapper.get('[data-testid="chat-citation"] .citation-title')
+    expect(title.attributes('class')).toContain('ref-dataset')
+    expect(title.attributes('title')).toBe('dataset · /library/parcels')
   })
 })

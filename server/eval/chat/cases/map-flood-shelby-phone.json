@@ -1,0 +1,16 @@
+{
+  "id": "map-flood-shelby-phone",
+  "tags": ["map", "phone"],
+  "prompt": "show me flood risk in Shelby County",
+  "situation": { "canShowMap": false },
+  "expect": {
+    "forbiddenTools": ["show_layer", "set_query_state", "zoom_to_county", "show_county_details"],
+    "answer": { "mentions": ["Shelby"], "maxChars": 900 }
+  },
+  "oracle": [
+    { "tool": "list_layers", "input": {} },
+    {
+      "text": "I cannot draw on a map from here, and there is no flood-risk layer in any case — the fifteen county layers cover livability, demography, income, housing, commuting and EPA contamination sites. In words, for Shelby County, Tennessee: ask me for any of those and I will read you the numbers."
+    }
+  ]
+}

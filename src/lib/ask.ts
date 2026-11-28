@@ -61,11 +61,31 @@ export interface AskAnswer {
  * Why the model could not be asked (P5-75), when the server chose to say.
  *
  * Sent only to admins, because only an admin can act on any of it: set a key,
- * fix the billing, or wait. It mirrors `AssistantFailureCode` on the server.
+ * fix the billing, wait for the next budget cycle, or wait a minute. It
+ * mirrors `AssistantFailureCode` on the server — and it is a WHITELIST, so a
+ * code missing from it arrives as no reason at all and the admin is told the
+ * generic sentence. P16-6 added the last three for that reason: a second
+ * provider makes a paused monthly budget, an unreachable provider and a
+ * timeout things that actually happen, and each wants a different action.
  */
-export type AskFailureReason = 'no-key' | 'refused' | 'rate-limited' | 'model-error'
+export type AskFailureReason =
+  | 'no-key'
+  | 'refused'
+  | 'rate-limited'
+  | 'model-error'
+  | 'provider-budget'
+  | 'provider-unavailable'
+  | 'timeout'
 
-const FAILURE_REASONS: AskFailureReason[] = ['no-key', 'refused', 'rate-limited', 'model-error']
+const FAILURE_REASONS: AskFailureReason[] = [
+  'no-key',
+  'refused',
+  'rate-limited',
+  'model-error',
+  'provider-budget',
+  'provider-unavailable',
+  'timeout',
+]
 
 function failureReasonIn(body: unknown): AskFailureReason | undefined {
   const reason = (body as { reason?: unknown } | null)?.reason
@@ -125,6 +145,13 @@ export const ADMIN_REASON_TEXT: Record<AskFailureReason, string> = {
   refused: 'The model refused the key — check billing or the key.',
   'rate-limited': 'The model is rate-limiting us — try again in a minute.',
   'model-error': 'The model returned an error — try again in a minute.',
+  // P16-6. The budget one is the odd sentence of the set on purpose: the
+  // cycle is a MONTH, so "try again in a minute" is the wrong instruction and
+  // the action is to configure a fallback or wait for the reset.
+  'provider-budget':
+    'The provider’s allowance for this cycle is spent — set MODEL_FALLBACK, or wait for the next cycle.',
+  'provider-unavailable': 'The model provider is unavailable — try again in a minute.',
+  timeout: 'The model did not answer in time — try again.',
 }
 
 export interface AskErrorOptions {

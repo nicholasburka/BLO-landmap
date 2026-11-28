@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 const {
   parseLayerBlock,
   parseMeasures,
+  parseRowSearch,
   projectCountyValues,
   projectPointFeatures,
   pointLayerBounds,
@@ -164,6 +165,67 @@ describe('parseMeasures (P9-0) — one file, many measures', () => {
       ],
     })
     expect('error' in r).toBe(true)
+  })
+})
+
+describe('parseRowSearch (P16-24) — a dataset whose rows are things', () => {
+  /**
+   * The declaration that makes a table's rows findable. It sits beside
+   * `measures` in the manifest because it is the same kind of statement: what
+   * this file carries, said once, where everything else reads it.
+   */
+  it('reads the title column, the search columns and the key column', () => {
+    const r = parseRowSearch({
+      rows: {
+        titleColumn: 'Organization',
+        searchColumns: ['Organization', 'HQ State', 'Tier'],
+        keyColumn: '#',
+      },
+    })
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.rows).toEqual({
+      titleColumn: 'Organization',
+      searchColumns: ['Organization', 'HQ State', 'Tier'],
+      keyColumn: '#',
+    })
+  })
+
+  it('is null when a manifest declares nothing, which is every manifest but one', () => {
+    const r = parseRowSearch({ layer: valid })
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.rows).toBeNull()
+  })
+
+  /** No key column means the row's position in the file, which is what the
+   *  indexer falls back to — so the manifest may simply leave it out. */
+  it('leaves the key column null when none is named', () => {
+    const r = parseRowSearch({ rows: { titleColumn: 'Organization', searchColumns: [] } })
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.rows).toEqual({ titleColumn: 'Organization', searchColumns: [], keyColumn: null })
+  })
+
+  it('refuses a declaration with no title column — a row with no name is not findable', () => {
+    const r = parseRowSearch({ rows: { searchColumns: ['HQ State'] } })
+    expect('error' in r).toBe(true)
+    if (!('error' in r)) return
+    expect(r.error).toMatch(/titleColumn/)
+  })
+
+  it('refuses a declaration that is not an object, or search columns that are not a list', () => {
+    expect('error' in parseRowSearch({ rows: 'Organization' })).toBe(true)
+    expect('error' in parseRowSearch({ rows: { titleColumn: 'Organization', searchColumns: 'HQ State' } })).toBe(true)
+  })
+
+  it('drops blank and repeated search columns rather than indexing a column twice', () => {
+    const r = parseRowSearch({
+      rows: { titleColumn: 'Organization', searchColumns: ['Tier', '  ', 'Tier', ' HQ State '] },
+    })
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.rows?.searchColumns).toEqual(['Tier', 'HQ State'])
   })
 })
 

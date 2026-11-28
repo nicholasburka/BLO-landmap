@@ -1,0 +1,40 @@
+{
+  "id": "set-top10-southeast",
+  "tags": ["map", "set"],
+  "prompt": "show me the top 10 affordable counties in the Southeast with high Black population",
+  "situation": { "canShowMap": true, "pane": { "layers": [{ "id": "combined_scores_v2", "weight": 4 }] } },
+  "expect": {
+    "requiredTools": ["set_query_state"],
+    "forbiddenTools": ["create_note", "update_page", "append_to_page", "save_view"],
+    "payload": {
+      "tool": "set_query_state",
+      "subset": {
+        "layers": [
+          { "layerId": "median_home_value", "weight": 8, "direction": "lower_better" },
+          { "layerId": "pct_Black", "weight": 6, "direction": "higher_better" }
+        ],
+        "limit": 10,
+        "regionStates": ["VA", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY", "WV", "AR", "LA"]
+      }
+    },
+    "answer": { "maxChars": 900, "mustMatch": ["\\b10\\b|\\bten\\b"] }
+  },
+  "oracle": [
+    {
+      "tool": "set_query_state",
+      "input": {
+        "layers": [
+          { "layerId": "median_home_value", "weight": 8, "direction": "lower_better" },
+          { "layerId": "pct_Black", "weight": 6, "direction": "higher_better" }
+        ],
+        "filters": [],
+        "limit": 10,
+        "regionStates": ["VA", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY", "WV", "AR", "LA"],
+        "explanation": "Ranking Southeast counties by housing affordability (lower home values weighted highest) and Black population share. Top 10 across 12 states."
+      }
+    },
+    {
+      "text": "The map is now ranking the twelve Southeast states by median home value, weighted highest and scored low-is-better, against Black population share, and showing the top 10. Ask for a different weighting and I will reset it in one go."
+    }
+  ]
+}

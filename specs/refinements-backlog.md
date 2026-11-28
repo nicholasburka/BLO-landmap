@@ -56,3 +56,29 @@ A future spec should:
 
 This is **not yet specced**. Out of scope for Phase 4c. To revisit after A (top-N spatial) and B (unified input) ship and we can see how the panel constellation feels with the new walkthrough rail in place.
 
+
+---
+
+## Ticket placeholder — [CHORE] The lint script has nothing to run against
+
+**Surfaced:** 2026-11-27 during phase 16 (P16-0), when a subagent tried to lint a new file.
+
+`npm run lint` at the root (`eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts --fix --ignore-path .gitignore`) fails immediately with *"ESLint couldn't find a configuration file."* There is no `.eslintrc*`, no `eslint.config.*`, and no `eslintConfig` key in either `package.json`, and `git log --diff-filter=D` shows none was ever committed and deleted — the script has never had a config behind it. `@vue/eslint-config-typescript`, `@vue/eslint-config-prettier`, `eslint-plugin-vue` and `eslint-plugin-cypress` are all installed and unused. `vue-tsc --build --force` (`npm run type-check`) is the only gate that actually runs, so "all linters pass" in `CLAUDE.md` currently means type-check only.
+
+**Shape of the fix (not yet scoped):**
+1. One flat `eslint.config.mjs` at the root covering `src/`, `server/src/`, `server/eval/`, `scripts/`, `cypress/` with the installed Vue + TypeScript + Prettier configs; `server/` shares it rather than growing its own.
+2. Run it once, decide what the first pass of warnings means — fix, or disable a rule with a reason — and land at zero.
+3. Wire it into the `check` flow so the "all linters pass" bar is real, and add `server/` to whatever CI runs the root suite.
+4. The `--fix` flag on the root script rewrites files on every lint; consider dropping it from the default and adding `lint:fix`.
+
+**Size:** S. **Depends:** nothing. **Not** part of phase 16; land it between phases so no ticket's gate changes mid-flight.
+
+---
+
+## Ticket placeholder — [CHORE] The public map's chat box has no end-to-end test
+
+**Surfaced:** 2026-11-27 during phase 16 (P16-3), when the public map's `/api/chat` contract was redeclared and the acceptance criterion "Cypress public-map specs green with no fixture changes" passed vacuously.
+
+`cypress/e2e/smoke.cy.ts`, `mapDeepLinks.cy.ts` and `showOnMap.cy.ts` cover the map; `chat.cy.ts` and `chatMapPane.cy.ts` cover the **internal library** chat. Nothing drives `PromptInput.vue` against an intercepted `POST /api/chat`: the browser-side agentic loop (`useChat.ts`), the `tool_use` → `executeTool` → `tool_result` re-POST, click-to-rewind, and the `localStorage` thread restore are tested only in unit specs. A regression in that loop would reach production unseen.
+
+**Shape of the fix (not yet scoped):** one Cypress spec with `cy.intercept('POST', '/api/chat')` replaying two responses (a `tool_use` round for `set_query_state`, then an `end_turn` round) from a fixture in the `src/lib/publicChat.ts` shape; assert the map recoloured, the trace line rendered, the second POST carried a `tool_result`, and a reload restores the thread. **Size:** S. **Depends:** nothing.

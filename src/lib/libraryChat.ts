@@ -78,16 +78,41 @@ export interface ChatToolCall {
   result?: Record<string, unknown>
 }
 
-/** The same numbered source Ask cites with — one shape, one renderer. */
-export type ChatCitation = AskSource
+/**
+ * The same numbered source Ask cites with — one shape, one renderer.
+ *
+ * P16-9: `kind` gained `'web'`, a page the assistant fetched from the open
+ * web, and with it `url`. It is the one citation whose link leaves the app,
+ * so `ChatMessageItem` renders it as an external anchor and `openTargetFor`
+ * ignores it the way it ignores every other off-site link.
+ */
+export type ChatCitation = AskSource & { url?: string }
 
 export interface ChatMessage {
   id: number
   role: ChatRole
+  /**
+   * The answer as the READER gets it.
+   *
+   * P16-26: on an assistant message that is the restored text — the model's
+   * prose with any reference it dropped put back, `[Title](/path)` for a
+   * thing the turn touched. What the model wrote stays on the server
+   * (`meta.textRaw`); there is one answer here, and `renderMarkdown` turns
+   * every in-app link in it into a reference.
+   */
   text: string
   toolCalls: ChatToolCall[]
   citations: ChatCitation[]
   createdAt: string
+  /**
+   * Who answered this message (P16-6, P16-13). Carried on a LOADED thread's
+   * assistant messages the same way it is carried on the `done` event of a
+   * turn in flight — `GET /api/chats/:id` reads it off `meta.served`
+   * (`server/src/routes/libraryChat.ts`'s `publicMessage()`) so reopening a
+   * thread shows the same provenance line the live turn did. Absent on
+   * every other role, and on an assistant message stored before P16-6.
+   */
+  served?: ChatServed
 }
 
 // --- The stream's events (docs/CHAT.md §3) ---------------------------------
@@ -113,11 +138,40 @@ export interface ChatCitationsEvent {
   citations: ChatCitation[]
 }
 
+/**
+ * Who answered a turn (P16-6).
+ *
+ * The route the server asked (`model`, `provider`) and who actually served it
+ * — which differ when a provider's budget paused mid-turn and the fallback
+ * finished it, and when a gateway rerouted us. Nothing renders it yet
+ * (P16-13); it is kept on the message so that ticket has it for a thread
+ * loaded from the server as well as for the turn in flight.
+ */
+export interface ChatServed {
+  model: string
+  provider: string
+  servedModel: string
+  servedProvider: string
+  fellBack: boolean
+}
+
 export interface ChatDoneEvent {
   type: 'done'
   chatId: number
   messageId: number
   userMessageId?: number
+  /** Absent from an older server, which is why it is optional. */
+  served?: ChatServed
+  /**
+   * The final answer — the model's prose with any reference the server's
+   * restore pass put back (P16-26). The `text` events already on the wire
+   * are the model's own, unlinked where the pass had something to add;
+   * applying this one closes that gap so a reader watching the turn land
+   * sees the same thing a reload would show. Absent from an older server,
+   * which is why it is optional — a page that ignores it still shows the
+   * unrestored text, exactly as it did before this field existed.
+   */
+  text?: string
 }
 
 export interface ChatErrorEvent {

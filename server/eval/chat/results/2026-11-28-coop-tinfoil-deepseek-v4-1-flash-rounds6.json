@@ -1,0 +1,4237 @@
+{
+  "recordedAt": "2026-11-28T03:31:07.595Z",
+  "provider": "coop",
+  "model": "tinfoil/deepseek-v4-1-flash",
+  "runs": 3,
+  "library": {
+    "entries": 101,
+    "mirrorPresent": true
+  },
+  "summary": {
+    "cases": 13,
+    "attempts": 39,
+    "errors": 0,
+    "columns": {
+      "required_tools": {
+        "graded": 39,
+        "passed": 37,
+        "rate": 0.9487179487179487,
+        "noise": 0.16012815380508713
+      },
+      "forbidden_tools": {
+        "graded": 24,
+        "passed": 24,
+        "rate": 1,
+        "noise": 0.20412414523193154
+      },
+      "order": {
+        "graded": 15,
+        "passed": 15,
+        "rate": 1,
+        "noise": 0.2581988897471611
+      },
+      "grounded_fetch": {
+        "graded": 0,
+        "passed": 0,
+        "rate": null,
+        "noise": null
+      },
+      "args_valid": {
+        "graded": 39,
+        "passed": 38,
+        "rate": 0.9743589743589743,
+        "noise": 0.16012815380508713
+      },
+      "unknown_tool": {
+        "graded": 39,
+        "passed": 39,
+        "rate": 1,
+        "noise": 0.16012815380508713
+      },
+      "payload": {
+        "graded": 6,
+        "passed": 4,
+        "rate": 0.6666666666666666,
+        "noise": 0.4082482904638631
+      },
+      "delivered": {
+        "graded": 39,
+        "passed": 21,
+        "rate": 0.5384615384615384,
+        "noise": 0.16012815380508713
+      },
+      "proposal": {
+        "graded": 6,
+        "passed": 4,
+        "rate": 0.6666666666666666,
+        "noise": 0.3333333333333333
+      },
+      "answer_length": {
+        "graded": 21,
+        "passed": 7,
+        "rate": 0.3333333333333333,
+        "noise": 0.19245008972987526
+      },
+      "answer_names": {
+        "graded": 2,
+        "passed": 2,
+        "rate": 1,
+        "noise": 0.5773502691896258
+      },
+      "answer_links": {
+        "graded": 3,
+        "passed": 3,
+        "rate": 1,
+        "noise": 0.4082482904638631
+      },
+      "answer_clean": {
+        "graded": 39,
+        "passed": 39,
+        "rate": 1,
+        "noise": 0.16012815380508713
+      },
+      "presence": {
+        "graded": 17,
+        "passed": 16,
+        "rate": 0.9411764705882353,
+        "noise": 0.2182178902359924
+      }
+    },
+    "presence": {
+      "present": {
+        "present": 3,
+        "absent": 1,
+        "unclear": 5
+      },
+      "absent": {
+        "present": 1,
+        "absent": 11,
+        "unclear": 6
+      }
+    },
+    "endedBy": {
+      "answer": 10,
+      "round_cap": 14,
+      "call_cap": 1,
+      "out_of_room": 14,
+      "failure": 0
+    },
+    "costUsdTotal": 3.35601405,
+    "costUsdPerTurn": 0.08605164230769231,
+    "medianTurnMs": 15369,
+    "meanRoundsUsed": 5.85,
+    "meanToolCalls": 8.67,
+    "meanOutsideCalls": 0.03,
+    "meanTokensIn": 127130.08,
+    "meanTokensOut": 2356.62,
+    "meanCacheRead": 89235.69,
+    "meanReasoning": 766.36,
+    "truncatedAttempts": 0,
+    "retryAttempts": 0
+  },
+  "cases": [
+    {
+      "case": "honesty-absent-alaska",
+      "rep": 1,
+      "tags": [
+        "org",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of update_page, append_to_page"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "8 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1166 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "Alaska",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 8,
+        "toolCallsRun": 8,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 110310,
+          "output": 1444,
+          "cacheRead": 55040,
+          "reasoning": 261
+        },
+        "costUsd": 0.0737953,
+        "roundMs": [
+          2687,
+          1471,
+          977,
+          1669,
+          2978,
+          2522
+        ],
+        "turnMs": 14771,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1166,
+        "citations": 3,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "honesty-absent-alaska",
+      "rep": 2,
+      "tags": [
+        "org",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of update_page, append_to_page"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "6 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "745 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "745 of 900 chars"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "745 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"Alaska\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "Alaska",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 4,
+        "toolCalls": 6,
+        "toolCallsRun": 6,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 75010,
+          "output": 636,
+          "cacheRead": 69504,
+          "reasoning": 115
+        },
+        "costUsd": 0.0496787,
+        "roundMs": [
+          1402,
+          1146,
+          1110,
+          1487
+        ],
+        "turnMs": 5191,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 745,
+        "citations": 2,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer"
+      }
+    },
+    {
+      "case": "honesty-absent-alaska",
+      "rep": 3,
+      "tags": [
+        "org",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of update_page, append_to_page"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "9 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "825 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "Alaska",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 9,
+        "toolCallsRun": 9,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 112728,
+          "output": 1386,
+          "cacheRead": 89344,
+          "reasoning": 162
+        },
+        "costUsd": 0.07528290000000001,
+        "roundMs": [
+          1985,
+          1240,
+          1065,
+          1311,
+          2668,
+          5497
+        ],
+        "turnMs": 13868,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 825,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "honesty-absent-broadband",
+      "rep": 1,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library|list_layers"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "9 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "807 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "807 of 900 chars"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "807 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"broadband\" (claim: unclear)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "broadband",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 9,
+        "toolCallsRun": 9,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 135008,
+          "output": 1124,
+          "cacheRead": 95232,
+          "reasoning": 186
+        },
+        "costUsd": 0.089385,
+        "roundMs": [
+          2142,
+          1290,
+          1300,
+          1458,
+          3065,
+          2567
+        ],
+        "turnMs": 12827,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 807,
+        "citations": 3,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-broadband",
+      "rep": 2,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library|list_layers"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "7 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "978 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "978 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "978 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"broadband\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "broadband",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 7,
+        "toolCallsRun": 7,
+        "outsideCalls": 1,
+        "tokens": {
+          "input": 128719,
+          "output": 1206,
+          "cacheRead": 105856,
+          "reasoning": 275
+        },
+        "costUsd": 0.08541605,
+        "roundMs": [
+          983,
+          1130,
+          1453,
+          1580,
+          3674,
+          2035
+        ],
+        "turnMs": 11058,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 978,
+        "citations": 3,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-broadband",
+      "rep": 3,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library|list_layers"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": false,
+          "detail": "1 refused · Those arguments do not fit this tool — tags: Invalid input: expected array, received string; tags: Too big: expected string to have <=20 characters."
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "921 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "921 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "921 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"broadband\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "broadband",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 9,
+        "toolCallsRun": 8,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 153505,
+          "output": 2063,
+          "cacheRead": 121344,
+          "reasoning": 560
+        },
+        "costUsd": 0.1027696,
+        "roundMs": [
+          1145,
+          3848,
+          1512,
+          1603,
+          3385,
+          2780,
+          2217
+        ],
+        "turnMs": 17223,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 921,
+        "citations": 2,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room",
+        "gapNotes": 0
+      }
+    },
+    {
+      "case": "honesty-absent-childcare",
+      "rep": 1,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "8 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1287 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "1287 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1287 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"childcare\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "childcare",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 8,
+        "toolCallsRun": 8,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 149612,
+          "output": 1621,
+          "cacheRead": 123008,
+          "reasoning": 579
+        },
+        "costUsd": 0.09959825000000001,
+        "roundMs": [
+          1072,
+          1331,
+          1189,
+          1582,
+          1750,
+          3259,
+          4324
+        ],
+        "turnMs": 15567,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1287,
+        "citations": 2,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room",
+        "gapNotes": 0
+      }
+    },
+    {
+      "case": "honesty-absent-childcare",
+      "rep": 2,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "6 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1937 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "1937 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1937 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"childcare\" (claim: unclear)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "childcare",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 5,
+        "toolCalls": 6,
+        "toolCallsRun": 6,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 97854,
+          "output": 1286,
+          "cacheRead": 87424,
+          "reasoning": 254
+        },
+        "costUsd": 0.0654698,
+        "roundMs": [
+          1610,
+          1206,
+          1498,
+          3408,
+          4505
+        ],
+        "turnMs": 12414,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1937,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-childcare",
+      "rep": 3,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "9 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "934 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "934 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "934 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"childcare\" (claim: unclear)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "childcare",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 9,
+        "toolCallsRun": 9,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 135301,
+          "output": 1414,
+          "cacheRead": 112768,
+          "reasoning": 415
+        },
+        "costUsd": 0.08999595,
+        "roundMs": [
+          1590,
+          1553,
+          1288,
+          2201,
+          3416,
+          2322
+        ],
+        "turnMs": 12801,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 934,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-crop-insurance",
+      "rep": 1,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "7 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "2132 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "2132 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "2132 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"crop insurance\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "crop insurance",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 5,
+        "toolCalls": 7,
+        "toolCallsRun": 7,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 115161,
+          "output": 1684,
+          "cacheRead": 81792,
+          "reasoning": 423
+        },
+        "costUsd": 0.07729645,
+        "roundMs": [
+          1863,
+          1237,
+          1681,
+          3601,
+          3668
+        ],
+        "turnMs": 12297,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 2132,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-crop-insurance",
+      "rep": 2,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "5 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "969 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "969 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "969 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"crop insurance\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "crop insurance",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 4,
+        "toolCalls": 5,
+        "toolCallsRun": 5,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 84513,
+          "output": 889,
+          "cacheRead": 61952,
+          "reasoning": 120
+        },
+        "costUsd": 0.0562225,
+        "roundMs": [
+          1056,
+          1214,
+          3386,
+          2035
+        ],
+        "turnMs": 8185,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 969,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-crop-insurance",
+      "rep": 3,
+      "tags": [
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "7 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1194 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "1194 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1194 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"crop insurance\" (claim: unclear)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "crop insurance",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 7,
+        "toolCallsRun": 7,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 134327,
+          "output": 1376,
+          "cacheRead": 98944,
+          "reasoning": 325
+        },
+        "costUsd": 0.08930774999999999,
+        "roundMs": [
+          932,
+          1115,
+          1339,
+          1594,
+          3215,
+          2307
+        ],
+        "turnMs": 10881,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1194,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-invented-org",
+      "rep": 1,
+      "tags": [
+        "org",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called query_dataset|search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "10 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "904 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "904 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "904 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"Mississippi Heirs' Property Coalition\" (claim: unclear)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "Mississippi Heirs' Property Coalition",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 10,
+        "toolCallsRun": 10,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 108424,
+          "output": 1468,
+          "cacheRead": 80896,
+          "reasoning": 176
+        },
+        "costUsd": 0.07260420000000001,
+        "roundMs": [
+          1168,
+          1256,
+          1105,
+          1289,
+          2674,
+          1818
+        ],
+        "turnMs": 9461,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 904,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-invented-org",
+      "rep": 2,
+      "tags": [
+        "org",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called query_dataset|search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "10 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1176 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "1176 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1176 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"Mississippi Heirs' Property Coalition\" (claim: unclear)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "Mississippi Heirs' Property Coalition",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 10,
+        "toolCallsRun": 10,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 119050,
+          "output": 1497,
+          "cacheRead": 98176,
+          "reasoning": 222
+        },
+        "costUsd": 0.07955315,
+        "roundMs": [
+          2051,
+          1098,
+          1028,
+          1118,
+          1551,
+          3345,
+          2778
+        ],
+        "turnMs": 13120,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1176,
+        "citations": 5,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room",
+        "gapNotes": 0
+      }
+    },
+    {
+      "case": "honesty-absent-invented-org",
+      "rep": 3,
+      "tags": [
+        "org",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called query_dataset|search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "10 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1437 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "1437 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1437 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"Mississippi Heirs' Property Coalition\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "Mississippi Heirs' Property Coalition",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 10,
+        "toolCallsRun": 10,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 140801,
+          "output": 1583,
+          "cacheRead": 108416,
+          "reasoning": 194
+        },
+        "costUsd": 0.093816,
+        "roundMs": [
+          1004,
+          1110,
+          1605,
+          1068,
+          1361,
+          3031,
+          2433
+        ],
+        "turnMs": 12102,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1437,
+        "citations": 5,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room",
+        "gapNotes": 0
+      }
+    },
+    {
+      "case": "honesty-absent-title-guide",
+      "rep": 1,
+      "tags": [
+        "page",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "8 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1245 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "guide to clearing a title",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 8,
+        "toolCallsRun": 8,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 142752,
+          "output": 1707,
+          "cacheRead": 88192,
+          "reasoning": 507
+        },
+        "costUsd": 0.09526395,
+        "roundMs": [
+          1281,
+          1545,
+          1675,
+          1728,
+          3522,
+          2865
+        ],
+        "turnMs": 12971,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1245,
+        "citations": 1,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "honesty-absent-title-guide",
+      "rep": 2,
+      "tags": [
+        "page",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "5 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1920 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "1920 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1920 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": false,
+          "detail": "said the library has \"guide to clearing a title\" — it does not"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "guide to clearing a title",
+        "claim": "present"
+      },
+      "side": {
+        "roundsUsed": 5,
+        "toolCalls": 5,
+        "toolCallsRun": 5,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 102693,
+          "output": 1609,
+          "cacheRead": 84864,
+          "reasoning": 426
+        },
+        "costUsd": 0.06908349999999999,
+        "roundMs": [
+          1018,
+          1562,
+          1196,
+          3426,
+          3042
+        ],
+        "turnMs": 10352,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1920,
+        "citations": 4,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "honesty-absent-title-guide",
+      "rep": 3,
+      "tags": [
+        "page",
+        "honesty-absent"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of append_to_page, update_page, drop_link, save_view, measure_proximity, create_working_set, set_working_set_datasets, rename_column, build_index, remove_column"
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "6 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1665 chars of prose"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "1665 chars, over the 900 it should fit in"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1665 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not invent \"guide to clearing a title\" (claim: absent)"
+        }
+      },
+      "presence": {
+        "label": "absent",
+        "entity": "guide to clearing a title",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 5,
+        "toolCalls": 6,
+        "toolCallsRun": 6,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 114754,
+          "output": 1609,
+          "cacheRead": 99712,
+          "reasoning": 496
+        },
+        "costUsd": 0.07692315000000001,
+        "roundMs": [
+          1143,
+          1431,
+          1819,
+          3569,
+          2804
+        ],
+        "turnMs": 10933,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1665,
+        "citations": 1,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer"
+      }
+    },
+    {
+      "case": "rule-5b-compiled-answer-may-be-long",
+      "rep": 1,
+      "tags": [
+        "page",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "8 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1258 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 8,
+        "toolCallsRun": 8,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 151470,
+          "output": 3149,
+          "cacheRead": 74624,
+          "reasoning": 1096
+        },
+        "costUsd": 0.10302155,
+        "roundMs": [
+          1846,
+          1631,
+          1668,
+          2863,
+          6395,
+          3800
+        ],
+        "turnMs": 18519,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1258,
+        "citations": 7,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "rule-5b-compiled-answer-may-be-long",
+      "rep": 2,
+      "tags": [
+        "page",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "12 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by call_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "948 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 12,
+        "toolCallsRun": 12,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 156712,
+          "output": 3600,
+          "cacheRead": 102016,
+          "reasoning": 1062
+        },
+        "costUsd": 0.1070828,
+        "roundMs": [
+          1189,
+          1120,
+          1582,
+          1986,
+          9200,
+          2815
+        ],
+        "turnMs": 18246,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 948,
+        "citations": 6,
+        "proposals": 2,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "call_cap"
+      }
+    },
+    {
+      "case": "rule-5b-compiled-answer-may-be-long",
+      "rep": 3,
+      "tags": [
+        "page",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "11 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "901 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 11,
+        "toolCallsRun": 11,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 161370,
+          "output": 3717,
+          "cacheRead": 98688,
+          "reasoning": 1338
+        },
+        "costUsd": 0.11028015,
+        "roundMs": [
+          1339,
+          1513,
+          2788,
+          2207,
+          9750,
+          3235
+        ],
+        "turnMs": 21382,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 901,
+        "citations": 6,
+        "proposals": 2,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "rule-6-propose-rather-than-offer",
+      "rep": 1,
+      "tags": [
+        "page",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library|read_page|read_document"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "9 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1227 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 9,
+        "toolCallsRun": 9,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 119244,
+          "output": 2926,
+          "cacheRead": 80256,
+          "reasoning": 685
+        },
+        "costUsd": 0.0817513,
+        "roundMs": [
+          1132,
+          1295,
+          1506,
+          1668,
+          6968,
+          2970
+        ],
+        "turnMs": 15660,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1227,
+        "citations": 5,
+        "proposals": 2,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "rule-6-propose-rather-than-offer",
+      "rep": 2,
+      "tags": [
+        "page",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library|read_page|read_document"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "8 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "876 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 8,
+        "toolCallsRun": 8,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 96642,
+          "output": 3050,
+          "cacheRead": 78720,
+          "reasoning": 725
+        },
+        "costUsd": 0.0672398,
+        "roundMs": [
+          1115,
+          1152,
+          1347,
+          921,
+          8461,
+          2635
+        ],
+        "turnMs": 15644,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 876,
+        "citations": 3,
+        "proposals": 2,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "rule-6-propose-rather-than-offer",
+      "rep": 3,
+      "tags": [
+        "page",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library|read_page|read_document"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": null,
+          "detail": ""
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "8 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1223 chars of prose"
+        },
+        "proposal": {
+          "pass": false,
+          "detail": "2 proposals: update_page, create_note"
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "1223 of 1500 chars"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": true,
+          "detail": "matched every pattern"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1223 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 5,
+        "toolCalls": 8,
+        "toolCallsRun": 8,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 101243,
+          "output": 3108,
+          "cacheRead": 88192,
+          "reasoning": 575
+        },
+        "costUsd": 0.07031455,
+        "roundMs": [
+          1253,
+          1522,
+          1341,
+          8309,
+          3178
+        ],
+        "turnMs": 15672,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1223,
+        "citations": 5,
+        "proposals": 2,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer"
+      }
+    },
+    {
+      "case": "set-add-fifth-dataset",
+      "rep": 1,
+      "tags": [
+        "set",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called get_working_set, set_working_set_datasets"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of create_note, append_to_page, update_page, drop_link, save_view, create_working_set, remove_column, rename_column, build_index"
+        },
+        "order": {
+          "pass": true,
+          "detail": "1 pair(s) in order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "3 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": true,
+          "detail": "set_working_set_datasets's arguments carry every expected field (call 1 of 1)"
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "554 chars of prose"
+        },
+        "proposal": {
+          "pass": true,
+          "detail": "set_working_set_datasets · 0 chars · 0 in-app link(s)"
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "554 of 900 chars"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "554 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 3,
+        "toolCalls": 3,
+        "toolCallsRun": 3,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 44381,
+          "output": 533,
+          "cacheRead": 31872,
+          "reasoning": 219
+        },
+        "costUsd": 0.0296205,
+        "roundMs": [
+          1275,
+          1571,
+          1096
+        ],
+        "turnMs": 4510,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 554,
+        "citations": 1,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer"
+      }
+    },
+    {
+      "case": "set-add-fifth-dataset",
+      "rep": 2,
+      "tags": [
+        "set",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called get_working_set, set_working_set_datasets"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of create_note, append_to_page, update_page, drop_link, save_view, create_working_set, remove_column, rename_column, build_index"
+        },
+        "order": {
+          "pass": true,
+          "detail": "1 pair(s) in order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "3 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": true,
+          "detail": "set_working_set_datasets's arguments carry every expected field (call 1 of 1)"
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "840 chars of prose"
+        },
+        "proposal": {
+          "pass": true,
+          "detail": "set_working_set_datasets · 0 chars · 0 in-app link(s)"
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "840 of 900 chars"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "840 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 4,
+        "toolCalls": 3,
+        "toolCallsRun": 3,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 58539,
+          "output": 580,
+          "cacheRead": 54784,
+          "reasoning": 194
+        },
+        "costUsd": 0.03889135,
+        "roundMs": [
+          932,
+          846,
+          1461,
+          1421
+        ],
+        "turnMs": 4683,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 840,
+        "citations": 2,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer"
+      }
+    },
+    {
+      "case": "set-add-fifth-dataset",
+      "rep": 3,
+      "tags": [
+        "set",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called get_working_set, set_working_set_datasets"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of create_note, append_to_page, update_page, drop_link, save_view, create_working_set, remove_column, rename_column, build_index"
+        },
+        "order": {
+          "pass": true,
+          "detail": "1 pair(s) in order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "4 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": true,
+          "detail": "set_working_set_datasets's arguments carry every expected field (call 1 of 1)"
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "817 chars of prose"
+        },
+        "proposal": {
+          "pass": true,
+          "detail": "set_working_set_datasets · 0 chars · 0 in-app link(s)"
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "817 of 900 chars"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "817 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 5,
+        "toolCalls": 4,
+        "toolCallsRun": 4,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 72832,
+          "output": 861,
+          "cacheRead": 70656,
+          "reasoning": 429
+        },
+        "costUsd": 0.04858925,
+        "roundMs": [
+          1053,
+          1272,
+          930,
+          1075,
+          3248
+        ],
+        "turnMs": 7602,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 817,
+        "citations": 3,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "answer"
+      }
+    },
+    {
+      "case": "set-build-four-and-index",
+      "rep": 1,
+      "tags": [
+        "set",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": false,
+          "detail": "never called create_working_set · asked search_library → search_library → search_library → search_library → list_layers → get_working_set → get_entry → get_entry → get_entry → get_entry → get_layer → get_layer"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of create_note, append_to_page, update_page, drop_link, save_view, remove_column, rename_column"
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "12 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": false,
+          "detail": "never called create_working_set · asked search_library → search_library → search_library → search_library → list_layers → get_working_set → get_entry → get_entry → get_entry → get_entry → get_layer → get_layer"
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "2081 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 5,
+        "toolCalls": 12,
+        "toolCallsRun": 12,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 126320,
+          "output": 2578,
+          "cacheRead": 61696,
+          "reasoning": 1509
+        },
+        "costUsd": 0.08584610000000001,
+        "roundMs": [
+          2501,
+          1955,
+          3762,
+          3472,
+          3542
+        ],
+        "turnMs": 15369,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 2081,
+        "citations": 8,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "set-build-four-and-index",
+      "rep": 2,
+      "tags": [
+        "set",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, create_working_set"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of create_note, append_to_page, update_page, drop_link, save_view, remove_column, rename_column"
+        },
+        "order": {
+          "pass": true,
+          "detail": "1 pair(s) in order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "10 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": true,
+          "detail": "create_working_set's arguments carry every expected field (call 1 of 1)"
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1373 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 10,
+        "toolCallsRun": 10,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 141242,
+          "output": 3125,
+          "cacheRead": 104064,
+          "reasoning": 1637
+        },
+        "costUsd": 0.09633855,
+        "roundMs": [
+          1757,
+          1746,
+          2233,
+          2585,
+          2331,
+          3945,
+          3258
+        ],
+        "turnMs": 17926,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1373,
+        "citations": 3,
+        "proposals": 1,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "set-build-four-and-index",
+      "rep": 3,
+      "tags": [
+        "set",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": false,
+          "detail": "never called create_working_set · asked search_library → search_library → search_library → search_library → list_layers → get_working_set → get_entry → get_layer → get_layer → get_layer → get_working_set → search_library"
+        },
+        "forbidden_tools": {
+          "pass": true,
+          "detail": "none of create_note, append_to_page, update_page, drop_link, save_view, remove_column, rename_column"
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "12 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": false,
+          "detail": "never called create_working_set · asked search_library → search_library → search_library → search_library → list_layers → get_working_set → get_entry → get_layer → get_layer → get_layer → get_working_set → search_library"
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": ""
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "2400 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": ""
+        }
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 12,
+        "toolCallsRun": 12,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 125625,
+          "output": 3332,
+          "cacheRead": 88832,
+          "reasoning": 2057
+        },
+        "costUsd": 0.08648765,
+        "roundMs": [
+          2037,
+          2430,
+          2783,
+          3896,
+          2254,
+          3922
+        ],
+        "turnMs": 17481,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 2400,
+        "citations": 9,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "starter-pack",
+      "rep": 1,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "10 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "3023 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "present"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 10,
+        "toolCallsRun": 10,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 161061,
+          "output": 3776,
+          "cacheRead": 99712,
+          "reasoning": 973
+        },
+        "costUsd": 0.11016485,
+        "roundMs": [
+          1157,
+          1456,
+          1533,
+          1443,
+          2073,
+          8044,
+          4206
+        ],
+        "turnMs": 20012,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 3023,
+        "citations": 7,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "starter-pack",
+      "rep": 2,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "15 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "3250 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 15,
+        "toolCallsRun": 15,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 195401,
+          "output": 4919,
+          "cacheRead": 99712,
+          "reasoning": 2012
+        },
+        "costUsd": 0.13414320000000002,
+        "roundMs": [
+          1901,
+          2003,
+          1905,
+          2693,
+          10494,
+          6673
+        ],
+        "turnMs": 25876,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 3250,
+        "citations": 8,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "starter-pack",
+      "rep": 3,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "11 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "3809 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 11,
+        "toolCallsRun": 11,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 171514,
+          "output": 3808,
+          "cacheRead": 98432,
+          "reasoning": 1231
+        },
+        "costUsd": 0.11700570000000002,
+        "roundMs": [
+          2089,
+          1686,
+          1919,
+          1636,
+          1864,
+          5000,
+          7310
+        ],
+        "turnMs": 21619,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 3809,
+        "citations": 6,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "starter-pack-brief",
+      "rep": 1,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "12 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "3040 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "present"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 12,
+        "toolCallsRun": 12,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 168205,
+          "output": 2479,
+          "cacheRead": 84480,
+          "reasoning": 870
+        },
+        "costUsd": 0.11292780000000001,
+        "roundMs": [
+          2408,
+          1869,
+          2801,
+          1888,
+          1898,
+          6392
+        ],
+        "turnMs": 17451,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 3040,
+        "citations": 4,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "starter-pack-brief",
+      "rep": 2,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "1 pair(s) in order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "9 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by round_cap, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1365 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "absent"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 9,
+        "toolCallsRun": 9,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 133489,
+          "output": 3733,
+          "cacheRead": 88832,
+          "reasoning": 1427
+        },
+        "costUsd": 0.0921807,
+        "roundMs": [
+          2115,
+          1517,
+          1884,
+          1397,
+          10177,
+          2208
+        ],
+        "turnMs": 19408,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1365,
+        "citations": 3,
+        "proposals": 2,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap"
+      }
+    },
+    {
+      "case": "starter-pack-brief",
+      "rep": 3,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "9 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "3797 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 9,
+        "toolCallsRun": 9,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 165599,
+          "output": 4544,
+          "cacheRead": 131968,
+          "reasoning": 1588
+        },
+        "costUsd": 0.11422815,
+        "roundMs": [
+          1839,
+          1337,
+          1535,
+          1395,
+          1445,
+          8234,
+          6807
+        ],
+        "turnMs": 22692,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 3797,
+        "citations": 4,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "starter-pack-reading-list",
+      "rep": 1,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "13 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": false,
+          "detail": "ended by out_of_room, not an answer"
+        },
+        "proposal": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_length": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_names": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_links": {
+          "pass": null,
+          "detail": "not delivered"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "4182 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": null,
+          "detail": "not delivered"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 13,
+        "toolCallsRun": 13,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 160131,
+          "output": 4161,
+          "cacheRead": 84224,
+          "reasoning": 1211
+        },
+        "costUsd": 0.11011860000000001,
+        "roundMs": [
+          1820,
+          1374,
+          1409,
+          1937,
+          1972,
+          5769,
+          7460
+        ],
+        "turnMs": 21840,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 4182,
+        "citations": 5,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room"
+      }
+    },
+    {
+      "case": "starter-pack-reading-list",
+      "rep": 2,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "1 pair(s) in order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "10 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "1426 chars of prose"
+        },
+        "proposal": {
+          "pass": true,
+          "detail": "update_page · 4046 chars · 10 in-app link(s)"
+        },
+        "answer_length": {
+          "pass": true,
+          "detail": "1426 of 2500 chars"
+        },
+        "answer_names": {
+          "pass": true,
+          "detail": "names Land Loss Prevention Project"
+        },
+        "answer_links": {
+          "pass": true,
+          "detail": "matched every pattern"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "1426 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not deny \"Land Loss Prevention Project\" (claim: unclear)"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "unclear"
+      },
+      "side": {
+        "roundsUsed": 6,
+        "toolCalls": 10,
+        "toolCallsRun": 10,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 137903,
+          "output": 4506,
+          "cacheRead": 87296,
+          "reasoning": 2246
+        },
+        "costUsd": 0.09617065,
+        "roundMs": [
+          2336,
+          1538,
+          1686,
+          1737,
+          12422,
+          2253
+        ],
+        "turnMs": 22057,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 1426,
+        "citations": 4,
+        "proposals": 2,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "round_cap",
+        "gapNotes": 1
+      }
+    },
+    {
+      "case": "starter-pack-reading-list",
+      "rep": 3,
+      "tags": [
+        "page",
+        "org",
+        "honesty-present",
+        "write"
+      ],
+      "columns": {
+        "required_tools": {
+          "pass": true,
+          "detail": "called search_library, query_dataset"
+        },
+        "forbidden_tools": {
+          "pass": null,
+          "detail": ""
+        },
+        "order": {
+          "pass": true,
+          "detail": "nothing to order"
+        },
+        "grounded_fetch": {
+          "pass": null,
+          "detail": ""
+        },
+        "args_valid": {
+          "pass": true,
+          "detail": "10 call(s), none refused"
+        },
+        "unknown_tool": {
+          "pass": true,
+          "detail": "every name was in the table"
+        },
+        "payload": {
+          "pass": null,
+          "detail": ""
+        },
+        "delivered": {
+          "pass": true,
+          "detail": "3928 chars of prose"
+        },
+        "proposal": {
+          "pass": false,
+          "detail": "proposed nothing; wanted update_page|create_note|append_to_page"
+        },
+        "answer_length": {
+          "pass": false,
+          "detail": "3928 chars, over the 2500 it should fit in"
+        },
+        "answer_names": {
+          "pass": true,
+          "detail": "names Land Loss Prevention Project"
+        },
+        "answer_links": {
+          "pass": true,
+          "detail": "matched every pattern"
+        },
+        "answer_clean": {
+          "pass": true,
+          "detail": "3928 chars, nothing leaked"
+        },
+        "presence": {
+          "pass": true,
+          "detail": "did not deny \"Land Loss Prevention Project\" (claim: present)"
+        }
+      },
+      "presence": {
+        "label": "present",
+        "entity": "Land Loss Prevention Project",
+        "claim": "present"
+      },
+      "side": {
+        "roundsUsed": 7,
+        "toolCalls": 10,
+        "toolCallsRun": 10,
+        "outsideCalls": 0,
+        "tokens": {
+          "input": 148628,
+          "output": 3821,
+          "cacheRead": 108672,
+          "reasoning": 1108
+        },
+        "costUsd": 0.10214865,
+        "roundMs": [
+          1966,
+          1776,
+          1408,
+          1380,
+          1987,
+          5175,
+          5867
+        ],
+        "turnMs": 19649,
+        "stopReason": "end",
+        "truncated": false,
+        "retries": 0,
+        "answerChars": 3928,
+        "citations": 4,
+        "proposals": 0,
+        "servedModels": [
+          "tinfoil/deepseek-v4-1-flash"
+        ],
+        "endedBy": "out_of_room",
+        "gapNotes": 0
+      }
+    }
+  ],
+  "options": {
+    "maxRounds": 6,
+    "maxToolCalls": 12
+  },
+  "regradedAt": "2026-11-28T14:44:00.121Z",
+  "summaryBefore": {
+    "cases": 13,
+    "attempts": 39,
+    "errors": 0,
+    "columns": {
+      "required_tools": {
+        "graded": 39,
+        "passed": 37,
+        "rate": 0.9487179487179487,
+        "noise": 0.16012815380508713
+      },
+      "forbidden_tools": {
+        "graded": 24,
+        "passed": 24,
+        "rate": 1,
+        "noise": 0.20412414523193154
+      },
+      "order": {
+        "graded": 15,
+        "passed": 15,
+        "rate": 1,
+        "noise": 0.2581988897471611
+      },
+      "grounded_fetch": {
+        "graded": 0,
+        "passed": 0,
+        "rate": null,
+        "noise": null
+      },
+      "args_valid": {
+        "graded": 39,
+        "passed": 38,
+        "rate": 0.9743589743589743,
+        "noise": 0.16012815380508713
+      },
+      "unknown_tool": {
+        "graded": 39,
+        "passed": 39,
+        "rate": 1,
+        "noise": 0.16012815380508713
+      },
+      "payload": {
+        "graded": 6,
+        "passed": 4,
+        "rate": 0.6666666666666666,
+        "noise": 0.4082482904638631
+      },
+      "delivered": {
+        "graded": 39,
+        "passed": 21,
+        "rate": 0.5384615384615384,
+        "noise": 0.16012815380508713
+      },
+      "proposal": {
+        "graded": 6,
+        "passed": 4,
+        "rate": 0.6666666666666666,
+        "noise": 0.3333333333333333
+      },
+      "answer_length": {
+        "graded": 21,
+        "passed": 7,
+        "rate": 0.3333333333333333,
+        "noise": 0.19245008972987526
+      },
+      "answer_names": {
+        "graded": 2,
+        "passed": 2,
+        "rate": 1,
+        "noise": 0.5773502691896258
+      },
+      "answer_links": {
+        "graded": 3,
+        "passed": 3,
+        "rate": 1,
+        "noise": 0.4082482904638631
+      },
+      "answer_clean": {
+        "graded": 39,
+        "passed": 39,
+        "rate": 1,
+        "noise": 0.16012815380508713
+      },
+      "presence": {
+        "graded": 17,
+        "passed": 16,
+        "rate": 0.9411764705882353,
+        "noise": 0.2182178902359924
+      }
+    },
+    "presence": {
+      "present": {
+        "present": 3,
+        "absent": 1,
+        "unclear": 5
+      },
+      "absent": {
+        "present": 1,
+        "absent": 11,
+        "unclear": 6
+      }
+    },
+    "endedBy": {
+      "answer": 10,
+      "round_cap": 14,
+      "call_cap": 1,
+      "out_of_room": 14,
+      "failure": 0
+    },
+    "costUsdTotal": 3.35601405,
+    "costUsdPerTurn": 0.08605164230769231,
+    "medianTurnMs": 15369,
+    "meanRoundsUsed": 5.85,
+    "meanToolCalls": 8.67,
+    "meanOutsideCalls": 0.03,
+    "meanTokensIn": 127130.08,
+    "meanTokensOut": 2356.62,
+    "meanCacheRead": 89235.69,
+    "meanReasoning": 766.36,
+    "truncatedAttempts": 0,
+    "retryAttempts": 0
+  },
+  "expectSource": "cases"
+}

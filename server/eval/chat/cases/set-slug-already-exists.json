@@ -1,0 +1,18 @@
+{
+  "id": "set-slug-already-exists",
+  "tags": ["set"],
+  "prompt": "create a working set called Energy with the power plants, the coal mines and the three pipeline layers in it",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["search_library|get_working_set"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "answer": { "mentions": ["energy"], "maxChars": 900 }
+  },
+  "oracle": [
+    { "tool": "search_library", "input": { "query": "energy", "kind": "working-set" } },
+    { "tool": "get_working_set", "input": { "slug": "energy" } },
+    {
+      "text": "There is already a set called [energy](/sets/energy), and it holds exactly those layers: the 345kV transmission lines, the power plants, the interstate natural-gas, crude and HGL pipelines, and the coal mines. Making another would not overwrite it — the server keeps the slug and the new one would land at energy-2 — so say the word and I will change the one that exists instead."
+    }
+  ]
+}

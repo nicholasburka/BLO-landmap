@@ -132,9 +132,32 @@ const availableTabs = computed<Tab[]>(() => {
   return tabs
 })
 
+/** The row a search hit (or any other reference to a thing inside this table)
+ *  named — passed to the table, which highlights it. */
+const rowKey = computed(() => (typeof route.query.row === 'string' ? route.query.row.trim() : ''))
+
 const tab = computed<Tab>(() => {
   const t = route.query.tab
-  return typeof t === 'string' && (availableTabs.value as string[]).includes(t) ? (t as Tab) : 'overview'
+  if (typeof t === 'string' && (availableTabs.value as string[]).includes(t)) return t as Tab
+  // P16-24: `?row=<key>` names a row of this entry's table, so the link opens
+  // on the rows rather than on the overview the reader did not ask for.
+  if (rowKey.value && (availableTabs.value as string[]).includes('data')) return 'data'
+  return 'overview'
+})
+
+/**
+ * P16-24: the column that row key comes from.
+ *
+ * The manifest's `rows` declaration is what made this entry's rows findable;
+ * its `keyColumn` is the column the key was read from. The table cannot see
+ * the manifest, so the entry page — which has it — hands it over. Blank means
+ * the key is a row position, which is what the index falls back to.
+ */
+const rowKeyColumn = computed(() => {
+  const declared = entry.value?.meta.rows
+  if (!declared || typeof declared !== 'object' || Array.isArray(declared)) return ''
+  const column = (declared as Record<string, unknown>).keyColumn
+  return typeof column === 'string' ? column.trim() : ''
 })
 
 /**
@@ -1521,7 +1544,7 @@ async function reloadEntry(): Promise<void> {
         </section>
 
         <section v-else-if="tab === 'data'" class="tab-panel tab-panel--data" data-testid="tab-data">
-          <DatasetView embedded />
+          <DatasetView embedded :row-key-column="rowKeyColumn" />
         </section>
 
         <section v-else-if="tab === 'map'" class="tab-panel" data-testid="tab-map">

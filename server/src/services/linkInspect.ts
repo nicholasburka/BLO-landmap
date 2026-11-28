@@ -15,8 +15,9 @@ import {
   type LinkRole,
   type ProseRead,
 } from './linkPrune.js'
-import type { AnthropicLike, AssistantFailureCode } from './assistantCall.js'
-import type { LookupFn } from '../cli/fetchLink.js'
+import type { AssistantFailureCode } from './assistantCall.js'
+import type { ModelClient } from './modelClient.js'
+import type { LookupFn } from './guardedFetch.js'
 
 /**
  * "What is this link?" (P5-59).
@@ -206,8 +207,8 @@ export interface InspectOptions {
   /** Pause between the tries of an export that is still being prepared.
    *  Tests set it to 0; nothing else passes it. */
   retryDelayMs?: number
-  /** P5-61: the model client for the link prune. Tests pass a stub. */
-  client?: AnthropicLike
+  /** P5-61: the model client for the link prune. Tests pass a fake. */
+  client?: ModelClient
   /** P5-61: whose budget the prune's tokens come out of (P5-41). */
   clientIp?: string
   /** P5-61 test seam: the prune itself. Nothing in the app passes it. */
@@ -2093,7 +2094,25 @@ const DOCUMENT_CONTEXT_MAX = 200
 /** P5-75's four codes, written out here rather than imported: a value import
  *  from `assistantCall` would close a cycle through `askKb`, which imports this
  *  module. The TYPE still comes from the one definition. */
-const PRUNE_ERROR_CODES: AssistantFailureCode[] = ['no-key', 'refused', 'rate-limited', 'model-error']
+/**
+ * The codes a stored prune error can round-trip as.
+ *
+ * A whitelist, so a value in the database that is not one of ours never
+ * reaches a reader as a reason — and therefore a NEW code has to be added
+ * here or it silently reads back as no reason at all. P16-6 added the last
+ * three: a second provider means a paused budget, an unreachable provider and
+ * a timeout are told apart from "the model refused this", which is the
+ * distinction the fallback turns on.
+ */
+const PRUNE_ERROR_CODES: AssistantFailureCode[] = [
+  'no-key',
+  'refused',
+  'rate-limited',
+  'model-error',
+  'provider-budget',
+  'provider-unavailable',
+  'timeout',
+]
 
 export function parseInspection(raw: unknown): Inspection | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
