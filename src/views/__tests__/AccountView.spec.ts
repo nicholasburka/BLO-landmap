@@ -47,7 +47,17 @@ vi.mock('@/lib/account', async importOriginal => {
   return { ...actual, changePassword: vi.fn() }
 })
 
+// RI-3: the reindex card's two network calls, stubbed the same way the token
+// and grant calls above are. Not spread over the real module (unlike the
+// mocks above) — the real module calls registerLogoutHook from useAuth at
+// import time, which the useAuth mock above does not export.
+vi.mock('@/lib/libraryCatalog', () => ({
+  reindexStatus: vi.fn(),
+  requestReindex: vi.fn(),
+}))
+
 import { changePassword, MIN_PASSWORD_LENGTH } from '@/lib/account'
+import { reindexStatus, requestReindex, type ReindexRun } from '@/lib/libraryCatalog'
 import {
   listApiTokens,
   createApiToken,
@@ -68,6 +78,8 @@ const mockedGrants = vi.mocked(listOAuthGrants)
 const mockedRevokeGrant = vi.mocked(revokeOAuthGrant)
 const mockedPending = vi.mocked(getPendingAuthorization)
 const mockedChangePassword = vi.mocked(changePassword)
+const mockedReindexStatus = vi.mocked(reindexStatus)
+const mockedRequestReindex = vi.mocked(requestReindex)
 
 const GRANTS: OAuthGrantSummary[] = [
   {
@@ -111,6 +123,17 @@ const MINTED: MintedApiToken = {
   scopes: ['library:read'],
 }
 
+const DONE_RUN: ReindexRun = {
+  id: 'run-9',
+  state: 'done',
+  actor: 'dev-admin',
+  startedAt: '2026-12-05T10:00:00.000Z',
+  finishedAt: '2026-12-05T10:00:05.000Z',
+  indexed: 42,
+  collisions: 0,
+  error: null,
+}
+
 async function mountView() {
   const w = mount(AccountView)
   await flushPromises()
@@ -137,6 +160,8 @@ beforeEach(() => {
   mockedRevokeGrant.mockReset()
   mockedPending.mockReset()
   mockedChangePassword.mockReset()
+  mockedReindexStatus.mockReset()
+  mockedRequestReindex.mockReset()
   mockedChangePassword.mockResolvedValue({ ok: true, signedOutOthers: 2 })
   mockedList.mockResolvedValue(TOKENS)
   mockedCreate.mockResolvedValue(MINTED)
@@ -144,6 +169,7 @@ beforeEach(() => {
   mockedGrants.mockResolvedValue(GRANTS)
   mockedRevokeGrant.mockResolvedValue(undefined)
   mockedPending.mockResolvedValue(null)
+  mockedReindexStatus.mockResolvedValue(null)
 })
 
 describe('AccountView (P5-50)', () => {
@@ -536,6 +562,85 @@ describe('AccountView — changing your password (P5-76)', () => {
     userRef.value = null
     const w = await mountView()
     expect(w.find('[data-testid="password-form"]').exists()).toBe(false)
+    w.unmount()
+  })
+})
+
+describe('AccountView — Library index (RI-3)', () => {
+  it('is not offered to a non-admin internal user', async () => {
+    userRef.value = { id: 2, username: 'phd', role: 'internal' }
+    const w = await mountView()
+    expect(w.find('[data-testid="reindex-card"]').exists()).toBe(false)
+    expect(mockedReindexStatus).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('shows the never-run line for an admin when no run has ever happened', async () => {
+    const w = await mountView()
+    expect(mockedReindexStatus).toHaveBeenCalledTimes(1)
+    expect(w.get('[data-testid="reindex-card"]').find('h2').text()).toBe('Library index')
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Never run since the API last started')
+    expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('renders the last-run line from a done run loaded on mount', async () => {
+    mockedReindexStatus.mockResolvedValue(DONE_RUN)
+    const w = await mountView()
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe(
+      `Last reindexed ${new Date(DONE_RUN.finishedAt as string).toLocaleString()} by dev-admin · 42 entries`,
+    )
+    w.unmount()
+  })
+
+  it('renders the failed line from a failed run loaded on mount', async () => {
+    mockedReindexStatus.mockResolvedValue({
+      ...DONE_RUN,
+      state: 'failed',
+      error: 'bucket unreachable',
+      indexed: null,
+      collisions: null,
+    })
+    const w = await mountView()
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe(
+      `Failed ${new Date(DONE_RUN.finishedAt as string).toLocaleString()}: bucket unreachable`,
+    )
+    w.unmount()
+  })
+
+  it('disables the button and shows Reindexing… while the run is in flight, then the done line', async () => {
+    let finish!: (run: ReindexRun) => void
+    mockedRequestReindex.mockReturnValue(new Promise<ReindexRun>(resolve => (finish = resolve)))
+    const w = await mountView()
+
+    await w.get('[data-testid="reindex-now"]').trigger('click')
+    expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Reindexing…')
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Reindexing…')
+
+    finish(DONE_RUN)
+    await flushPromises()
+    expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeUndefined()
+    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Reindex now')
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe(
+      `Last reindexed ${new Date(DONE_RUN.finishedAt as string).toLocaleString()} by dev-admin · 42 entries`,
+    )
+    w.unmount()
+  })
+
+  it('shows a rejection as an alert and re-enables the button', async () => {
+    mockedRequestReindex.mockRejectedValue(new Error('bucket unreachable'))
+    const w = await mountView()
+
+    await w.get('[data-testid="reindex-now"]').trigger('click')
+    await flushPromises()
+
+    expect(w.get('[data-testid="reindex-error"]').text()).toBe('bucket unreachable')
+    expect(w.get('[data-testid="reindex-error"]').attributes('role')).toBe('alert')
+    expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeUndefined()
+    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Reindex now')
+    // No run came back, so the status line keeps showing what it showed before.
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Never run since the API last started')
     w.unmount()
   })
 })

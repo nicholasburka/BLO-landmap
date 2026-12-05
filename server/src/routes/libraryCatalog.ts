@@ -1,11 +1,15 @@
-import { Router } from 'express'
-import { requireInternalUser } from '../middleware/requireInternalUser.js'
+import { Router, type Response } from 'express'
+import {
+  REINDEX_TOKEN_ACTOR,
+  requireInternalUser,
+  requireInternalUserOrReindexToken,
+} from '../middleware/requireInternalUser.js'
 import { internalRateLimit } from '../middleware/internalRateLimit.js'
 import { privateNoCache } from '../middleware/privateCache.js'
 import { isLibraryEnabled, writeAudit } from '../services/libraryDb.js'
-import { isBucketEnabled, syncMirror } from '../services/libraryBucket.js'
+import { isBucketEnabled } from '../services/libraryBucket.js'
+import { awaitReindex, currentRun, startReindex } from '../services/reindexRun.js'
 import {
-  reindexCatalog,
   searchCatalog,
   searchCatalogPage,
   CATALOG_SORTS,
@@ -19,7 +23,6 @@ import {
 import { parseSourceMeta } from '../services/sourceMeta.js'
 import { isOrganizationId } from '../services/organizations.js'
 import { isShape, SHAPE_IDS } from '../services/taxonomy.js'
-import { clearTabularCache } from '../services/libraryTabular.js'
 import { patchEntryManifest } from '../services/entryManifest.js'
 import { clearKbIndex } from '../services/kbSearch.js'
 import { dailyBudgetMiddleware } from '../middleware/budget.js'
@@ -70,6 +73,71 @@ export function parseVocabularyFields(
 }
 
 const router = Router()
+
+/** Who the audit log blames for a reindex: the session user, or the machine
+ *  holding the shared token (which has no user row to point at). */
+function reindexActor(res: Response): { userId: number | null; actor: string } {
+  if (res.locals.reindexActor === REINDEX_TOKEN_ACTOR) {
+    return { userId: null, actor: REINDEX_TOKEN_ACTOR }
+  }
+  const user = res.locals.internalUser as { id: number; username: string } | undefined
+  return { userId: user?.id ?? null, actor: user?.username ?? 'unknown' }
+}
+
+/** `?async=1` is what the app and the CLI send; `true` is accepted because it
+ *  is what a hand-written curl tends to carry. */
+function asyncRequested(value: unknown): boolean {
+  return value === '1' || value === 'true'
+}
+
+/**
+ * RI-1: start a reindex, and read how one is going.
+ *
+ * Registered ABOVE the session guard below, with their own guard, because a
+ * machine arriving with `Authorization: Bearer <LIBRARY_REINDEX_TOKEN>` has
+ * no session cookie and would never get past `requireInternalUser`.
+ *
+ * The POST answers 200 { indexed, collisions } by default — fourteen suites
+ * and the dev CLI use it as setup and can wait — and 202 { run, started } for
+ * `?async=1`, which is the only way through a proxy that hangs up at 28
+ * seconds while the server carries on working (the 504 that started this).
+ */
+router.post('/api/library/reindex', requireInternalUserOrReindexToken, internalRateLimit, async (req, res) => {
+  if (!isLibraryEnabled() || !isBucketEnabled()) {
+    res.status(503).json({ error: 'library unavailable' })
+    return
+  }
+  const audit = reindexActor(res)
+  const { run, started } = startReindex(audit.actor)
+  if (asyncRequested(req.query.async)) {
+    void writeAudit({ ...audit, action: 'catalog.reindex', target: run.id, detail: { async: true, started } })
+    res.status(202).json({ run, started })
+    return
+  }
+  // The synchronous answer is the run's own counts, so a caller that arrived
+  // mid-run waits for that run rather than queueing a second walk.
+  const settled = (await awaitReindex()) ?? run
+  if (settled.state !== 'done') {
+    res.status(500).json({ error: 'Internal server error' })
+    return
+  }
+  const { indexed, collisions } = settled
+  void writeAudit({
+    ...audit,
+    action: 'catalog.reindex',
+    target: settled.id,
+    detail: { indexed, collisions, async: false },
+  })
+  res.json({ indexed, collisions })
+})
+
+/** The current or last run of THIS process, or null when it has never run
+ *  one — in-process state, which is why there is no 503 on a disabled
+ *  library here: the honest answer to "how did my reindex go" is the run. */
+router.get('/api/library/reindex', requireInternalUserOrReindexToken, internalRateLimit, privateNoCache, (_req, res) => {
+  res.json({ run: currentRun() })
+})
+
 router.use('/api/library', requireInternalUser)
 
 // P6-34: remediation follows every reindex. Installed here, where the reindex
@@ -316,34 +384,6 @@ router.patch('/api/library/catalog/:slug', async (req, res) => {
     res.json({ entry })
   } catch (err: any) {
     console.error('[library] entry edit failed:', err?.message || err)
-    res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-router.post('/api/library/reindex', internalRateLimit, async (_req, res) => {
-  if (!isLibraryEnabled() || !isBucketEnabled()) {
-    res.status(503).json({ error: 'library unavailable' })
-    return
-  }
-  try {
-    // Reindex doubles as the "resync from bucket" action after an external
-    // push (dev CLI / rclone): refresh the host mirror first so size-changed
-    // files are re-downloaded and deleted files are pruned (P5-13).
-    await syncMirror()
-    const { indexed, collisions } = await reindexCatalog()
-    // Files may have changed behind the running server's back — parsed
-    // tables are re-read on the next request (P5-31 dataset explorer).
-    clearTabularCache()
-    const user = res.locals.internalUser
-    void writeAudit({
-      userId: user?.id ?? null,
-      actor: user?.username ?? 'unknown',
-      action: 'catalog.reindex',
-      detail: { indexed, collisions },
-    })
-    res.json({ indexed, collisions })
-  } catch (err: any) {
-    console.error('[library] reindex failed:', err?.message || err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

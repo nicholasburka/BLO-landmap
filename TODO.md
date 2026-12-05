@@ -1,6 +1,17 @@
 # TODO — as of 2026-11-28 (branch `main` at `a7e109e`, phase 16 committed and deployed)
 
 ## Current Task
+- [ ] **Push → reindex (RI-1..4, 2026-12-05, Nick: "reindexing happens after push or is
+      something you can readily do").** `specs/push-reindex-2026-12-05.md`. Server: async
+      `?async=1` start + `GET /api/library/reindex` status + `LIBRARY_REINDEX_TOKEN` Bearer on
+      the two reindex routes. CLI: `push` ends by reindexing production when `LIBRARY_API_URL`
+      + token are set; standalone `npm run library -- reindex`. App: Account → Library index →
+      Reindex now (admin). Ops: set the token on Railway, deploy the API, update the runbook.
+      Background: the FracTracker data-center and QCEW manufacturing layers were pushed and
+      production was reindexed by hand (504 through the Netlify proxy at ~28 s; the server
+      finished anyway).
+- [ ] **Library homepage: unify "Recently edited" and "Most recent items" (Nick, 2026-12-05).**
+      One list; after the reindex work.
 - [ ] **🔴 Anthropic API credit balance exhausted (2026-11-27 ~15:45 UTC).** The key in
       `server/.env` (and, if it is the same key, Railway production) gets HTTP 400 "Your
       credit balance is too low". Production's assistant is down until topped up at

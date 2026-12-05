@@ -5,7 +5,7 @@
  * the library read tools from outside the browser session, so minting one
  * lives with the account, not inside the library UI.
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '@/composables/useAuth'
 import { changePassword, validatePasswordChange } from '@/lib/account'
@@ -24,6 +24,7 @@ import {
   type OAuthGrantSummary,
   type PendingAuthorization,
 } from '@/lib/apiTokens'
+import { reindexStatus, requestReindex, type ReindexRun } from '@/lib/libraryCatalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -81,6 +82,55 @@ async function submitPasswordChange() {
   }
 }
 
+// --- Library index / reindex (RI-3) ----------------------------------------
+// The button the API lost at the phase 6 cutover, back as an admin-only
+// Account card. `requestReindex` starts the async route and polls for us, so
+// this only has to track "is a run in flight from THIS click" and show
+// whatever run the server last told us about.
+
+const reindexRun = ref<ReindexRun | null>(null)
+const reindexing = ref(false)
+const reindexError = ref<string | null>(null)
+
+/** Disabled/"Reindexing…" covers both: a click made from this tab, and a run
+ *  already in flight (started from the CLI, say) that we picked up on load. */
+const isReindexRunning = computed(() => reindexing.value || reindexRun.value?.state === 'running')
+
+async function loadReindexStatus() {
+  try {
+    reindexRun.value = await reindexStatus()
+  } catch (err) {
+    reindexError.value = friendlyError(err, 'Failed to load the reindex status.')
+  }
+}
+
+function formatRunDate(run: ReindexRun): string {
+  const iso = run.finishedAt ?? run.startedAt
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
+}
+
+const reindexStatusLine = computed(() => {
+  if (isReindexRunning.value) return 'Reindexing…'
+  const run = reindexRun.value
+  if (!run) return 'Never run since the API last started'
+  if (run.state === 'failed') return `Failed ${formatRunDate(run)}: ${run.error}`
+  return `Last reindexed ${formatRunDate(run)} by ${run.actor} · ${run.indexed} entries`
+})
+
+async function runReindexNow() {
+  if (isReindexRunning.value) return
+  reindexing.value = true
+  reindexError.value = null
+  try {
+    reindexRun.value = await requestReindex()
+  } catch (err) {
+    reindexError.value = friendlyError(err, 'Failed to reindex.')
+  } finally {
+    reindexing.value = false
+  }
+}
+
 // --- API tokens -----------------------------------------------------------
 
 const tokens = ref<ApiTokenSummary[]>([])
@@ -117,6 +167,10 @@ onMounted(() => {
     void loadTokens()
     void loadGrants()
     void loadPending()
+  }
+  // The reindex card is admin-only (RI-3); a non-admin's GET would 401.
+  if (internalUser.value?.role === 'admin') {
+    void loadReindexStatus()
   }
 })
 
@@ -273,6 +327,32 @@ function lastUsedLabel(token: ApiTokenSummary): string {
         <button type="button" :disabled="loggingOut" @click="logout">
           {{ loggingOut ? 'Logging out…' : 'Log out' }}
         </button>
+      </div>
+
+      <!-- RI-3: the reindex button the API lost at the phase 6 cutover, back
+           as an admin-only card. The heading stays a plain <h2> like every
+           other one on this page rather than `.blo-type-section` — that
+           class is a small uppercase eyebrow and would fight the account
+           card's own h2 styling below instead of matching it. -->
+      <div v-if="internalUser.role === 'admin'" class="account-card reindex-card" data-testid="reindex-card">
+        <h2>Library index</h2>
+        <p class="token-help">
+          Rebuilds the catalog from the bucket. Run it after a push from the
+          command line.
+        </p>
+        <p class="token-quiet" data-testid="reindex-status">{{ reindexStatusLine }}</p>
+        <button
+          type="button"
+          class="blo-act blo-act--write"
+          :disabled="isReindexRunning"
+          data-testid="reindex-now"
+          @click="runReindexNow"
+        >
+          {{ isReindexRunning ? 'Reindexing…' : 'Reindex now' }}
+        </button>
+        <p v-if="reindexError" class="token-error" role="alert" data-testid="reindex-error">
+          {{ reindexError }}
+        </p>
       </div>
 
       <div v-if="pending" class="account-card consent-card" data-testid="oauth-pending">
@@ -520,7 +600,11 @@ function lastUsedLabel(token: ApiTokenSummary): string {
   color: var(--blo-ink);
 }
 
-.account-card button {
+/* :not(.blo-act) — the reindex button (RI-3) uses the shared `.blo-act
+   .blo-act--write` control vocabulary from base.css and must keep that
+   look; without the exclusion this descendant selector's higher specificity
+   would win and strip its fill. */
+.account-card button:not(.blo-act) {
   padding: 8px 16px;
   font-size: 14px;
   font-weight: 600;
@@ -532,13 +616,24 @@ function lastUsedLabel(token: ApiTokenSummary): string {
   transition: background-color 120ms ease;
 }
 
-.account-card button:hover:not(:disabled) {
+.account-card button:not(.blo-act):hover:not(:disabled) {
   background: rgba(17, 17, 17, 0.04);
 }
 
-.account-card button:disabled {
+.account-card button:not(.blo-act):disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* RI-3: spacing for the reindex card's status line and error, which (unlike
+   every other card here) sit around a `.blo-act` button rather than inside
+   a form. */
+.reindex-card .token-quiet {
+  margin: 0 0 14px;
+}
+
+.reindex-card .token-error {
+  margin: 10px 0 0;
 }
 
 .token-help {
@@ -780,7 +875,7 @@ function lastUsedLabel(token: ApiTokenSummary): string {
     font-size: 15px;
   }
 
-  .account-card button {
+  .account-card button:not(.blo-act) {
     min-height: 44px;
   }
 

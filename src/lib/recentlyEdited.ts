@@ -1,16 +1,11 @@
 /**
- * "Recently edited" — the first block of the landing (P6-5, spec decision
- * "Recently edited").
+ * Edit rows from the audit log — one row per entry, edit actions only
+ * (P6-5; folded into the landing's single "Recently changed" list by
+ * `recentActivity` as of 2026-12-05).
  *
- * One short list, not two: the current user's last three, marked **yours**,
- * then the last few by anyone, with no second heading. Somebody coming back to
- * the knowledge base is nearly always coming back to their own half-finished
- * thing, and a new colleague — who has edited nothing — sees the same block
- * reading as "recently updated by anyone" with no empty state to explain.
- *
- * The catalog cannot answer this: `updatedAt` is the newest object in the
- * bucket with no name on it. The audit log has the name, so the rows come
- * from `GET /api/library/recent-edits` (one row per entry, edit actions only).
+ * The catalog cannot say who changed something: `updatedAt` is the newest
+ * object in the bucket with no name on it. The audit log has the name, so
+ * these rows come from `GET /api/library/recent-edits`.
  */
 import { internalFetch } from './apiBase'
 
@@ -34,10 +29,6 @@ export interface RecentEdit extends EditRow {
   /** Whether to mark it "yours". */
   mine: boolean
 }
-
-/** How many of the person's own edits lead the list, and how long it gets. */
-export const MINE_COUNT = 3
-export const EDITS_TOTAL = 6
 
 /** Asked for more rows than the list shows, because the first few may all be
  *  one person's and the "by anyone" half still has to find something. */
@@ -64,24 +55,4 @@ export async function fetchRecentEdits(limit: number = FETCH_LIMIT): Promise<Edi
       return target ? { at: String(r.at ?? ''), actor: String(r.actor ?? ''), target } : null
     })
     .filter((row): row is EditRow => row !== null)
-}
-
-/**
- * Mine first, then anyone — one list.
- *
- * The rows arrive newest first and already carry one row per entry, so the
- * only work here is the split. An entry the person edited most recently is
- * never repeated in the second half: it is the same thing, and seeing it
- * twice would read as two edits.
- */
-export function recentlyEdited(
-  rows: EditRow[],
-  username: string | null | undefined,
-  { mine = MINE_COUNT, total = EDITS_TOTAL }: { mine?: number; total?: number } = {},
-): RecentEdit[] {
-  const me = (username ?? '').trim()
-  const ownRows = me ? rows.filter(row => row.actor === me).slice(0, mine) : []
-  const taken = new Set(ownRows.map(row => row.target.slug))
-  const others = rows.filter(row => !taken.has(row.target.slug)).slice(0, Math.max(0, total - ownRows.length))
-  return [...ownRows.map(row => ({ ...row, mine: true })), ...others.map(row => ({ ...row, mine: false }))]
 }

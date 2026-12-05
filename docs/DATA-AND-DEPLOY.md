@@ -315,11 +315,45 @@ curl -s "https://map.blacklandownership.com/$js" | grep -c ChatContextView   # 2
    damage** — so the bucket must be right before anyone touches Reindex.
 3. **Merge to `main`.** Netlify rebuilds the frontend; Railway rebuilds the API
    (Root Directory = `server`).
-4. **Reindex in the app.** Data needs no build and no deploy — it is bucket
-   content. Only code changes need a deploy.
+4. **Reindex production.** Data needs no build and no deploy — it is bucket
+   content. Only code changes need a deploy. See "Reindex after a push" below:
+   with the two variables set, `push` does this step for you.
 
-Local `push` reindexes only when `DATABASE_URL` points at the API's Postgres.
-From a laptop it usually does not, so it warns and you press Reindex.
+Local `push` always reindexes **the catalog its `DATABASE_URL` points at** —
+from a laptop that is your local Postgres, never production. Production is
+reindexed through its API route, and only through it (the running host must
+also re-sync its file mirror and drop its caches, which a direct database write
+would skip).
+
+### Reindex after a push (RI-1..4, 2026-12-05)
+
+There is no Reindex button in the main navigation (it went in the phase 6
+cutover); the route is `POST /api/library/reindex`. Three ways to call it:
+
+1. **From `push`, automatically.** Put these in `server/.env` (laptop) or the
+   CI secrets:
+   ```bash
+   LIBRARY_API_URL=https://blo-map-api-production.up.railway.app   # the Railway host, NOT the Netlify proxy
+   LIBRARY_REINDEX_TOKEN=<the value set on the Railway service>
+   ```
+   `push` then ends with `remote catalog reindexed (N entries, Xs)`. Opt out of
+   one push with `--no-remote-reindex`.
+2. **By hand, no push:** `cd server && npm run library -- reindex` (same two
+   variables; without them it reindexes the local catalog instead).
+3. **In the app:** Account → Library index → **Reindex now** (admins). It shows
+   the last run — who, when, how many entries — and polls until done.
+
+Machines authenticate with `Authorization: Bearer $LIBRARY_REINDEX_TOKEN`;
+people with their session. The token is accepted on the two reindex routes
+only, and is switched off entirely when the variable is unset on the server.
+Rotate it with `railway variables --set LIBRARY_REINDEX_TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')`.
+
+Why the Railway host: a synchronous reindex takes ~30 s and the Netlify `/api/*`
+proxy gives up at ~28 s with a **504 while the server finishes anyway**
+(2026-12-05). The CLI and the Account button use `?async=1`, which answers
+`202 { run }` at once; `GET /api/library/reindex` reports the run
+(`running` → `done` with `indexed`, or `failed` with `error`). A start while a
+run is in flight joins it rather than doubling the work.
 
 ### Railway
 
@@ -333,9 +367,11 @@ npm run users -- list
 npm run users -- reset-password <username>
 ```
 
-`reset-password` takes no password argument — it always generates 16 chars of
-base64url and prints it once. There is no "set it to a known string" path short
-of editing the CLI and deploying.
+`reset-password` and `create` prompt for a hidden password; an empty answer
+generates 16 chars of base64url and prints it once. The prompt needs a
+terminal: `railway ssh -- node dist/cli/users.js reset-password nick` (command
+attached) prints only "Postgres store ready" and exits without resetting
+anything (2026-12-05). Open the shell first, then run the command inside it.
 
 Two separate auth surfaces, easily confused:
 - **site gate** — `POST /api/auth`, env `BETA_PASSWORD` / `STAGING_PASSWORD`
@@ -505,7 +541,9 @@ Adding a dataset:
 - [ ] Staging tree holds **only** the new entries
 - [ ] `status` run and **"Changed" section read line by line**
 - [ ] `push`, then verify `status` is clean
-- [ ] Reindex
+- [ ] Reindex production — automatic from `push` when `LIBRARY_API_URL` and
+      `LIBRARY_REINDEX_TOKEN` are set; else `npm run library -- reindex`, or
+      Account → Reindex now. Then check `/api/layers/internal` lists the layer
 
 ---
 
@@ -659,7 +697,8 @@ npm run users -- create <name> --role admin     # prompts twice for a password
 # a weak password is fine HERE and only here — localhost, no exposure
 
 # the catalog starts empty; reindex reads the mirror's manifests
-# in the app: Library → Reindex, or POST /api/library/reindex
+# `npm run demo` indexes at boot; otherwise Account → Reindex now,
+# `npm run library -- reindex`, or POST /api/library/reindex
 ```
 
 The frontend is a separate process — `npm run dev` from the **repo root** (Vite,

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import type { Request, Response, NextFunction } from 'express'
 import { isLibraryEnabled } from '../services/libraryDb.js'
 import { SESSION_COOKIE, csrfHeaderMatches, getSessionUser } from '../services/internalSessions.js'
@@ -58,6 +59,60 @@ export function requireInternalUser(req: Request, res: Response, next: NextFunct
       next()
     })
     .catch(next)
+}
+
+/** What `res.locals.reindexActor` is set to, and what the audit log records,
+ *  when a caller arrives with the shared machine token instead of a session. */
+export const REINDEX_TOKEN_ACTOR = 'reindex-token'
+
+/** `Authorization: Bearer <t>` → t. Null for an absent header or any other
+ *  scheme, so Basic credentials never reach the compare below. */
+function bearerToken(header: string | undefined): string | null {
+  if (typeof header !== 'string') return null
+  const match = /^Bearer +(.+)$/.exec(header.trim())
+  return match ? match[1] : null
+}
+
+/** Constant-time compare. Unequal lengths are a mismatch rather than a throw:
+ *  timingSafeEqual refuses buffers of different sizes, and a probe must not
+ *  be able to find the secret's length by watching which calls error. */
+function tokenMatches(presented: string, configured: string): boolean {
+  const a = Buffer.from(presented, 'utf8')
+  const b = Buffer.from(configured, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/**
+ * The reindex routes' guard (RI-1): one shared secret for machines, or an
+ * internal session like every other /api/library route.
+ *
+ * The token is for callers with no browser and no cookie — the push CLI now,
+ * CI later — so CSRF does not apply to that path: there is no ambient
+ * credential a third-party page could ride. Unset or empty
+ * LIBRARY_REINDEX_TOKEN disables the path entirely rather than opening it.
+ *
+ * A Bearer header that does not match falls through to the session guard and
+ * so ends as the same bare 401 an anonymous request gets. That is deliberate:
+ * the answer must not tell a probing client that a token path exists at all.
+ */
+export function requireInternalUserOrReindexToken(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  const presented = bearerToken(req.headers.authorization)
+  const configured = process.env.LIBRARY_REINDEX_TOKEN
+  if (
+    presented !== null &&
+    typeof configured === 'string' &&
+    configured.length > 0 &&
+    tokenMatches(presented, configured)
+  ) {
+    res.locals.reindexActor = REINDEX_TOKEN_ACTOR
+    next()
+    return
+  }
+  requireInternalUser(req, res, next)
 }
 
 /** Like requireInternalUser, but only for role 'admin'. Non-admins get the

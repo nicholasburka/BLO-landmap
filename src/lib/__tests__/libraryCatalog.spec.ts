@@ -48,6 +48,8 @@ import {
   inspectEntryLink,
   setIngestPlan,
   replicateEntryNow,
+  reindexStatus,
+  type ReindexRun,
 } from '../libraryCatalog'
 import { clearInternalSession } from '@/composables/useAuth'
 import { saveView } from '../views'
@@ -209,16 +211,95 @@ describe('fetchCatalogEntry', () => {
   })
 })
 
-describe('requestReindex', () => {
-  it('POSTs and returns the indexed count', async () => {
-    mockedFetch.mockResolvedValue(jsonResponse({ indexed: 4 }))
-    expect(await requestReindex()).toBe(4)
-    expect(mockedFetch).toHaveBeenCalledWith('/api/library/reindex', { method: 'POST' })
+/** A run row, shaped as the server's RI-1 GET/POST answers. */
+function reindexRun(over: Partial<ReindexRun> = {}): ReindexRun {
+  return {
+    id: 'run-1',
+    state: 'done',
+    actor: 'dev-admin',
+    startedAt: '2026-12-05T10:00:00.000Z',
+    finishedAt: '2026-12-05T10:00:05.000Z',
+    indexed: 42,
+    collisions: 0,
+    error: null,
+    ...over,
+  }
+}
+
+describe('reindexStatus', () => {
+  it('GETs the status route and returns the run', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ run: reindexRun() }))
+    expect(await reindexStatus()).toEqual(reindexRun())
+    expect(mockedFetch).toHaveBeenCalledWith('/api/library/reindex')
   })
 
-  it('throws on failure (e.g. CSRF 403)', async () => {
-    mockedFetch.mockResolvedValue(jsonResponse({ error: 'invalid csrf token' }, 403))
-    await expect(requestReindex()).rejects.toThrow('403')
+  it('returns null when the process has never run one', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ run: null }))
+    expect(await reindexStatus()).toBeNull()
+  })
+
+  it('throws on a non-OK response', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ error: 'unauthorized' }, 401))
+    await expect(reindexStatus()).rejects.toThrow('401')
+  })
+})
+
+describe('requestReindex (RI-3)', () => {
+  const noWait = async () => {}
+
+  it('starts the run async and returns it at once when it is already settled', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ run: reindexRun(), started: true }, 202))
+    const result = await requestReindex({ wait: noWait })
+    expect(result).toEqual(reindexRun())
+    expect(mockedFetch).toHaveBeenCalledWith('/api/library/reindex?async=1', { method: 'POST' })
+    expect(mockedFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('polls the status route every wait() until the run settles', async () => {
+    const running = reindexRun({ state: 'running', finishedAt: null, indexed: null, collisions: null })
+    mockedFetch
+      .mockResolvedValueOnce(jsonResponse({ run: running, started: true }, 202))
+      .mockResolvedValueOnce(jsonResponse({ run: running }))
+      .mockResolvedValueOnce(jsonResponse({ run: reindexRun() }))
+    const waited: number[] = []
+    const result = await requestReindex({ wait: async ms => void waited.push(ms) })
+    expect(result).toEqual(reindexRun())
+    expect(waited).toEqual([2000, 2000])
+    expect(mockedFetch).toHaveBeenCalledTimes(3)
+    expect(mockedFetch.mock.calls[1][0]).toBe('/api/library/reindex')
+    expect(mockedFetch.mock.calls[2][0]).toBe('/api/library/reindex')
+  })
+
+  it('invalidates the catalog cache once the run is done', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ entries: [{ slug: 'a' }] }))
+    await fetchCatalog()
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ run: reindexRun(), started: true }, 202))
+    await requestReindex({ wait: noWait })
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ entries: [{ slug: 'b' }] }))
+    expect((await fetchCatalog()).map(e => e.slug)).toEqual(['b'])
+  })
+
+  it('works with the default wait when the run needs no polling (never actually sleeps)', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ run: reindexRun(), started: true }, 202))
+    expect(await requestReindex()).toEqual(reindexRun())
+  })
+
+  it('throws the server error when the run fails, and does not invalidate the cache', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ entries: [{ slug: 'a' }] }))
+    await fetchCatalog()
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse({ run: reindexRun({ state: 'failed', error: 'bucket unreachable', indexed: null, collisions: null }), started: true }, 202),
+    )
+    await expect(requestReindex({ wait: noWait })).rejects.toThrow('bucket unreachable')
+    // If the cache had been cleared this would come back freshly fetched;
+    // queuing a different answer proves it is still served from memory.
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ entries: [{ slug: 'fresh-if-cache-were-cleared' }] }))
+    expect((await fetchCatalog()).map(e => e.slug)).toEqual(['a'])
+  })
+
+  it('throws reindex failed (<status>) on a non-OK response', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ error: 'invalid csrf token' }, 403))
+    await expect(requestReindex({ wait: noWait })).rejects.toThrow('403')
   })
 })
 
@@ -864,7 +945,20 @@ describe('the catalog cache (P5-89)', () => {
     await fetchCatalogEntry('one')
     expect(mockedFetch).toHaveBeenCalledTimes(2)
 
-    mockedFetch.mockImplementation(async () => jsonResponse({ entry: row('one'), indexed: 1, results: [], slug: 's', name: 'n', fetch: 'queued' }))
+    mockedFetch.mockImplementation(async () =>
+      jsonResponse({
+        entry: row('one'),
+        indexed: 1,
+        results: [],
+        slug: 's',
+        name: 'n',
+        fetch: 'queued',
+        // requestReindex (RI-3) reads `run` off this same shared body — already
+        // settled, so it causes no extra poll call here.
+        run: reindexRun(),
+        started: true,
+      }),
+    )
     await write()
     const afterWrite = mockedFetch.mock.calls.length
 

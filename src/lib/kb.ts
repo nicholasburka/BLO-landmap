@@ -61,17 +61,6 @@ export function kbCounts(entries: CatalogEntry[]): KbCounts {
   }
 }
 
-/** Most recently changed entries first (the catalog's updatedAt is the
- *  newest bucket object per entry); ties keep catalog order. */
-export function recentlyUpdated(entries: CatalogEntry[], limit = 8, kinds?: string[]): CatalogEntry[] {
-  return entries
-    .filter(e => (kinds ? kinds.includes(e.kind) : true) && e.status !== 'archived')
-    .map((e, i) => ({ e, i, t: e.updatedAt ? Date.parse(e.updatedAt) : 0 }))
-    .sort((a, b) => b.t - a.t || a.i - b.i)
-    .slice(0, limit)
-    .map(x => x.e)
-}
-
 /** One row of the "needs attention" panel: a count and where to go fix it. */
 export interface AttentionItem {
   key: string

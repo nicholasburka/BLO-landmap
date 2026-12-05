@@ -666,12 +666,70 @@ export async function fileCatalogEntry(slug: string, updates: FilingUpdates): Pr
   return body.entry as CatalogEntry
 }
 
-export async function requestReindex(): Promise<number> {
-  const res = await internalFetch('/api/library/reindex', { method: 'POST' })
+/**
+ * RI-3: the server's run record for a reindex — the current one, mid-flight,
+ * or the last one to finish. Mirrors the server's ReindexRun
+ * (server/src/services/reindexRun.ts); kept in sync by hand.
+ */
+export interface ReindexRun {
+  id: string
+  state: 'running' | 'done' | 'failed'
+  actor: string
+  startedAt: string
+  finishedAt: string | null
+  indexed: number | null
+  collisions: number | null
+  error: string | null
+}
+
+/** Shared by `requestReindex`'s start call and its polls: both read `{ run }`
+ *  off the body and fail the same way on a non-OK response. */
+async function reindexRunFrom(res: Response): Promise<ReindexRun | null> {
   if (!res.ok) throw new Error(`reindex failed (${res.status})`)
-  invalidateCatalogCache()
   const body = await res.json()
-  return body.indexed as number
+  return (body.run ?? null) as ReindexRun | null
+}
+
+/** The current or most recently finished reindex — null if the API process
+ *  has never run one. */
+export async function reindexStatus(): Promise<ReindexRun | null> {
+  const res = await internalFetch('/api/library/reindex')
+  return reindexRunFrom(res)
+}
+
+export interface RequestReindexOptions {
+  /** Test seam: replaces the 2s wait between polls, so a spec never sleeps. */
+  wait?: (ms: number) => Promise<void>
+}
+
+const REINDEX_POLL_MS = 2000
+
+function defaultWait(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+/**
+ * Start a reindex and wait for it to settle.
+ *
+ * Starts in the background (`?async=1`) and polls `GET /api/library/reindex`
+ * every 2s until the run is no longer `running` — joining a run already in
+ * flight on another request works the same way, since the start call answers
+ * with that run rather than a new one. The catalog cache is only ever stale
+ * after a reindex that actually finished, so it is dropped on `done` and left
+ * alone on `failed`.
+ */
+export async function requestReindex(options: RequestReindexOptions = {}): Promise<ReindexRun> {
+  const wait = options.wait ?? defaultWait
+  const res = await internalFetch('/api/library/reindex?async=1', { method: 'POST' })
+  let run = await reindexRunFrom(res)
+  while (run && run.state === 'running') {
+    await wait(REINDEX_POLL_MS)
+    run = await reindexStatus()
+  }
+  if (!run) throw new Error('reindex failed (no run)')
+  if (run.state === 'failed') throw new Error(run.error || 'reindex failed')
+  invalidateCatalogCache()
+  return run
 }
 
 /** Download URL for one file of an entry (P5-25). A plain link works: the

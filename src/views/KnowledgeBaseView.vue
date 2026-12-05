@@ -7,8 +7,8 @@
  * the landing no longer has to be a menu. It is a short answer to "what has
  * been happening, and what is in here":
  *
- *   1 recently edited   2 pinned items   3 the three resources, with counts
- *   4 the most recent items   5 admin only, last: needs attention, what happened
+ *   1 recently changed   2 pinned items   3 the three resources, with counts
+ *   4 admin only, last: needs attention, what happened
  *
  * One column, in that order, on every width — the spec's order is the reading
  * order, and a second column would only decide it for the reader.
@@ -31,14 +31,15 @@ import { fetchCatalog, type CatalogEntry } from '@/lib/libraryCatalog'
 import { fetchKbConfig, KB_CONFIG_DEFAULTS, type KbConfig } from '@/lib/kbConfig'
 import { fetchPlaceReports } from '@/lib/placeReport'
 import { publicLayers } from '@/lib/publicLayers'
-import { kbCounts, recentlyUpdated, attentionItems, entryHref, kindLabel, relativeTime } from '@/lib/kb'
-import { fetchRecentEdits, recentlyEdited, type EditRow, type RecentEdit } from '@/lib/recentlyEdited'
+import { kbCounts, attentionItems, kindLabel, relativeTime } from '@/lib/kb'
+import { fetchRecentEdits, type EditRow } from '@/lib/recentlyEdited'
+import { recentActivity, type RecentRow } from '@/lib/recentActivity'
 import { firstRunVisible } from '@/lib/firstRun'
 import { categoryLabel } from '@/config/taxonomy'
 
 /**
  * UX audit 2026-11-27, finding 4: the initiative hero and the checklist put
- * "Recently edited" — the point of the page — at y = 882 of a 900px screen.
+ * "Recently changed" — the point of the page — at y = 882 of a 900px screen.
  * On a first visit the hero is whole; from the second it is one line, with
  * Details bringing it back for the visit. Per browser, like the checklist.
  */
@@ -140,9 +141,10 @@ onMounted(() => {
 const counts = computed(() => kbCounts(entries.value))
 const attention = computed(() => attentionItems(entries.value))
 
-/** The one list: mine first and marked, then the last few by anyone. */
-const recentEdits = computed<RecentEdit[]>(() =>
-  recentlyEdited(edits.value, internalUser.value?.username ?? null),
+/** The one "what changed" list: catalog pushes and audited edits merged,
+ *  newest first, with the person's own latest changes hoisted and marked. */
+const recent = computed<RecentRow[]>(() =>
+  recentActivity(entries.value, edits.value, internalUser.value?.username ?? null),
 )
 
 /** Public county layers ship in the bundle, so the Datasets tile needs no
@@ -174,9 +176,6 @@ const tiles = computed(() => [
   },
 ])
 
-/** Five of anything, by when it last changed. */
-const mostRecent = computed(() => recentlyUpdated(entries.value, 5))
-
 /** Zero is a fact; zero-because-we-have-not-loaded-yet is not. */
 const countsReady = computed(() => !loading.value && !error.value)
 function tally(value: number): string {
@@ -184,12 +183,12 @@ function tally(value: number): string {
 }
 
 /** An empty list after a failed request is not an empty library. Reindex is
- *  an admin button in the section below, so only an admin is told to press it
- *  (P5-73). */
+ *  the admin-only "Library index" card on the Account page (RI-3), so only an
+ *  admin is told to run it (P5-73). */
 const recentNote = computed(() => {
   if (error.value) return 'Nothing to show — the library did not load.'
   return isAdmin.value
-    ? 'Nothing here yet. Add a page, drop a file, or push a dataset and press Reindex.'
+    ? 'Nothing here yet. Add a page, drop a file, or push a dataset and reindex from Account.'
     : 'Nothing here yet. Add a page or drop a file.'
 })
 </script>
@@ -209,22 +208,17 @@ const recentNote = computed(() => {
       <InitiativePanel :initiative="config.initiative" :links="config.links" :loading="configLoading" :compact="heroCompact" />
 
       <div class="kb-blocks" data-testid="kb-blocks">
-        <!-- 1. Recently edited: yours first, then the team's. One list. -->
-        <section class="block" data-testid="kb-recent-edited">
-          <h2 class="blo-type-section">Recently edited</h2>
-          <p v-if="editsLoading" class="state-note">Loading…</p>
-          <p v-else-if="editsError" class="state-note error">{{ editsError }}</p>
-          <ul v-else-if="recentEdits.length" class="row-list" data-testid="kb-edits">
-            <li v-for="row in recentEdits" :key="row.target.slug">
-              <RouterLink :to="row.target.href" class="row-link">{{ row.target.title }}</RouterLink>
-              <span class="row-meta">
-                <span v-if="row.mine" class="yours" data-testid="kb-edit-yours">yours</span>
-                <template v-else>{{ row.actor }}</template>
-                · {{ relativeTime(row.at) }}
-              </span>
-            </li>
-          </ul>
-          <p v-else class="state-note">Nothing edited yet.</p>
+        <!-- 1. Recently changed: catalog pushes and audited edits, one list. -->
+        <section class="block" data-testid="kb-recent-block">
+          <h2 class="blo-type-section">Recently changed</h2>
+          <p v-if="loading || editsLoading" class="state-note">Loading…</p>
+          <template v-else>
+            <p v-if="editsError" class="state-note error">{{ editsError }}</p>
+            <ul v-if="recent.length" class="row-list" data-testid="kb-recent">
+              <li v-for="row in recent" :key="`${row.kind}:${row.slug}`"><RouterLink :to="row.href" class="row-link">{{ row.title }}</RouterLink><span class="row-meta">{{ kindLabel(row.kind) }}<template v-if="knownCategory(row.category)"> · {{ knownCategory(row.category) }}</template><template v-if="row.mine"> · <span class="yours" data-testid="kb-edit-yours">yours</span></template><template v-else-if="row.actor"> · {{ row.actor }}</template> · {{ relativeTime(row.at) }}</span></li>
+            </ul>
+            <p v-else class="state-note">{{ recentNote }}</p>
+          </template>
         </section>
 
         <!-- 2. Pinned items: what the team decided is worth keeping at hand. -->
@@ -249,19 +243,6 @@ const recentNote = computed(() => {
             </RouterLink>
           </div>
         </section>
-
-        <!-- 4. The most recent items of any kind. -->
-        <section class="block" data-testid="kb-recent-block">
-          <h2 class="blo-type-section">Most recent items</h2>
-          <p v-if="loading" class="state-note">Loading…</p>
-          <ul v-else-if="mostRecent.length" class="row-list" data-testid="kb-recent">
-            <li v-for="e in mostRecent" :key="`${e.kind}:${e.slug}`">
-              <RouterLink :to="entryHref(e)" class="row-link">{{ e.title }}</RouterLink>
-              <span class="row-meta">{{ kindLabel(e.kind) }}<template v-if="knownCategory(e.category)"> · {{ knownCategory(e.category) }}</template><template v-if="e.updatedAt"> · {{ relativeTime(e.updatedAt) }}</template></span>
-            </li>
-          </ul>
-          <p v-else class="state-note">{{ recentNote }}</p>
-        </section>
       </div>
 
       <!-- Seen once, by one person, and never again (P5-43). Below what
@@ -269,7 +250,7 @@ const recentNote = computed(() => {
            the team's last edits off the first screen for everyone else. -->
       <FirstRunChecklist v-if="firstRunVisible" />
 
-      <!-- 5. The admin's own view of the place, last and only for an admin. -->
+      <!-- 4. The admin's own view of the place, last and only for an admin. -->
       <section v-if="isAdmin" class="kb-admin" data-testid="kb-admin">
         <AttentionPanel :items="attention" :loading="loading" />
         <ActivityFeed />

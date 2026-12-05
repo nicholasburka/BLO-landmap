@@ -11,7 +11,7 @@ process.env.SESSION_HMAC_SECRET =
 const { initLibraryDb, closeLibraryDb, libraryQuery } = await import('../services/libraryDb.js')
 const { initLibraryBucket, closeLibraryBucket } = await import('../services/libraryBucket.js')
 const { getCatalogEntry } = await import('../services/libraryCatalog.js')
-const { pullLibrary, pushLibrary, statusLibrary } = await import('./library.js')
+const { pullLibrary, pushLibrary, statusLibrary, remoteReindex, remoteReindexTarget } = await import('./library.js')
 const { FakeS3 } = await import('../testutils/fakeS3.js')
 
 /**
@@ -351,5 +351,152 @@ describe('derived text is the server\'s, not the dev folder\'s (P5-46)', () => {
     expect(result.remoteStrays).toEqual([])
     expect(result.deleted).toEqual([])
     expect(fake.objects.has(DERIVED)).toBe(true)
+  })
+})
+
+/**
+ * RI-2: the push CLI telling a RUNNING api to reindex.
+ *
+ * Every case drives a scripted `fetchImpl` with `pollMs: 0`, so the poll loop
+ * is exercised without a timer deciding the outcome — the rule from
+ * docs/TESTING.md that a test must never sleep its way to a conclusion.
+ */
+
+type ReindexState = 'running' | 'done' | 'failed'
+
+function run(state: ReindexState, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'run-1',
+    state,
+    actor: 'reindex-token',
+    startedAt: '2026-12-05T00:00:00.000Z',
+    finishedAt: state === 'running' ? null : '2026-12-05T00:00:09.000Z',
+    indexed: null,
+    collisions: null,
+    error: null,
+    ...extra,
+  }
+}
+
+const jsonResponse = (body: unknown, status = 200) => () =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+/** Answers from a scripted sequence and records what it was asked for. */
+function scriptedFetch(
+  responses: (() => Response)[],
+): typeof fetch & { urls: string[]; inits: RequestInit[] } {
+  const urls: string[] = []
+  const inits: RequestInit[] = []
+  const f = async (input: string | URL | Request, init?: RequestInit) => {
+    urls.push(String(input))
+    inits.push(init ?? {})
+    const next = responses.shift()
+    if (!next) throw new Error(`scriptedFetch: no response left for ${String(input)}`)
+    return next()
+  }
+  return Object.assign(f as unknown as typeof fetch, { urls, inits })
+}
+
+const TARGET = { apiUrl: 'https://blo-map-api-production.up.railway.app', token: 'tok-123' }
+
+describe('remoteReindex', () => {
+  it('starts async, polls the status route until done, and returns the run', async () => {
+    const fetchImpl = scriptedFetch([
+      jsonResponse({ run: run('running'), started: true }, 202),
+      jsonResponse({ run: run('running') }),
+      jsonResponse({ run: run('done', { indexed: 42, collisions: 1 }) }),
+    ])
+    const logs: string[] = []
+
+    const result = await remoteReindex({ ...TARGET, fetchImpl, pollMs: 0, log: s => logs.push(s) })
+
+    expect(result).toMatchObject({ id: 'run-1', state: 'done', indexed: 42 })
+    expect(fetchImpl.urls).toEqual([
+      `${TARGET.apiUrl}/api/library/reindex?async=1`,
+      `${TARGET.apiUrl}/api/library/reindex`,
+      `${TARGET.apiUrl}/api/library/reindex`,
+    ])
+    expect(fetchImpl.inits[0].method).toBe('POST')
+    expect(fetchImpl.inits[1].method).toBeUndefined() // GET
+    for (const init of fetchImpl.inits) {
+      expect(init.headers).toEqual({ Authorization: 'Bearer tok-123', Accept: 'application/json' })
+    }
+    expect(logs.some(l => /reindex/i.test(l))).toBe(true)
+  })
+
+  it('strips a trailing slash off LIBRARY_API_URL rather than asking for a double one', async () => {
+    const fetchImpl = scriptedFetch([jsonResponse({ run: run('done', { indexed: 3 }) }, 202)])
+    const result = await remoteReindex({ ...TARGET, apiUrl: `${TARGET.apiUrl}/`, fetchImpl, pollMs: 0 })
+    expect(result.indexed).toBe(3)
+    expect(fetchImpl.urls).toEqual([`${TARGET.apiUrl}/api/library/reindex?async=1`])
+  })
+
+  it('throws the remote run’s own error when the run failed', async () => {
+    const fetchImpl = scriptedFetch([
+      jsonResponse({ run: run('running'), started: true }, 202),
+      jsonResponse({ run: run('failed', { error: 'library bucket is not initialized' }) }),
+    ])
+    await expect(remoteReindex({ ...TARGET, fetchImpl, pollMs: 0 })).rejects.toThrow(
+      /library bucket is not initialized/,
+    )
+  })
+
+  it('reports the status and a body excerpt when the request itself is refused', async () => {
+    const fetchImpl = scriptedFetch([() => new Response('{"error":"unauthorized"}', { status: 401 })])
+    await expect(remoteReindex({ ...TARGET, fetchImpl, pollMs: 0 })).rejects.toThrow(
+      'reindex request failed (401): {"error":"unauthorized"}',
+    )
+  })
+
+  it('caps the excerpt so an HTML error page cannot become the error message', async () => {
+    const fetchImpl = scriptedFetch([() => new Response('x'.repeat(5000), { status: 504 })])
+    const err = await remoteReindex({ ...TARGET, fetchImpl, pollMs: 0 }).catch((e: Error) => e)
+    expect((err as Error).message).toBe(`reindex request failed (504): ${'x'.repeat(200)}`)
+  })
+
+  it('refuses a body that is not a run at all (a proxy’s JSON is still not a run)', async () => {
+    const fetchImpl = scriptedFetch([
+      jsonResponse({ run: run('running') }, 202),
+      () => new Response('<html>Gateway Timeout</html>', { status: 200 }),
+    ])
+    await expect(remoteReindex({ ...TARGET, fetchImpl, pollMs: 0 })).rejects.toThrow(
+      /reindex request failed \(200\)/,
+    )
+  })
+
+  it('gives up with an error naming the timeout, leaving the remote run alone', async () => {
+    const fetchImpl = scriptedFetch([
+      jsonResponse({ run: run('running'), started: true }, 202),
+      jsonResponse({ run: run('running') }),
+    ])
+    await expect(
+      remoteReindex({ ...TARGET, fetchImpl, pollMs: 0, timeoutMs: 0 }),
+    ).rejects.toThrow(/did not finish within 0s/)
+    expect(fetchImpl.urls).toHaveLength(2) // one start, one poll, then stop
+  })
+})
+
+describe('remoteReindexTarget', () => {
+  const saved = { url: process.env.LIBRARY_API_URL, token: process.env.LIBRARY_REINDEX_TOKEN }
+  afterEach(() => {
+    process.env.LIBRARY_API_URL = saved.url
+    process.env.LIBRARY_REINDEX_TOKEN = saved.token
+    if (saved.url === undefined) delete process.env.LIBRARY_API_URL
+    if (saved.token === undefined) delete process.env.LIBRARY_REINDEX_TOKEN
+  })
+
+  it('needs both variables: a URL with no token cannot get past the route guard', () => {
+    process.env.LIBRARY_API_URL = 'https://api.example'
+    delete process.env.LIBRARY_REINDEX_TOKEN
+    expect(remoteReindexTarget()).toBeNull()
+
+    process.env.LIBRARY_REINDEX_TOKEN = '   '
+    expect(remoteReindexTarget()).toBeNull()
+
+    process.env.LIBRARY_REINDEX_TOKEN = 'tok-123'
+    expect(remoteReindexTarget()).toEqual({ apiUrl: 'https://api.example', token: 'tok-123' })
+
+    delete process.env.LIBRARY_API_URL
+    expect(remoteReindexTarget()).toBeNull()
   })
 })

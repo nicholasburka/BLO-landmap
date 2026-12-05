@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   kbCounts,
-  recentlyUpdated,
   entryHref,
   kindLabel,
   relativeTime,
@@ -48,11 +47,6 @@ describe('kb helpers (UX pass)', () => {
 
   it('counts by kind, queue, ideas, and the data sources we only index', () => {
     expect(kbCounts(entries)).toEqual({ pages: 1, datasets: 1, documents: 2, notes: 1, views: 1, queue: 1, ideas: 1, sources: 2 })
-  })
-
-  it('orders recently updated by updatedAt, skips archived, honours kind filters and limits', () => {
-    expect(recentlyUpdated(entries).map(x => x.slug)).toEqual(['orgs', 'hub', 'plan', 'drop', 'idea', 'v', 'epa-npl', 'fema-nfhl'])
-    expect(recentlyUpdated(entries, 2, ['wiki', 'document']).map(x => x.slug)).toEqual(['hub', 'plan'])
   })
 
   it('routes pages and views to their own routes, everything else to the entry hub', () => {

@@ -122,7 +122,7 @@ describe('KnowledgeBaseView — the front door (P6-5)', () => {
   it('lays the page out in the spec order, one column', async () => {
     mockedConfig.mockResolvedValue(config({ pinned: [{ slug: 'plan', kind: 'document', title: 'The 5-5-5 plan', category: 'strategy', description: '', href: '/library/plan' }] }))
     const w = await mountAt()
-    expect(blocks(w)).toEqual(['kb-recent-edited', 'kb-pinned', 'kb-counts', 'kb-recent-block'])
+    expect(blocks(w)).toEqual(['kb-recent-block', 'kb-pinned', 'kb-counts'])
     // The admin's own view comes after all of them.
     const order = w.findAll('[data-testid="kb-blocks"], [data-testid="kb-admin"]').map(b => b.attributes('data-testid'))
     expect(order).toEqual(['kb-blocks', 'kb-admin'])
@@ -130,7 +130,7 @@ describe('KnowledgeBaseView — the front door (P6-5)', () => {
 
   it('leaves the pinned block out entirely when nothing is pinned', async () => {
     const w = await mountAt()
-    expect(blocks(w)).toEqual(['kb-recent-edited', 'kb-counts', 'kb-recent-block'])
+    expect(blocks(w)).toEqual(['kb-recent-block', 'kb-counts'])
   })
 
   it('draws no library strip of its own — the shell draws it once, in one place (UX audit 2026-11-27)', async () => {
@@ -164,7 +164,7 @@ describe('KnowledgeBaseView — the front door (P6-5)', () => {
   })
 })
 
-describe('recently edited (P6-5)', () => {
+describe('recently changed — one list (2026-12-05)', () => {
   const FEED: EditRow[] = [
     edit('field-notes', 'dev', '2026-09-23T12:00:00Z'),
     edit('funding', 'nick', '2026-09-23T11:00:00Z'),
@@ -175,66 +175,122 @@ describe('recently edited (P6-5)', () => {
     edit('home', 'omar', '2026-09-23T06:00:00Z'),
   ]
 
-  it('is ONE list: my last three marked "yours", then the last few by anyone', async () => {
+  it('hoists my last three edits first and marks them, then the rest newest-first — a pushed dataset nobody edited included', async () => {
+    // The pushed dataset has no edit at all, and a later time than every edit
+    // in the feed — it must still land right after "mine", ahead of anyone
+    // else's edit, and name no one.
+    mocked.mockResolvedValue([e({ slug: 'pushed', kind: 'dataset', title: 'Pushed dataset', updatedAt: '2026-09-23T13:00:00Z' })])
     mockedEdits.mockResolvedValue(FEED)
     const w = await mountAt()
-    expect(w.findAll('[data-testid="kb-edits"] a').map(a => a.text())).toEqual([
+    expect(w.findAll('[data-testid="kb-recent"] a').map(a => a.text())).toEqual([
       'field-notes',
       'organizations',
       'seed-catalog',
+      'Pushed dataset',
       'funding',
       'evidence-base',
       'why-five-million',
+      'home',
     ])
     // Exactly three are mine, and they are the first three.
-    const marks = w.findAll('[data-testid="kb-edits"] li').map(li => li.find('[data-testid="kb-edit-yours"]').exists())
-    expect(marks).toEqual([true, true, true, false, false, false])
+    const marks = w.findAll('[data-testid="kb-recent"] li').map(li => li.find('[data-testid="kb-edit-yours"]').exists())
+    expect(marks).toEqual([true, true, true, false, false, false, false, false])
     // No second heading — one list, as the spec decided.
-    expect(w.findAll('[data-testid="kb-recent-edited"] h2')).toHaveLength(1)
+    expect(w.findAll('[data-testid="kb-recent-block"] h2')).toHaveLength(1)
+    expect(rowTexts(w, 'kb-recent')[3]).not.toMatch(/dev|nick|omar/)
   })
 
-  it('names whoever else made the edit', async () => {
-    mockedEdits.mockResolvedValue(FEED)
-    const w = await mountAt()
-    expect(rowTexts(w, 'kb-edits')[3]).toContain('nick')
-    expect(rowTexts(w, 'kb-edits')[0]).toContain('yours')
-    expect(rowTexts(w, 'kb-edits')[0]).not.toContain('dev')
-  })
-
-  it('is just "recently updated by anyone" for a new colleague', async () => {
+  it('is just newest-first with no "yours" for a newcomer', async () => {
     roleRef.value = { username: 'newcomer', role: 'internal' }
+    mocked.mockResolvedValue([])
     mockedEdits.mockResolvedValue(FEED)
     const w = await mountAt()
     expect(w.find('[data-testid="kb-edit-yours"]').exists()).toBe(false)
-    expect(w.findAll('[data-testid="kb-edits"] a').map(a => a.text())).toEqual([
+    expect(w.findAll('[data-testid="kb-recent"] a').map(a => a.text())).toEqual([
       'field-notes',
       'funding',
       'organizations',
       'evidence-base',
       'seed-catalog',
       'why-five-million',
+      'home',
     ])
   })
 
+  it('names the kind, the actor for someone else’s edit, and the relative time', async () => {
+    // Hours-ago, not fixed dates: `relativeTime` reads the real clock, so a
+    // fixed fixture would stop saying "ago" once it aged past 14 days.
+    const now = Date.now()
+    const hoursAgo = (h: number) => new Date(now - h * 3600_000).toISOString()
+    mocked.mockResolvedValue([])
+    mockedEdits.mockResolvedValue([edit('field-notes', 'dev', hoursAgo(1)), edit('funding', 'nick', hoursAgo(2))])
+    const w = await mountAt()
+    // funding is nick's edit, not dev's (the signed-in user).
+    expect(rowTexts(w, 'kb-recent')[1]).toContain('page')
+    expect(rowTexts(w, 'kb-recent')[1]).toContain('nick')
+    expect(rowTexts(w, 'kb-recent')[1]).toMatch(/ago|just now/)
+    expect(rowTexts(w, 'kb-recent')[0]).toContain('yours')
+    expect(rowTexts(w, 'kb-recent')[0]).not.toContain('dev')
+  })
+
+  it('does not name the editor once the catalog has moved on since their edit', async () => {
+    mocked.mockResolvedValue([e({ slug: 'coal-mines', kind: 'dataset', title: 'Coal mines', updatedAt: '2026-09-23T13:00:00Z' })])
+    mockedEdits.mockResolvedValue([edit('coal-mines', 'maria', '2026-01-01T00:00:00Z', 'dataset')])
+    const w = await mountAt()
+    const row = rowTexts(w, 'kb-recent')[0]
+    expect(row).toContain('Coal mines')
+    expect(row).not.toContain('maria')
+  })
+
   it('links each row at the entry it names', async () => {
+    mocked.mockResolvedValue([])
     mockedEdits.mockResolvedValue(FEED)
     const w = await mountAt()
-    expect(w.findAll('[data-testid="kb-edits"] a').map(a => a.attributes('href'))).toContain('/library/organizations')
-    expect(w.findAll('[data-testid="kb-edits"] a').map(a => a.attributes('href'))).toContain('/wiki/funding')
+    expect(w.findAll('[data-testid="kb-recent"] a').map(a => a.attributes('href'))).toContain('/library/organizations')
+    expect(w.findAll('[data-testid="kb-recent"] a').map(a => a.attributes('href'))).toContain('/wiki/funding')
   })
 
-  it('says so plainly when nothing has been edited', async () => {
+  it('says so plainly when nothing has changed', async () => {
+    mocked.mockResolvedValue([])
     const w = await mountAt()
-    expect(w.get('[data-testid="kb-recent-edited"]').text()).toContain('Nothing edited yet')
+    expect(w.get('[data-testid="kb-recent-block"]').text()).toContain('Nothing here yet')
   })
 
-  it('says what went wrong without leaking the status code, and leaves the rest of the page alone', async () => {
+  it('only tells an admin to reindex from Account — it is an admin-only card (P5-73, RI-3)', async () => {
+    mocked.mockResolvedValue([])
+    roleRef.value = { username: 'boss', role: 'admin' }
+    const admin = await mountAt()
+    expect(admin.get('[data-testid="kb-recent-block"]').text()).toContain(
+      'Add a page, drop a file, or push a dataset and reindex from Account.',
+    )
+
+    roleRef.value = { username: 'phd', role: 'internal' }
+    const member = await mountAt()
+    const note = member.get('[data-testid="kb-recent-block"]').text()
+    expect(note).toContain('Add a page or drop a file.')
+    expect(note).not.toContain('reindex')
+  })
+
+  it('keeps the catalog rows and says what went wrong without leaking the status code', async () => {
+    mocked.mockResolvedValue([e({ slug: 'pushed', kind: 'dataset', title: 'Pushed dataset', updatedAt: '2026-09-23T13:00:00Z' })])
     mockedEdits.mockRejectedValue(new Error('recent edits request failed (503)'))
     const w = await mountAt()
-    const block = w.get('[data-testid="kb-recent-edited"]').text()
+    const block = w.get('[data-testid="kb-recent-block"]').text()
     expect(block).toContain('Recent edits did not load')
     expect(block).not.toContain('503')
+    // A failed edits feed must not empty the list — the catalog's own rows still render.
+    expect(w.findAll('[data-testid="kb-recent"] a').map(a => a.text())).toEqual(['Pushed dataset'])
     expect(w.findAll('[data-testid="kb-tiles"] .tile')).toHaveLength(3)
+  })
+
+  it('says nothing for a category the vocabulary has no word for — the kind already said it', async () => {
+    mocked.mockResolvedValue([
+      e({ slug: 'rd', kind: 'working-set', title: 'Redevelopment dashboard', category: 'working-sets', updatedAt: '2026-10-13T00:00:00Z' }),
+    ])
+    const w = await mountAt()
+    const meta = w.get('[data-testid="kb-recent"] .row-meta').text().replace(/\s+/g, ' ')
+    expect(meta).toContain('working set')
+    expect(meta).not.toContain('working-sets')
   })
 })
 
@@ -305,48 +361,6 @@ describe('pinned items (P6-5)', () => {
   })
 })
 
-describe('most recent items (P6-5)', () => {
-  it('shows five of any kind, newest first, whatever order the catalog returns', async () => {
-    mocked.mockResolvedValue([
-      e({ slug: 'dataset-first', kind: 'dataset', title: 'Held dataset', updatedAt: '2026-01-01T00:00:00Z' }),
-      e({ slug: 'old-page', kind: 'wiki', title: 'Old page', updatedAt: '2026-05-01T00:00:00Z' }),
-      e({ slug: 'newest-doc', kind: 'document', title: 'Newest document', updatedAt: '2026-09-06T00:00:00Z' }),
-      e({ slug: 'a-view', kind: 'view', title: 'A saved view', updatedAt: '2026-09-05T00:00:00Z' }),
-      e({ slug: 'a-note', kind: 'note', title: 'A note', status: 'open', updatedAt: '2026-09-04T00:00:00Z' }),
-      e({ slug: 'a-source', kind: 'source', title: 'A source', updatedAt: '2026-09-03T00:00:00Z' }),
-    ])
-    const w = await mountAt()
-    expect(w.findAll('[data-testid="kb-recent"] a').map(a => a.text())).toEqual([
-      'Newest document',
-      'A saved view',
-      'A note',
-      'A source',
-      'Old page',
-    ])
-  })
-
-  it('says so plainly when there is nothing in the library yet', async () => {
-    mocked.mockResolvedValue([])
-    const w = await mountAt()
-    expect(w.get('[data-testid="kb-recent-block"]').text()).toContain('Nothing here yet')
-  })
-
-  it('only tells an admin to press Reindex — it is an admin button (P5-73)', async () => {
-    mocked.mockResolvedValue([])
-    roleRef.value = { username: 'boss', role: 'admin' }
-    const admin = await mountAt()
-    expect(admin.get('[data-testid="kb-recent-block"]').text()).toContain(
-      'Add a page, drop a file, or push a dataset and press Reindex.',
-    )
-
-    roleRef.value = { username: 'phd', role: 'internal' }
-    const member = await mountAt()
-    const note = member.get('[data-testid="kb-recent-block"]').text()
-    expect(note).toContain('Add a page or drop a file.')
-    expect(note).not.toContain('Reindex')
-  })
-})
-
 describe('the first-run checklist on the landing', () => {
   it('sits above the list on a first day, and points at the new surfaces', async () => {
     localStorage.clear()
@@ -363,7 +377,7 @@ describe('the first-run checklist on the landing', () => {
     ])
     // It is not one of the spec's blocks — it is above them, and gone for
     // good once it is finished.
-    expect(blocks(w)).toEqual(['kb-recent-edited', 'kb-counts', 'kb-recent-block'])
+    expect(blocks(w)).toEqual(['kb-recent-block', 'kb-counts'])
   })
 
   it('is not on the page at all once it is finished', async () => {
@@ -531,7 +545,7 @@ describe('keyboard hints are not shown to a reader who has no keyboard (P6-28)',
 
 /**
  * UX audit 2026-11-27, finding 4: the hero and the checklist had pushed
- * "Recently edited" to y = 882 of a 900px screen.
+ * "Recently changed" to y = 882 of a 900px screen.
  */
 describe('the landing leads with what changed', () => {
   const INITIATIVE = {
@@ -574,15 +588,5 @@ describe('the landing leads with what changed', () => {
     const w = await mountAt()
     expect(w.get('[data-testid="kb-pinned-list"]').text()).toContain('document · Strategy')
     for (const h2 of w.findAll('[data-testid="kb-blocks"] h2')) expect(h2.classes()).toContain('blo-type-section')
-  })
-
-  it('says nothing for a category the vocabulary has no word for — the kind already said it', async () => {
-    mocked.mockResolvedValue([
-      e({ slug: 'rd', kind: 'working-set', title: 'Redevelopment dashboard', category: 'working-sets', updatedAt: '2026-10-13T00:00:00Z' }),
-    ])
-    const w = await mountAt()
-    const meta = w.get('[data-testid="kb-recent"] .row-meta').text().replace(/\s+/g, ' ')
-    expect(meta).toContain('working set')
-    expect(meta).not.toContain('working-sets')
   })
 })

@@ -15,6 +15,7 @@ import {
   walkLocal,
 } from '../services/libraryBucket.js'
 import { DATASET_STATUSES, NOTE_STATUSES, reindexCatalog } from '../services/libraryCatalog.js'
+import type { ReindexRun } from '../services/reindexRun.js'
 import { isDerivedKey } from '../services/textExtract.js'
 import { parseGeocodeArgs, runGeocode } from './geocode.js'
 import { fetchLink } from './fetchLink.js'
@@ -307,6 +308,154 @@ export async function statusLibrary(localDir: string): Promise<StatusResult> {
   return { changed, remoteOnly, localOnly }
 }
 
+// ---- remote reindex (RI-2) ------------------------------------------------
+
+/**
+ * Tell the RUNNING api to reindex.
+ *
+ * `pushLibrary` above reindexes whatever DATABASE_URL points at, which on a
+ * laptop is the laptop — production never hears that two new datasets landed
+ * in the shared bucket. Only the running host can hear it properly anyway: it
+ * has to `syncMirror()` the new files down, drop its parsed-table cache and
+ * bump its own catalog, none of which a remote write to its Postgres would
+ * do. So the trigger goes through its route, with the shared token.
+ *
+ * Async + poll, not one long POST: the Netlify `/api/*` proxy hangs up at 28
+ * seconds while the server carries on finishing, which is the 504 this ticket
+ * exists for. Point LIBRARY_API_URL at the Railway host and there is no proxy
+ * in the way at all.
+ */
+
+/** Spec: poll every 2 s, give up after ten minutes. */
+const REMOTE_REINDEX_POLL_MS = 2_000
+const REMOTE_REINDEX_TIMEOUT_MS = 10 * 60_000
+
+/** How much of an unexpected body is worth putting in an error message. */
+const BODY_EXCERPT_CHARS = 200
+
+export const NO_REMOTE_REINDEX_FLAG = '--no-remote-reindex'
+
+/** Printed wherever a remote reindex would have run but cannot. */
+export const REMOTE_REINDEX_HINT =
+  'Set LIBRARY_API_URL and LIBRARY_REINDEX_TOKEN in server/.env to reindex the running API from here.'
+
+export interface RemoteReindexOptions {
+  apiUrl: string
+  token: string
+  /** Test seam; defaults to the platform fetch. */
+  fetchImpl?: typeof fetch
+  /** Gap between status polls. Tests pass 0 so nothing sleeps. */
+  pollMs?: number
+  timeoutMs?: number
+  log?: (s: string) => void
+}
+
+/** The two variables that point `push` and `reindex` at a running API. Both
+ *  or neither: a URL with no token cannot get past the route's guard. */
+export function remoteReindexTarget(): { apiUrl: string; token: string } | null {
+  const apiUrl = (process.env.LIBRARY_API_URL ?? '').trim()
+  const token = (process.env.LIBRARY_REINDEX_TOKEN ?? '').trim()
+  return apiUrl && token ? { apiUrl, token } : null
+}
+
+function messageOf(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message
+  return String(err)
+}
+
+/** A run as the route reports it. Validated rather than trusted: this is a
+ *  body off the network, and a proxy's error page is also JSON sometimes. */
+function asRun(value: unknown): ReindexRun | null {
+  if (!value || typeof value !== 'object') return null
+  const run = value as Partial<ReindexRun>
+  if (typeof run.id !== 'string') return null
+  return run.state === 'running' || run.state === 'done' || run.state === 'failed'
+    ? (run as ReindexRun)
+    : null
+}
+
+async function readJson(res: Response): Promise<Record<string, unknown>> {
+  const text = await res.text()
+  if (!res.ok) {
+    throw new Error(`reindex request failed (${res.status}): ${text.slice(0, BODY_EXCERPT_CHARS)}`)
+  }
+  try {
+    return JSON.parse(text) as Record<string, unknown>
+  } catch {
+    throw new Error(
+      `reindex request failed (${res.status}): ${text.slice(0, BODY_EXCERPT_CHARS)}`,
+    )
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+export async function remoteReindex(options: RemoteReindexOptions): Promise<ReindexRun> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch
+  const log = options.log ?? (() => {})
+  const pollMs = options.pollMs ?? REMOTE_REINDEX_POLL_MS
+  const timeoutMs = options.timeoutMs ?? REMOTE_REINDEX_TIMEOUT_MS
+  const url = `${options.apiUrl.replace(/\/$/, '')}/api/library/reindex`
+  const headers = { Authorization: `Bearer ${options.token}`, Accept: 'application/json' }
+
+  log(`Asking ${url} to reindex…`)
+  const started = asRun((await readJson(await fetchImpl(`${url}?async=1`, { method: 'POST', headers }))).run)
+  // A run that is already settled needs no polling — and a host that answered
+  // the start synchronously has nothing left to report.
+  if (started && started.state !== 'running') return finishedRun(started, log)
+
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const run = asRun((await readJson(await fetchImpl(url, { headers }))).run)
+    if (run && run.state !== 'running') return finishedRun(run, log)
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `remote reindex did not finish within ${Math.round(timeoutMs / 1000)}s — ` +
+          `it may still be running; check ${url}`,
+      )
+    }
+    if (pollMs > 0) await delay(pollMs)
+  }
+}
+
+function finishedRun(run: ReindexRun, log: (s: string) => void): ReindexRun {
+  if (run.state === 'failed') throw new Error(`remote reindex failed: ${run.error || 'no reason given'}`)
+  log(`Remote run ${run.id} finished.`)
+  return run
+}
+
+/** The post-push half of RI-2 (and the whole of `reindex` when the env is
+ *  set). Never throws: the push already happened, so a failed reindex is a
+ *  warning plus a non-zero exit, not a lost upload. */
+async function runRemoteReindex(flags: Set<string>, pushed: boolean): Promise<void> {
+  if (flags.has(NO_REMOTE_REINDEX_FLAG)) {
+    console.log(`Remote reindex skipped (${NO_REMOTE_REINDEX_FLAG}).`)
+    return
+  }
+  const target = remoteReindexTarget()
+  if (!target) {
+    console.log(REMOTE_REINDEX_HINT)
+    return
+  }
+  const startedAt = Date.now()
+  try {
+    const run = await remoteReindex({ ...target, log: s => console.log(s) })
+    const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1)
+    console.log(`remote catalog reindexed (${run.indexed ?? 0} entries, ${elapsed}s)`)
+  } catch (err) {
+    console.warn(`WARNING: remote reindex failed — ${messageOf(err)}`)
+    if (pushed) {
+      console.warn(
+        'The files ARE in the bucket: the push succeeded and only the reindex did not. ' +
+          'Rerun `npm run library -- reindex`, or press Reindex in the app.',
+      )
+    }
+    process.exitCode = 1
+  }
+}
+
 // ---- main -----------------------------------------------------------------
 
 function printList(label: string, keys: string[]): void {
@@ -482,13 +631,51 @@ async function main(): Promise<void> {
     return
   }
 
+  // Reindex on demand (RI-2) — "something you can readily do". Remote when
+  // the env points at a running API, otherwise this machine's own catalog.
+  if (command === 'reindex') {
+    if (remoteReindexTarget() && !flags.has(NO_REMOTE_REINDEX_FLAG)) {
+      await runRemoteReindex(flags, false)
+      return
+    }
+    const tempMirror = await fs.mkdtemp(join(tmpdir(), 'blo-library-cli-'))
+    process.env.LIBRARY_DATA_DIR = tempMirror
+    const dbReady = await initLibraryDb()
+    if (!dbReady || !(await initLibraryBucket())) {
+      console.error(
+        'Nothing to reindex from here: DATABASE_URL and LIBRARY_BUCKET_* must both be reachable.',
+      )
+      console.error(REMOTE_REINDEX_HINT)
+      process.exitCode = 1
+      if (dbReady) await closeLibraryDb()
+      await fs.rm(tempMirror, { recursive: true, force: true })
+      return
+    }
+    try {
+      const { indexed } = await reindexCatalog()
+      await writeAudit({ actor: 'cli', action: 'catalog.reindex', detail: { indexed, async: false } })
+      console.log(`Local catalog reindexed (${indexed} entries).`)
+    } catch (err) {
+      console.error(messageOf(err))
+      process.exitCode = 1
+    } finally {
+      await closeLibraryDb()
+      await closeLibraryBucket()
+      await fs.rm(tempMirror, { recursive: true, force: true })
+    }
+    return
+  }
+
   if (!command || !['pull', 'push', 'status'].includes(command)) {
     console.log(
-      'Usage: npm run library -- <pull|push|status> [--dir <path>]\n' +
+      'Usage: npm run library -- <pull|push|status|reindex> [--dir <path>]\n' +
         '  pull    bucket → local folder            [--prune deletes local strays]\n' +
         '  push    local folder → bucket + reindex  [--delete removes remote strays,\n' +
         '                                            --delete-incoming also removes uploads] [--force]\n' +
+        '                                           [--no-remote-reindex skips the running API]\n' +
         '  status  dry-run diff, no writes\n' +
+        '  reindex rebuild the catalog: the running API when LIBRARY_API_URL and\n' +
+        '          LIBRARY_REINDEX_TOKEN are set, otherwise this machine\'s own DB\n' +
         '  retag   [--apply] [--organizations] [--shapes]  fold every manifest onto the vocabularies\n' +
         '          taxonomy (P5-63) → retag-report.md; --organizations (P6-1) → retag-organizations.md\n' +
         '          (--apply writes `organization`); --shapes (P6-2) → retag-shapes.md, report only\n' +
@@ -544,6 +731,9 @@ async function main(): Promise<void> {
         `Push done: ${result.uploaded.length} uploaded, ${result.skipped} unchanged` +
           (result.indexed === null ? ' (catalog NOT reindexed).' : `; catalog reindexed (${result.indexed} entries).`),
       )
+      // The line above is about THIS machine's catalog. Production hears
+      // about the push only through its own route (RI-2).
+      await runRemoteReindex(flags, true)
     } else {
       const result = await statusLibrary(localDir)
       printList('Changed (size differs)', result.changed)

@@ -81,6 +81,11 @@ const EXPECTED_ROUTES = [
   'GET /api/usage',
   'GET /api/health/usage',
   'POST /api/library/reindex',
+  // RI-1: both reindex routes are registered ABOVE their router's
+  // requireInternalUser so a Bearer token can reach them. The canary says the
+  // walk still sees that mount style — and the sweeps below say a route with
+  // its own guard is still a bare 401 anonymously and a 403 without CSRF.
+  'GET /api/library/reindex',
   'POST /api/library/catalog/:slug/documents', // P5-80: pulls files from the outside world — swept both ways
   'PUT /api/wiki/:slug',
   'POST /api/account/password', // P5-76: swept anonymously (401) and without CSRF (403)
