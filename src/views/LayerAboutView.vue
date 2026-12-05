@@ -16,8 +16,11 @@ import { useRoute, useRouter, RouterLink } from 'vue-router'
 import AskBox from '@/components/AskBox.vue'
 import CountyTable from '@/components/CountyTable.vue'
 import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
-import { mapUrlForLayers, INTERNAL_PREFIX } from '@/lib/mapDeepLinks'
+import { useCurrentView } from '@/composables/useCurrentView'
+import { useAuth } from '@/composables/useAuth'
+import { mapUrlForLayers, INTERNAL_PREFIX, type MapOrigin } from '@/lib/mapDeepLinks'
 import { friendlyError } from '@/lib/errors'
 import {
   CATEGORY_LABELS,
@@ -84,10 +87,37 @@ const shownSubset = computed<string[] | null>(() => {
   return shown
 })
 
+/**
+ * MW-1: expanded, as `?map=full` on this page's own route. `replace`, never
+ * `push`: expanding is not a place you navigated to.
+ */
+const mapRoute = {
+  isFull: () => route.query.map === 'full',
+  setFull: (full: boolean) => {
+    const query: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (key !== 'map' && typeof value === 'string') query[key] = value
+    }
+    if (full) query.map = 'full'
+    void router.replace({ query })
+  },
+}
+
+/** MW-4: the pane's own Lens is the library's; `/layers/:id` is
+ *  `requiresInternal` already. */
+const { internalUser } = useAuth()
+
 const map = useShowOnMap({
   layers: () => (layer.value ? [layer.value.id] : []),
   only: () => shownSubset.value,
-})
+}, { route: mapRoute })
+
+/** MW-6: the pane's view for the Ask box, only while the pane is open. */
+const currentView = useCurrentView(map.state, { focus: map.focus })
+
+/** MW-3: where a phone (or an old link) lands coming off this page's "Show
+ *  on map", so the public map's Back strip can say what it is returning to. */
+const mapOrigin = computed<MapOrigin>(() => ({ path: route.fullPath, title: layer.value?.name ?? '' }))
 
 /** Said under the pane's title only when the table has in fact narrowed. */
 const paneNote = computed(() => {
@@ -158,7 +188,7 @@ watch(
             >Show on map</button>
             <RouterLink
               v-else
-              :to="mapUrlForLayers([layer.id])"
+              :to="mapUrlForLayers([layer.id], null, null, mapOrigin)"
               class="blo-act blo-act--lg touch-target"
               data-testid="layer-map-link"
             >Show on map</RouterLink>
@@ -202,7 +232,7 @@ watch(
 
         <section class="ask-section">
           <h2>Ask about this layer</h2>
-          <AskBox :model-value="askQuestionFor(layer)" label="Ask about this layer" placeholder="Ask about this layer…" />
+          <AskBox :model-value="askQuestionFor(layer)" label="Ask about this layer" placeholder="Ask about this layer…" :view="map.isOpen.value ? currentView.view.value : null" :context-summary="map.isOpen.value ? currentView.summary.value : ''" />
         </section>
 
         <section class="table-section">
@@ -230,10 +260,18 @@ watch(
       :query="map.state.query"
       :data="map.state.data"
       :fit="map.fit.value"
+      :focus="map.focus.value"
+      :expanded="map.expanded.value"
       :note="paneNote"
       label="This layer on the map"
       @close="map.close()"
-    />
+      @expand="map.expand()"
+      @minimize="map.minimize()"
+    >
+      <template v-if="internalUser" #overlay>
+        <PaneLens :layers="map.state.layers" :query="map.state.query" :focus="map.focus.value" />
+      </template>
+    </MapPane>
   </div>
 </template>
 

@@ -671,3 +671,66 @@ describe('one h1 per page', () => {
     w.unmount()
   })
 })
+
+/**
+ * MW-1. How tall the chrome above a page is, published for the one thing that
+ * needs to know: an expanded map pane, which is `position: fixed` under the
+ * header and the library strip because Nick's decision is that an expanded
+ * map is STILL A LIBRARY PAGE — the header and the strip stay, and the pane
+ * fills what is left.
+ *
+ * It is measured rather than written down because neither height is fixed:
+ * the header's is its padding plus whichever of the logo and the title is
+ * taller, and the strip is only on library pages. jsdom lays nothing out, so
+ * what these cases pin is the contract — the variable exists, it is on the
+ * root where anything can read it, it follows the strip in and out, and it is
+ * taken away with the app.
+ */
+describe('App — the chrome height an expanded pane is fixed under (MW-1)', () => {
+  const chromeHeight = () => document.documentElement.style.getPropertyValue('--blo-chrome-height')
+
+  it('publishes it on the root, where a fixed pane can read it', async () => {
+    const w = await mountApp('/')
+    // A length, not an empty string: `top: var(--blo-chrome-height)` with
+    // nothing behind it is an invalid declaration and the pane would cover
+    // the header.
+    expect(chromeHeight()).toMatch(/^\d+px$/)
+    w.unmount()
+  })
+
+  it('measures the library strip too, when the page has one', async () => {
+    userRef.value = { username: 'maria', role: 'internal' }
+    const w = await mountApp('/datasets')
+    expect(w.find('[data-testid="kb-strip"]').exists()).toBe(true)
+    expect(chromeHeight()).toMatch(/^\d+px$/)
+    w.unmount()
+  })
+
+  it('re-measures when the strip comes and goes with the route', async () => {
+    userRef.value = { username: 'maria', role: 'internal' }
+    const w = await mountApp('/datasets')
+    expect(w.find('[data-testid="kb-strip"]').exists()).toBe(true)
+
+    // The public map has no strip, so the pane's ceiling moves — and the
+    // measurement is of the elements, not of the first route to mount.
+    await router.push('/')
+    await flushPromises()
+    expect(w.find('[data-testid="kb-strip"]').exists()).toBe(false)
+    expect(chromeHeight()).toMatch(/^\d+px$/)
+    w.unmount()
+  })
+
+  it('takes it away with the app, rather than leaving a stale height on the page', async () => {
+    const w = await mountApp('/')
+    expect(chromeHeight()).not.toBe('')
+    w.unmount()
+    expect(chromeHeight()).toBe('')
+  })
+
+  it('declares a default, so a pane mounted outside the shell still has one', () => {
+    // A `:root` fallback rather than a fallback in every `var()` — read off
+    // the stylesheet itself, because jsdom resolves no cascade.
+    const base = readFileSync(resolve(process.cwd(), 'src/assets/base.css'), 'utf8')
+    expect(base).toMatch(/--blo-chrome-height:\s*0px/)
+  })
+})

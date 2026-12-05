@@ -104,10 +104,10 @@ export function sliceKey(slug: string, placeKey: string): string {
 
 let countyNames: Map<string, string> | null = null
 
-/** "Fulton County, GA" for a FIPS code, so slices read like places rather than
- *  numbers. The lookup is the map's own county file; if it is not beside the
- *  server (a deployment without the repo's public tree) the code stands in. */
-export async function countyLabel(geoid: string): Promise<string> {
+/** The map's own county file, read once. Empty when it is not beside the
+ *  server (a deployment without the repo's public tree) — every caller then
+ *  degrades rather than fails. */
+async function countyNameIndex(): Promise<Map<string, string>> {
   if (!countyNames) {
     try {
       const path = fileURLToPath(new URL('../../../public/datasets/geographic/county-lookup.json', import.meta.url))
@@ -117,7 +117,118 @@ export async function countyLabel(geoid: string): Promise<string> {
       countyNames = new Map()
     }
   }
-  return countyNames.get(geoid) ?? `County ${geoid}`
+  return countyNames
+}
+
+/** "Fulton County, GA" for a FIPS code, so slices read like places rather than
+ *  numbers. The lookup is the map's own county file; if it is not beside the
+ *  server (a deployment without the repo's public tree) the code stands in. */
+export async function countyLabel(geoid: string): Promise<string> {
+  return (await countyNameIndex()).get(geoid) ?? `County ${geoid}`
+}
+
+/**
+ * How far from a county's centroid a point may be and still be called "the
+ * area around" it — about 330km at mid-latitudes.
+ *
+ * Generous on purpose: the widest counties in the country (San Bernardino,
+ * the Alaskan boroughs) put a legitimate interior point nearly a degree from
+ * their own centroid. What this rejects is a camera that is not over the
+ * country at all — the mid-Atlantic, Lisbon, the Pacific — where the nearest
+ * county is 20 degrees away and naming it would be a confident falsehood.
+ */
+const COUNTY_NEAR_MAX_DEGREES = 3
+
+let countyCentroids: { geoId: string; lng: number; lat: number }[] | null = null
+
+/**
+ * Every county's centroid, derived once from the map's own geometry file.
+ *
+ * The exterior rings only, averaged — a hole or an offshore island should not
+ * pull a county's centre out of it. This is not a true area centroid and does
+ * not need to be: the only question asked of it is which county a camera is
+ * nearest, and `COUNTY_NEAR_MAX_DEGREES` is what keeps a wrong answer from
+ * being a confident one.
+ */
+async function countyCentroidIndex(): Promise<{ geoId: string; lng: number; lat: number }[]> {
+  if (!countyCentroids) {
+    countyCentroids = []
+    try {
+      const path = fileURLToPath(new URL('../../../public/datasets/geographic/counties.geojson', import.meta.url))
+      const collection = JSON.parse(await fs.readFile(path, 'utf8')) as {
+        features?: { properties?: { GEOID?: unknown }; geometry?: { type?: string; coordinates?: unknown } }[]
+      }
+      for (const feature of collection.features ?? []) {
+        const geoId = feature.properties?.GEOID
+        if (typeof geoId !== 'string' || !/^\d{5}$/.test(geoId)) continue
+        const geometry = feature.geometry
+        const polygons =
+          geometry?.type === 'Polygon'
+            ? [geometry.coordinates as number[][][]]
+            : geometry?.type === 'MultiPolygon'
+              ? (geometry.coordinates as number[][][][])
+              : []
+        let sumLng = 0
+        let sumLat = 0
+        let count = 0
+        for (const polygon of polygons) {
+          for (const [lng, lat] of polygon[0] ?? []) {
+            if (typeof lng !== 'number' || typeof lat !== 'number') continue
+            sumLng += lng
+            sumLat += lat
+            count++
+          }
+        }
+        if (count) countyCentroids.push({ geoId, lng: sumLng / count, lat: sumLat / count })
+      }
+    } catch {
+      // Same degradation as the name file: no geometry beside the server
+      // means no county for a point, and the caller says nothing rather than
+      // guessing.
+      countyCentroids = []
+    }
+  }
+  return countyCentroids
+}
+
+/**
+ * "Shelby County, TN" for the county a point is in — or near enough.
+ *
+ * **Nearest centroid, not point-in-polygon.** `coverage.ts` records the
+ * standing decision not to grow a geometry service on this server, and
+ * `workingSetProximity.ts` records the other half of it: `countyForPoint` is
+ * one Census HTTP request, which is not something a chat turn may spend. So
+ * this reads the geometry the repo already ships, reduces it once to 3,220
+ * centroids, and picks the nearest — exact in the middle of a county, and
+ * capable of naming the neighbour for a point on a shared boundary. That is
+ * why the one sentence it feeds says "the area around": true of either
+ * county, and never a claim about which one a record sits in.
+ *
+ * Empty string when the geometry is not beside the server, when the point is
+ * nowhere near a county, or when the name file cannot name the match.
+ */
+export async function countyNearPoint(lng: number, lat: number): Promise<string> {
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return ''
+  const centroids = await countyCentroidIndex()
+  if (!centroids.length) return ''
+  // Longitude degrees shrink towards the poles; scaling them keeps "nearest"
+  // roughly metric instead of stretched east-west.
+  const lngScale = Math.cos((lat * Math.PI) / 180)
+  let best = ''
+  let bestDistance = Infinity
+  for (const county of centroids) {
+    const dx = (county.lng - lng) * lngScale
+    const dy = county.lat - lat
+    const distance = dx * dx + dy * dy
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = county.geoId
+    }
+  }
+  if (!best || Math.sqrt(bestDistance) > COUNTY_NEAR_MAX_DEGREES) return ''
+  // The name is the name file's, so a match the file cannot name renders
+  // nothing rather than "County 47157", which is not a place anyone reads.
+  return (await countyNameIndex()).get(best) ?? ''
 }
 
 /** The coordinates as a label — the fallback whenever a point has no name. */

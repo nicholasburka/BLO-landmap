@@ -205,6 +205,39 @@ describe('mapHrefForInternalLayer', () => {
     mockedFetch.mockResolvedValue(jsonResponse({ layers: [points] }))
     expect(await mapHrefForInternalLayerId('internal-orgs-hq')).toContain('fit=bbox%3A')
   })
+
+  /** MW-3: both href builders pass an `origin` straight through to
+   *  `mapUrlForLayers`/`mapUrlForLayerBounds` so the public map can offer a
+   *  way back — whichever branch (framed or plain) a layer takes. */
+  describe('origin (MW-3)', () => {
+    const origin = { path: '/datasets', title: 'Datasets' }
+
+    it('carries the origin on the framed (bbox) branch', () => {
+      expect(mapHrefForInternalLayer(points, origin)).toBe(
+        '/?layers=internal-orgs-hq&fit=bbox%3A-90.31%2C34.99%2C-89.6%2C35.35&from=%2Fdatasets&fromTitle=Datasets',
+      )
+    })
+
+    it('carries the origin on the plain-link branch (county layer, or a point layer with no bbox)', () => {
+      expect(mapHrefForInternalLayer(entry, origin)).toBe('/?layers=internal-target-index&from=%2Fdatasets&fromTitle=Datasets')
+      expect(mapHrefForInternalLayer({ ...points, bbox: null }, origin)).toBe('/?layers=internal-orgs-hq&from=%2Fdatasets&fromTitle=Datasets')
+    })
+
+    it('omits from=/fromTitle= when no origin is given, unchanged from before MW-3', () => {
+      expect(mapHrefForInternalLayer(entry)).not.toContain('from=')
+      expect(mapHrefForInternalLayer(points)).not.toContain('from=')
+    })
+
+    it('mapHrefForInternalLayerId carries the origin through the resolved manifest entry and through the fallback', async () => {
+      mockedFetch.mockResolvedValue(jsonResponse({ layers: [entry, points] }))
+      expect(await mapHrefForInternalLayerId('internal-orgs-hq', origin)).toBe(
+        '/?layers=internal-orgs-hq&fit=bbox%3A-90.31%2C34.99%2C-89.6%2C35.35&from=%2Fdatasets&fromTitle=Datasets',
+      )
+      expect(await mapHrefForInternalLayerId('internal-target-index', origin)).toBe('/?layers=internal-target-index&from=%2Fdatasets&fromTitle=Datasets')
+      // Unknown layer: still falls back to the plain link, origin and all.
+      expect(await mapHrefForInternalLayerId('internal-nope', origin)).toBe('/?layers=internal-nope&from=%2Fdatasets&fromTitle=Datasets')
+    })
+  })
 })
 
 describe('fetchers', () => {

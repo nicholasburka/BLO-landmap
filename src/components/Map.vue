@@ -33,8 +33,16 @@
       :send-message="chat.sendMessage"
       :clear-conversation="clearActiveQuery"
       :rewind-to-turn="chat.rewindToTurn"
+      :context-summary="askContextSummary"
       @select-place="handlePlaceSelection"
     />
+
+    <!-- MW-3: the way back, for a phone (or an old link) that opened `/`
+         from a library page — this is the public map's one chance to offer
+         a return trip, since nothing else here knows where the reader came
+         from. Null `origin` (no `?from=`) still renders a plain Back button
+         when the browser's own history says there is somewhere to go. -->
+    <MapBackStrip :origin="deepLinkOrigin" />
 
     <!-- The floating "Available Properties" panel is gone — its content
          now lives inside CountyRail's third view (listings), opened from
@@ -132,6 +140,7 @@
           :active-filters="activeFilters"
           :limit="activeLimit"
           :default-layer-name="defaultLensLayerName"
+          :point-layer-names="lensPointLayerNames"
           :can-walk-through="canWalkThrough"
           @clear="clearActiveQuery"
           @walk-through="startWalkthrough"
@@ -285,6 +294,7 @@ import CountyRail from "@/components/CountyRail.vue";
 import EntityRail from "@/components/EntityRail.vue";
 import type { EntityRailLayer } from "@/lib/entityRail";
 import { parseMapDeepLink } from "@/lib/mapDeepLinks";
+import { focusPointByLabel } from "@/lib/focusPointEntity";
 import { completeFirstRunStep } from "@/lib/firstRun";
 import Lens from "@/components/Lens.vue";
 import LensHeader from "@/components/LensHeader.vue";
@@ -299,8 +309,10 @@ import {
   type WelcomeDoor,
 } from "@/lib/welcome";
 import PromptInput from "@/components/PromptInput.vue";
+import MapBackStrip from "@/components/MapBackStrip.vue";
 import type { QueryResponse } from "@/composables/usePromptQuery";
 import { useChat } from "@/composables/useChat";
+import { useCurrentView } from "@/composables/useCurrentView";
 import { initCountyLookup } from "@/lib/countyLookup";
 import type { ToolContext } from "@/lib/mapTools";
 import { useRoute, useRouter } from "vue-router";
@@ -558,6 +570,16 @@ const closeDetailedPopup = () => {
 
 
 
+
+/** MW-4: the overlay layers that are on, by name, so the Lens headline names
+ *  what the reader asked for. A drawn layer is in no scoring query, so an old
+ *  `?layers=internal-<point layer>` link used to read "Showing BLO Livability
+ *  Index" over a map whose whole subject was the points. */
+const lensPointLayerNames = computed(() =>
+  selectedInternalFeatureLayers.value
+    .map(id => internalPointLayers.value.find(l => l.id === id)?.name)
+    .filter((name): name is string => !!name),
+);
 
 /** Chips describing the active scoring query, shown in the status strip above the map */
 const scoringChips = computed(() => {
@@ -1464,8 +1486,31 @@ const toolContext: ToolContext = {
   },
 };
 
+/**
+ * MW-6: what this map is showing, for the Ask bar and its placeholder.
+ *
+ * Built on `state` — the instance this component already owns — because a
+ * second `useMapState()` would be a second map's worth of selections, and the
+ * canvas watches these objects by identity. No `origin`: `/` is where a
+ * library "Show on map" USED to land, and the page it came from is the Back
+ * strip's business (MW-3), not the prompt's. No `focus` ref either: a deep
+ * link's `?focus=` is applied to the canvas, which sets `activeEntity`, so the
+ * focused record arrives through the same path a click does.
+ */
+const currentView = useCurrentView(state, {
+  county: computed(() => currentCounty.value?.id ?? null),
+});
+/** The front page opens on the index alone; the two worked examples are the
+ *  better placeholder there than "Ask about BLO livability index". */
+const askContextSummary = computed(() =>
+  currentView.summary.value === "BLO livability index" ? "" : currentView.summary.value,
+);
+
 const chat = useChat(toolContext, {
   getActiveFilters: () => activeFilters.value,
+  /** MW-6: read per request, so a second round trip in one turn describes
+   *  what the first one drew. */
+  getView: () => currentView.view.value,
   /** Phase 4g: snapshot capture at turn end. Reads the live refs that
    *  drive scoring/filtering/ranking so a future replay can recreate
    *  the exact same map state. */
@@ -1694,10 +1739,11 @@ const applyMapDeepLink = async (): Promise<void> => {
       map.value.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: 60, maxZoom: 10, duration: 900 });
     }
   }
-  if (focus && internalPointLayers.value.some(l => l.id === focus.layerId)) {
-    const collection = await canvas.value?.waitForPointData(focus.layerId);
-    const index = (collection?.features ?? []).findIndex(f => f.properties._label === focus.label);
-    if (index >= 0) canvas.value?.focusEntity({ layerId: focus.layerId, index });
+  // MW-2: the wait-then-focus moved to `lib/focusPointEntity` so a library
+  // pane can ask for the same thing — "draw this layer and put me on this
+  // record" — without a deep link. Same two canvas methods, one definition.
+  if (focus && canvas.value && internalPointLayers.value.some(l => l.id === focus.layerId)) {
+    await focusPointByLabel(canvas.value, focus);
   }
 };
 
@@ -1708,6 +1754,11 @@ watch(
   },
   { immediate: true },
 );
+
+/** MW-3: the deep link's own `?from=&fromTitle=`, read separately from
+ *  `applyMapDeepLink` above — this is a pure read for the Back strip, not a
+ *  map mutation, so it has no business sharing that function's dedup guard. */
+const deepLinkOrigin = computed(() => parseMapDeepLink(route.query as Record<string, string | string[] | null | undefined>).origin);
 
 
 

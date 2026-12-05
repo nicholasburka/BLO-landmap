@@ -13,6 +13,8 @@ import {
   compositeLine,
   compositeServedLine,
   compositeTermLine,
+  createWorkingSet,
+  fetchWorkingSet,
   fetchWorkingSetColumns,
   indexableLayersOf,
   runComposite,
@@ -41,6 +43,8 @@ import {
   type CompositeRun,
   type DerivedColumn,
   type ProximityRun,
+  type SetFraming,
+  type WorkingSetDetail,
   type WorkingSetSummary,
 } from '../workingSets'
 import { facetsFor, matchesAnyFilter, NONE_VALUE } from '../browse'
@@ -1054,5 +1058,68 @@ describe('what a set holds, in one short phrase', () => {
     expect(exceptionParts({ total: 11, held: 9, indexed: 1, missing: 0, unreached: 1 })).toEqual(['1 could not be reached'])
     expect(exceptionParts({ total: 2, held: 1, indexed: 0, missing: 1, unreached: 0 })).toEqual(['1 no longer in the library'])
     expect(exceptionParts({ total: 2, held: 2, indexed: 0, missing: 0, unreached: 0 })).toEqual([])
+  })
+})
+
+/**
+ * MW-5's gap in `SetFraming`: it had no field for the record a pane's view
+ * started on. `createWorkingSet` and `fetchWorkingSet` are thin JSON
+ * wrappers with no field-specific logic of their own (unlike
+ * `fetchWorkingSetColumns`, which tolerates a malformed body) — what is worth
+ * pinning here is that `focus` rides through both untouched, same as every
+ * other framing field. The SERVER's validation of `focus` (both strings,
+ * label capped at 160, the bare point-only case) is
+ * `server/src/services/mapState.ts` and its own tests.
+ */
+describe('a framing\'s focus rides through create and read untouched (MW-5)', () => {
+  const mockedFetch = vi.mocked(internalFetch)
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+  beforeEach(() => {
+    mockedFetch.mockReset()
+  })
+
+  it('sends framing.focus verbatim in the create request body', async () => {
+    mockedFetch.mockResolvedValue(json({ slug: 'memphis-dc', name: 'Memphis data centers' }, 201))
+    const framing: SetFraming = {
+      layers: [],
+      filters: [],
+      limit: null,
+      regionStates: [],
+      pointLayers: [{ id: 'internal-sites', name: 'Data centers (FracTracker)' }],
+      viewport: { center: [-90.1, 35.2], zoom: 8.5 },
+      focus: { layerId: 'internal-sites', label: 'Memphis DC-1' },
+    }
+    await createWorkingSet({ name: 'Memphis data centers', layers: ['internal-sites'], framing })
+
+    expect(mockedFetch).toHaveBeenCalledWith('/api/working-sets', expect.objectContaining({ method: 'POST' }))
+    const body = JSON.parse(mockedFetch.mock.calls[0][1]!.body as string)
+    expect(body.framing.focus).toEqual({ layerId: 'internal-sites', label: 'Memphis DC-1' })
+  })
+
+  it('hands back a set\'s focus exactly as the server sent it', async () => {
+    const framing: SetFraming = {
+      layers: [],
+      filters: [],
+      limit: null,
+      regionStates: [],
+      viewport: null,
+      focus: { layerId: 'internal-sites', label: 'Memphis DC-1' },
+    }
+    mockedFetch.mockResolvedValue(
+      json({ ...set({}), slug: 'memphis-dc', members: [], missing: [], framing } satisfies WorkingSetDetail),
+    )
+    const result = await fetchWorkingSet('memphis-dc')
+    expect(result?.framing?.focus).toEqual({ layerId: 'internal-sites', label: 'Memphis DC-1' })
+  })
+
+  it('reads a set with no focus as none, not as a crash', async () => {
+    const framing: SetFraming = { layers: [], filters: [], limit: null, regionStates: [], viewport: null }
+    mockedFetch.mockResolvedValue(
+      json({ ...set({}), slug: 'memphis-dc', members: [], missing: [], framing } satisfies WorkingSetDetail),
+    )
+    const result = await fetchWorkingSet('memphis-dc')
+    expect(result?.framing?.focus).toBeUndefined()
   })
 })

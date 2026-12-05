@@ -1297,6 +1297,102 @@ describe('a set carries its own framing (P11-1)', () => {
 })
 
 /**
+ * MW-5. Two gaps §F noted and this ticket closes: a framing had no field for
+ * the record a pane's view started on, and the validator above refused the
+ * one case "Save as working set" exists for — a point-only pane with nothing
+ * scored (MW-4's bare start).
+ */
+describe('a framing remembers the record it started on (MW-5)', () => {
+  const FRAMING = {
+    layers: [{ layerId: 'combined_scores_v2', weight: 3, direction: 'higher_better' }],
+    regionStates: ['MS'],
+    viewport: { center: [-90.1, 32.3], zoom: 6 },
+  }
+  const FOCUS = { layerId: 'internal-sites', label: 'Old Rail Yard' }
+
+  it('stores a focus and hands it back on the set itself', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { framing: { ...FRAMING, focus: FOCUS } })
+    const one = await get(auth, `/api/working-sets/${slug}`)
+    expect(one.body.framing.focus).toEqual(FOCUS)
+  })
+
+  it('carries no focus when the framing names none', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { framing: FRAMING })
+    const one = await get(auth, `/api/working-sets/${slug}`)
+    expect(one.body.framing.focus).toBeUndefined()
+  })
+
+  it('treats an explicit null the same as none at all', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { framing: { ...FRAMING, focus: null } })
+    const one = await get(auth, `/api/working-sets/${slug}`)
+    expect(one.body.framing.focus).toBeUndefined()
+  })
+
+  it('refuses a focus missing a label', async () => {
+    const auth = await login()
+    const res = await post(auth, '/api/working-sets', {
+      name: 'Bad focus',
+      framing: { ...FRAMING, focus: { layerId: 'internal-sites' } },
+    })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/focus\.label must be a string/)
+  })
+
+  it('refuses a focus whose layerId is not a string', async () => {
+    const auth = await login()
+    const res = await post(auth, '/api/working-sets', {
+      name: 'Bad focus',
+      framing: { ...FRAMING, focus: { layerId: 42, label: 'Old Rail Yard' } },
+    })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/focus\.layerId must be a string/)
+  })
+
+  it('refuses a label over 160 characters', async () => {
+    const auth = await login()
+    const res = await post(auth, '/api/working-sets', {
+      name: 'Bad focus',
+      framing: { ...FRAMING, focus: { layerId: 'internal-sites', label: 'x'.repeat(161) } },
+    })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toMatch(/focus\.label: at most 160 characters/)
+  })
+
+  it('round-trips a focus through an edit, same as the rest of a framing', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { framing: { ...FRAMING, focus: FOCUS } })
+    const moved = { layerId: 'internal-sites', label: 'New Rail Yard' }
+    await put(auth, `/api/working-sets/${slug}`, { framing: { ...FRAMING, focus: moved } })
+    const one = await get(auth, `/api/working-sets/${slug}`)
+    expect(one.body.framing.focus).toEqual(moved)
+  })
+
+  /**
+   * The scenario this whole ticket is for: a pane opened on a point layer
+   * with the index off (MW-4) has nothing scored at all. The validator above
+   * refused that before MW-5 — "a map view needs at least one layer" — which
+   * would have 400'd on exactly the view "Save as working set" exists to
+   * capture.
+   */
+  it('accepts a framing with nothing scored — the bare point-only pane (MW-4)', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { framing: { layers: [], regionStates: [], focus: FOCUS } })
+    const one = await get(auth, `/api/working-sets/${slug}`)
+    expect(one.body.framing.layers).toEqual([])
+    expect(one.body.framing.focus).toEqual(FOCUS)
+  })
+
+  it('still refuses a framing that is not a map state at all, with nothing scored or not', async () => {
+    const auth = await login()
+    const res = await post(auth, '/api/working-sets', { name: 'Still bad', framing: { regionStates: 'MS' } })
+    expect(res.status).toBe(400)
+  })
+})
+
+/**
  * P10-5 — a derived column can be changed, not only added.
  *
  * Modification was add-only on every surface: the same formula returned the

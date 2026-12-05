@@ -3,7 +3,7 @@
     <!-- Empty state — single line "Showing X" -->
     <div v-if="!hasActiveQuery" class="lens-hd-empty">
       <span class="lens-hd-prefix">Showing</span>
-      <span class="lens-hd-default">{{ defaultLayerName }}</span>
+      <span class="lens-hd-default">{{ showingLine }}</span>
     </div>
 
     <!-- Active state. Two-row layout so the descriptor has room to
@@ -28,6 +28,11 @@
       <div v-if="queryDescriptor" class="lens-hd-descriptor" :title="queryDescriptorFull">
         {{ queryDescriptor }}
       </div>
+      <!-- MW-4: a drawn layer is not part of the query, and the descriptor
+           above is built from scored county layers — so with a query running
+           AND points on the map, the points were the one thing on screen the
+           header never mentioned. -->
+      <div v-if="drawnNames" class="lens-hd-drawn" data-testid="lens-drawn">{{ drawnNames }}</div>
       <div v-if="filterChips.length > 0" class="lens-hd-chips">
         <span
           v-for="chip in filterChips"
@@ -79,6 +84,17 @@ const props = defineProps<{
   limit: number | null
   /** Shown in the empty/no-query state, e.g. "BLO Livability Index". */
   defaultLayerName: string
+  /**
+   * MW-4: the DRAWN overlay layers, by name — points, lines, states.
+   *
+   * The headline used to be decided by scored county layers alone, so an old
+   * deep link to `/?layers=internal-<point layer>` read "Showing BLO
+   * Livability Index" over a view whose entire subject was the points on top
+   * of it. A drawn layer registers nowhere in a scoring query; it has to be
+   * passed in, and naming it is the fix. Optional and empty by default, so a
+   * host that draws nothing renders exactly the header it did before.
+   */
+  pointLayerNames?: string[]
   /** Render the inline "▶ Walk through" CTA when there's a ranked result
    *  worth touring. Phase 4d cleanup makes the tour reachable on mobile
    *  (where RankingPanel is hidden) and discoverable when the panel is
@@ -110,6 +126,23 @@ const filterChips = computed<FilterChip[]>(() =>
 
 const hasActiveQuery = computed(
   () => props.scoringChips.length > 0 || filterChips.value.length > 0 || props.limit != null,
+)
+
+/** MW-4: the drawn layers as one line. '' when nothing is drawn, which is
+ *  what keeps the public map's resting header byte-for-byte what it was. */
+const drawnNames = computed(() => (props.pointLayerNames ?? []).join(' · '))
+
+/**
+ * The resting headline: what is drawn, then the choropleth under it.
+ *
+ * Both, in that order, and not one or the other — on the public map an old
+ * `?layers=internal-<point layer>` link really does leave the index on
+ * underneath, so naming only the points would be the same kind of untruth in
+ * the other direction. The points come first because they are what the reader
+ * asked for.
+ */
+const showingLine = computed(() =>
+  [...(props.pointLayerNames ?? []), props.defaultLayerName].filter(Boolean).join(' · '),
 )
 
 /** Short label printed next to "ACTIVE QUERY". Strips trailing
@@ -197,6 +230,15 @@ const queryDescriptorFull = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* MW-4: the drawn layers under the descriptor — the same row of information,
+   one tier quieter, because the query is still what the panel is about. */
+.lens-hd-drawn {
+  font-size: var(--blo-text-caption);
+  color: var(--blo-ink-soft, #2a2a2a);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .lens-hd-actions {

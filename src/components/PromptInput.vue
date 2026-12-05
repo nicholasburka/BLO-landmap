@@ -14,7 +14,7 @@
           ref="inputRef"
           v-model="query"
           type="text"
-          placeholder="Ask about a place or the data — e.g., 'top 5 affordable counties' or 'Mecklenburg County'"
+          :placeholder="inputPlaceholder"
           class="prompt-input"
           :disabled="isThinking"
           aria-label="Ask about a place or the data"
@@ -208,11 +208,32 @@ const props = defineProps<{
   clearConversation: () => void
   /** Phase 4g: replay a prior turn's snapshot. Bubble-click handler. */
   rewindToTurn: (messageIndex: number) => void
+  /**
+   * MW-6: what the map is showing, as a short human line ("data centers and
+   * median home value"). Non-empty, the placeholder stops describing the box
+   * and starts describing the screen — which is the one thing a reader
+   * looking at an unfamiliar map wants permission to ask about.
+   */
+  contextSummary?: string
 }>()
 
 const emit = defineEmits<{
   (e: 'select-place', suggestion: PlaceSuggestion): void
 }>()
+
+/** What the box says when the map has nothing of its own to offer: two
+ *  worked examples, because a stranger's first question is the hard one. */
+const DEFAULT_PLACEHOLDER =
+  "Ask about a place or the data — e.g., 'top 5 affordable counties' or 'Mecklenburg County'"
+
+/** MW-6. The examples are the right prompt for a default map and the wrong
+ *  one for a map with data centers on it, where the question the reader has
+ *  is about what they can see. The `aria-label` stays put: it names the
+ *  control, which has not changed. */
+const inputPlaceholder = computed(() => {
+  const summary = props.contextSummary?.trim()
+  return summary ? `Ask about ${summary}, or any place` : DEFAULT_PLACEHOLDER
+})
 
 const query = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)

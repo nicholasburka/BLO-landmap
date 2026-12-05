@@ -18,42 +18,14 @@
       </MapPane>
 
       <!-- The point of the pane: a combination worth keeping becomes the
-           object the rest of phase 9 already knows how to weigh and map. -->
-      <form class="explore-save" data-testid="explore-save" @submit.prevent="save">
-        <p v-if="!chosen.length" class="explore-note" data-testid="explore-empty">
-          Nothing is switched on yet. Turn on the layers you want to look at together —
-          then they can be kept as a working set.
-        </p>
-        <template v-else>
-          <p class="explore-note" data-testid="explore-chosen">
-            {{ chosen.length }} {{ chosen.length === 1 ? 'layer' : 'layers' }} on:
-            {{ chosenNames }}
-          </p>
-          <p class="explore-row">
-            <label class="explore-label" for="explore-set-name">Keep these as a working set called</label>
-            <input
-              id="explore-set-name"
-              v-model="name"
-              type="text"
-              class="explore-input"
-              maxlength="120"
-              placeholder="Sites and what bears on them"
-              data-testid="explore-name"
-            />
-            <button type="submit" class="blo-act blo-act--write blo-act--lg" :disabled="!canSave" data-testid="explore-create">
-              {{ saving ? 'Making it…' : 'Make the set' }}
-            </button>
-          </p>
-          <p v-if="!name.trim()" class="explore-note" data-testid="explore-why">
-            Give it a name and it becomes a set you can weigh, compare and come back to.
-          </p>
-        </template>
-        <p v-if="error" class="explore-note error" data-testid="explore-error">{{ error }}</p>
-        <p v-if="made" class="explore-note done" data-testid="explore-made">
-          Made it.
-          <RouterLink :to="workingSetHref(made.slug)">Open {{ made.name }}</RouterLink>
-        </p>
-      </form>
+           object the rest of phase 9 already knows how to weigh and map.
+           MW-5: this used to be its own form (name field, Make the set,
+           Made it · Open <name>) — it is `SaveAsSetControl` now, the same
+           control the library pane's Lens uses, so there is one
+           implementation rather than two that can drift. -->
+      <div class="explore-save" data-testid="explore-save">
+        <SaveAsSetControl :layers="state.layers" :query="state.query" />
+      </div>
     </template>
 
     <!-- A map beside a page wants a desktop (P6-14). The link that was here
@@ -82,14 +54,13 @@
  * choice the reader came to make, and with ~30 layers drawable it would also
  * paint an unreadable map.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import MapPane from '@/components/MapPane.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
+import SaveAsSetControl from '@/components/SaveAsSetControl.vue'
 import { useMapPane } from '@/composables/useMapPane'
 import { useMapState } from '@/composables/useMapState'
-import { createWorkingSet, workingSetHref } from '@/lib/workingSets'
-import { friendlyError } from '@/lib/errors'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import {
   DEMOGRAPHIC_LAYERS,
@@ -109,11 +80,6 @@ const PUBLIC_IDS = [
   ...EQUITY_LAYERS,
   ...TRANSPORTATION_LAYERS,
 ].map(l => l.id)
-
-const name = ref('')
-const saving = ref(false)
-const error = ref('')
-const made = ref<{ slug: string; name: string } | null>(null)
 
 /**
  * What the reader has switched on, read off the map's own state rather than
@@ -159,21 +125,11 @@ const choices = computed(() => [
   ...PUBLIC_IDS.filter(id => !!LAYER_REGISTRY[id]),
 ])
 
-const nameOf = (id: string) =>
-  state.layers.internalDefinitions.value.find(d => d.id === id)?.name ??
-  state.layers.pointDefinitions.value.find(d => d.id === id)?.name ??
-  LAYER_REGISTRY[id]?.name ??
-  id
-
-const chosenNames = computed(() => chosen.value.map(nameOf).join(', '))
-
 const paneNote = computed(() =>
   chosen.value.length
     ? `${chosen.value.length} of ${choices.value.length} layers on`
     : `${choices.value.length} layers to choose from`,
 )
-
-const canSave = computed(() => !!name.value.trim() && chosen.value.length > 0 && !saving.value)
 
 onMounted(() => {
   // Everything OFF. `useMapState` starts on the public map's default — the
@@ -199,23 +155,6 @@ function close(): void {
   pane.close()
   emit('close')
 }
-
-async function save(): Promise<void> {
-  if (!canSave.value) return
-  saving.value = true
-  error.value = ''
-  try {
-    // Layers only: a set made here is a selection of things to draw. Its
-    // datasets, its anchor and its derived columns come later, on the set's
-    // own page, where there is room to say what they are.
-    made.value = await createWorkingSet({ name: name.value.trim(), layers: [...chosen.value] })
-    name.value = ''
-  } catch (err) {
-    error.value = friendlyError(err, 'That set could not be made.')
-  } finally {
-    saving.value = false
-  }
-}
 </script>
 
 <style scoped>
@@ -236,36 +175,4 @@ async function save(): Promise<void> {
   font-size: 13px;
   color: var(--blo-stone);
 }
-
-.explore-note.error {
-  color: var(--blo-orange-deep, #e65100);
-}
-
-.explore-note.done {
-  color: var(--blo-ink);
-}
-
-.explore-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0;
-}
-
-.explore-label {
-  font-size: 13px;
-  color: var(--blo-stone);
-}
-
-.explore-input {
-  flex: 1 1 16rem;
-  min-width: 0;
-  font: inherit;
-  font-size: 13px;
-  padding: 4px 8px;
-  border: 1px solid var(--blo-cream-divider, #e0d9ca);
-  border-radius: 6px;
-}
-
 </style>

@@ -447,6 +447,46 @@ describe('askKb', () => {
     expect(userTextOf(bogus.calls[0])).not.toContain('made-up-slug')
   })
 
+  /**
+   * MW-6 — the Ask box takes its context from the map beside it.
+   *
+   * The same `PaneContext` the library chat and the public map post, through
+   * the same renderer. It rides in the USER turn rather than the system
+   * prompt because the system prompt here is deliberately static and caches
+   * across asks (`prompt/askPrompt.ts`); a block that changes every turn up
+   * there would cost the cache to say the same thing a line lower down.
+   */
+  it('renders the map beside the Ask box into the user turn (MW-6)', async () => {
+    const { client, calls } = fakeModelClient(textTurn('Four of them [1].'))
+    await askKb({
+      question: 'how many are near here?',
+      client,
+      index,
+      view: {
+        layers: [{ id: 'pct_Black' }],
+        entity: { layerId: 'pct_Black', label: 'Orange Mound' },
+        county: { geoId: '47157' },
+        viewport: { center: [-90.049, 35.1495], zoom: 11 },
+      },
+    })
+    const sent = userTextOf(calls[0])
+    expect(sent).toContain('## What they are looking at')
+    expect(sent).toContain('Percent Black')
+    expect(sent).toContain('They have "Orange Mound" open (Percent Black).')
+    expect(sent).toContain('They have Shelby County, TN (47157) open.')
+    expect(sent).toContain('They are looking at the area around Shelby County, TN.')
+    // Before the question it disambiguates, and the system prompt stays the
+    // static, cacheable one.
+    expect(sent.indexOf('## What they are looking at')).toBeLessThan(sent.indexOf('## Question'))
+    expect(String(calls[0].system)).not.toContain('What they are looking at')
+  })
+
+  it('carries no block when the Ask box has no map beside it (MW-6)', async () => {
+    const { client, calls } = fakeModelClient(textTurn('Four of them [1].'))
+    await askKb({ question: 'how many are there?', client, index })
+    expect(userTextOf(calls[0])).not.toContain('What they are looking at')
+  })
+
   it('says the library has nothing rather than inventing an answer, when nothing matches', async () => {
     const { client } = fakeModelClient(textTurn(''))
     const result = await askKb({ question: 'photosynthesis chlorophyll', client, index })

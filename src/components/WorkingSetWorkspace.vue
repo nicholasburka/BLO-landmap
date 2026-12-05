@@ -39,8 +39,9 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import DatasetView from '@/views/DatasetView.vue'
+import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import MapPane from '@/components/MapPane.vue'
+import type { MapFocus } from '@/lib/mapDeepLinks'
 import SetCountyTable from '@/components/SetCountyTable.vue'
 import SetDatasetList from '@/components/SetDatasetList.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
@@ -295,6 +296,25 @@ const framingTerms = computed<ScoringQueryLayer[] | null>(() => {
  *  toggle. A drawn index stands alone, the way it draws alone. */
 const setLayerIds = computed(() => drawnLayerIds.value)
 
+/**
+ * MW-1: expanded, as `?map=full` on this page's own route.
+ *
+ * `replace`, not `push` — expanding is not a place you navigated to — and
+ * every other query key (`interface`, `open`, the derived-column editor)
+ * survives it, the same way `show()` above preserves everything but the tab.
+ */
+const mapRoute = {
+  isFull: () => route.query.map === 'full',
+  setFull: (full: boolean) => {
+    const query: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (key !== 'map' && typeof value === 'string') query[key] = value
+    }
+    if (full) query.map = 'full'
+    void router.replace({ query })
+  },
+}
+
 const map = useShowOnMap({
   layers: () => drawnLayerIds.value,
   // Equal weight unless a formula is being tried out, or the set carries one
@@ -303,7 +323,39 @@ const map = useShowOnMap({
   // everything else.
   weights: () => previewQuery.value ?? framingTerms.value,
   only: () => shown.value.geoIds,
-})
+}, { route: mapRoute })
+
+/**
+ * MW-2: a record from the Datasets tab, waiting to be focused once the Map
+ * tab's own `watch` below opens the pane.
+ *
+ * `map.open({ focus })` right here would race that watcher: switching tabs is
+ * an async route change, and the watcher's own `map.open()` — fired once
+ * `iface` catches up — runs AFTER this and would clear the focus it just set
+ * (opening with no options means "show the layer", not "show me that row
+ * again"). Stashing it here and reading it from inside the watcher is what
+ * keeps the open and the focus the same call.
+ */
+const pendingFocus = ref<MapFocus | null>(null)
+
+/** MW-2: a row's "Show on map", from whichever tab it was clicked on. */
+function showOnMapFocused(focus: MapFocus | null): void {
+  if (iface.value === 'map') {
+    // Already here — nothing will re-run `map.open()`, so this is the one.
+    map.open(focus ? { focus } : undefined)
+    return
+  }
+  pendingFocus.value = focus
+  show('map')
+}
+
+/** MW-2: handed to the embedded dataset explorer so its own "Show on map" —
+ *  the toolbar button and the row drawer's — drives this pane instead of a
+ *  second one. */
+const datasetHostMap: DatasetHostMap = {
+  canOpen: map.canOpen,
+  open: options => showOnMapFocused(options?.focus ?? null),
+}
 
 /**
  * Draw one index on its own, or go back to the set's layers.
@@ -761,8 +813,15 @@ const readyToDraw = computed(
 watch(
   [iface, readyToDraw],
   () => {
-    if (iface.value === 'map' && readyToDraw.value) map.open()
-    else map.close()
+    if (iface.value === 'map' && readyToDraw.value) {
+      // MW-2: a row's "Show on map" set this just before switching tabs; the
+      // open it is waiting for is this one.
+      const focus = pendingFocus.value
+      pendingFocus.value = null
+      map.open(focus ? { focus } : undefined)
+    } else {
+      map.close()
+    }
   },
   { immediate: true },
 )
@@ -1203,10 +1262,14 @@ onMounted(async () => {
               :query="map.state.query"
               :data="map.state.data"
               :fit="addressFit ?? map.fit.value"
+              :focus="map.focus.value"
+              :expanded="map.expanded.value"
               :note="paneNote"
               label="This working set on the map"
               @close="show('counties')"
               @county-click="clickedGeoId = $event"
+              @expand="map.expand()"
+              @minimize="map.minimize()"
             >
               <!-- P9-10: the layer list floats ON the map, the way the public
                    map keeps its Lens over the canvas. It used to sit below,
@@ -1471,6 +1534,7 @@ onMounted(async () => {
           :set-name="set.name"
           :slug="set.slug"
           :extra-columns="joined"
+          :host-map="datasetHostMap"
           @shown="onShown"
           @changed="reloadSet"
         />

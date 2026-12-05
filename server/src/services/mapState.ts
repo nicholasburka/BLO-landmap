@@ -24,6 +24,11 @@ import { listInternalLayers } from './internalLayers.js'
 /** Most scoring layers one state may name. */
 export const VIEW_LAYERS_MAX = 20
 
+/** MW-5: `focus.label` is a record's display label (the same one a `?focus=`
+ *  deep link carries), not a document — long enough for any real one, short
+ *  enough that a hand-edited payload cannot smuggle a paragraph into it. */
+export const FRAMING_FOCUS_LABEL_MAX = 160
+
 /** Most two-letter state codes one state may name — every state and territory
  *  twice over, so this guards a runaway write rather than limiting anybody. */
 export const VIEW_REGIONS_MAX = 60
@@ -62,6 +67,25 @@ export interface MapStateOptions {
    * P11-1 passes this off and the key is absent rather than empty.
    */
   prompt?: boolean
+  /**
+   * Validate and keep `focus` — the record a pane's view started on (MW-5).
+   *
+   * Off by default: an MCP-saved view has no pane and no focused record
+   * either, same reasoning as `viewport`.
+   */
+  focus?: boolean
+  /**
+   * Allow an empty `layers` list (MW-5).
+   *
+   * On by default, which is the behaviour this validator always had: a map
+   * VIEW with nothing scored is a view of nothing, so the check refuses it.
+   * A working set's framing is not always that — MW-4's bare start means a
+   * pane can be legitimately showing only points and site overlays with
+   * nothing scored at all, and that is exactly the view "Save as working
+   * set" exists to capture. `parseFraming` turns this off so a point-only
+   * framing round-trips instead of 400ing on the one case it was built for.
+   */
+  requireScoredLayer?: boolean
 }
 
 export type MapStateResult = { error: string } | { state: Record<string, unknown> }
@@ -80,6 +104,8 @@ export async function parseMapState(
 ): Promise<MapStateResult> {
   const keepViewport = options.viewport === true
   const keepPrompt = options.prompt !== false
+  const keepFocus = options.focus === true
+  const requireScoredLayer = options.requireScoredLayer !== false
 
   const internal = await listInternalLayers()
   const countyIds = new Set<string>([
@@ -91,7 +117,7 @@ export async function parseMapState(
   const pointIds = new Map(internal.filter(l => l.geometry !== 'county').map(l => [l.id, l.name]))
 
   if (!Array.isArray(raw.layers)) return { error: 'a map view needs a layers list' }
-  if (raw.layers.length === 0) return { error: 'a map view needs at least one layer' }
+  if (raw.layers.length === 0 && requireScoredLayer) return { error: 'a map view needs at least one layer' }
   if (raw.layers.length > VIEW_LAYERS_MAX) return { error: `layers: at most ${VIEW_LAYERS_MAX}` }
   const layers: Record<string, unknown>[] = []
   for (const entry of raw.layers) {
@@ -175,6 +201,22 @@ export async function parseMapState(
     state.viewport = { center: [lng, lat], zoom: vp.zoom }
   }
 
+  // MW-5: the record this view started on. Only read when the caller says
+  // this state can carry one — see `MapStateOptions.focus`.
+  if (keepFocus && raw.focus !== undefined && raw.focus !== null) {
+    const focus = raw.focus
+    if (!focus || typeof focus !== 'object' || Array.isArray(focus)) {
+      return { error: 'focus is {layerId, label}' }
+    }
+    const { layerId, label } = focus as Record<string, unknown>
+    if (typeof layerId !== 'string' || !layerId) return { error: 'focus.layerId must be a string' }
+    if (typeof label !== 'string' || !label) return { error: 'focus.label must be a string' }
+    if (label.length > FRAMING_FOCUS_LABEL_MAX) {
+      return { error: `focus.label: at most ${FRAMING_FOCUS_LABEL_MAX} characters` }
+    }
+    state.focus = { layerId, label }
+  }
+
   if (raw.pointLayers !== undefined) {
     if (!Array.isArray(raw.pointLayers)) return { error: 'pointLayers must be a list' }
     const points: { id: string; name: string }[] = []
@@ -205,11 +247,14 @@ export async function parseMapState(
 }
 
 /**
- * A working set's default framing (P11-1).
+ * A working set's default framing (P11-1; MW-5 adds `focus` and the bare
+ * point-only case).
  *
- * The same validator with the two differences a framing has from a view: it
- * remembers where the map was, and it carries no prompt.
+ * The same validator with the differences a framing has from a view: it
+ * remembers where the map was and which record it started on, it carries no
+ * prompt, and it may have nothing scored at all — MW-4's bare start, which is
+ * the normal resting state of a point-layer pane.
  */
 export function parseFraming(raw: Record<string, unknown>): Promise<MapStateResult> {
-  return parseMapState(raw, { viewport: true, prompt: false })
+  return parseMapState(raw, { viewport: true, prompt: false, focus: true, requireScoredLayer: false })
 }

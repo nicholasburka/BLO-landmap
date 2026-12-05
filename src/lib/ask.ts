@@ -7,6 +7,10 @@
  * on instead of a status code.
  */
 import { internalFetch } from './apiBase'
+// Type-only, and so no runtime cycle with the module that imports this one's
+// error type: `PaneContext` is declared once, beside the chat that first sent
+// one (MW-6).
+import type { PaneContext } from './libraryChat'
 import { createNoteEntry, type CatalogEntry } from './libraryCatalog'
 import type { FilterOp, RowFilter } from './libraryData'
 import { fetchWikiPage, saveWikiPage, slugifyWikiTitle } from './wiki'
@@ -107,13 +111,27 @@ export class AskRequestError extends Error {
 
 export const QUESTION_MAX_CHARS = 500
 
-export async function askLibrary(question: string, dataset?: string): Promise<AskAnswer> {
+/**
+ * Ask the library one question.
+ *
+ * MW-6 added `view`: what the asker is LOOKING at, when they are asking beside
+ * a map. Pointers only — layer ids, a GEOID, state codes, one record label —
+ * which the server resolves against its own registry and drops where it
+ * cannot (`server/src/services/viewContext.ts`). Omitted entirely when there
+ * is no map on screen, which is what keeps the situational block out of the
+ * prompt rather than sending an empty one.
+ */
+export async function askLibrary(
+  question: string,
+  dataset?: string,
+  view?: PaneContext | null,
+): Promise<AskAnswer> {
   let res: Response
   try {
     res = await internalFetch('/api/library/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, ...(dataset ? { dataset } : {}) }),
+      body: JSON.stringify({ question, ...(dataset ? { dataset } : {}), ...(view ? { view } : {}) }),
     })
   } catch {
     throw new AskRequestError(0, 'offline')

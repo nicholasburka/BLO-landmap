@@ -26,12 +26,13 @@
  *   // template: <button @click="map.open()"> and
  *   //           <MapPane v-if="map.isOpen.value" :layers="map.state.layers" …>
  */
-import { computed, ref, watch, type ComputedRef } from 'vue'
-import { useMapPane, type MapPaneToggle } from '@/composables/useMapPane'
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { useMapPane, type MapPaneRoute, type MapPaneToggle } from '@/composables/useMapPane'
 import { useMapState, type MapState } from '@/composables/useMapState'
 import { isInternalLayerId } from '@/lib/internalLayers'
 import { boundsForFeatures } from '@/lib/internalFeatureLayers'
 import type { MapFitRequest } from '@/components/MapCanvas.vue'
+import type { MapFocus } from '@/lib/mapDeepLinks'
 import type { ScoringQueryLayer } from '@/types/mapTypes'
 
 /**
@@ -72,18 +73,39 @@ export interface MapSelection {
   fit?: () => MapFitRequest | null
 }
 
+/** What a host can tell this about the pane itself, rather than about the
+ *  page's selection. Passed straight through to `useMapPane`. */
+export interface ShowOnMapOptions {
+  onClose?: () => void
+  /** MW-1: mirror expand/minimize in the host's URL as `?map=full`. */
+  route?: MapPaneRoute
+}
+
 export interface ShowOnMap extends MapPaneToggle {
   /** This pane's map state — the two objects `MapPane` takes as props. */
   state: MapState
   /** What the canvas should frame, as `MapPane`'s `fit` prop. */
   fit: ComputedRef<MapFitRequest | null>
+  /** MW-2: the record the pane was opened on, as `MapPane`'s `focus` prop.
+   *  Null for a pane opened on a layer rather than on one of its rows. */
+  focus: Ref<MapFocus | null>
+  /**
+   * Open the pane — and, given a `focus`, on one record of a point layer:
+   * the canvas flies to it and opens its popup once that layer's features
+   * have landed. Opening with no options clears whatever was focused before,
+   * so pressing the header's own button does not reopen yesterday's popup.
+   */
+  open: (options?: { focus?: MapFocus | null }) => void
   /** Hand the page's current selection to the map. Called for you. */
   sync: () => Promise<void>
 }
 
-export function useShowOnMap(selection: MapSelection): ShowOnMap {
+export function useShowOnMap(selection: MapSelection, options: ShowOnMapOptions = {}): ShowOnMap {
   const state = useMapState()
-  const pane = useMapPane()
+  const pane = useMapPane(options)
+
+  /** MW-2: the record this pane was opened on. */
+  const focus = ref<MapFocus | null>(null)
 
   /** A point layer's own extent, once its features have landed. */
   const pointFit = ref<MapFitRequest | null>(null)
@@ -119,17 +141,32 @@ export function useShowOnMap(selection: MapSelection): ShowOnMap {
       // else: internal, unclassified — wait for the manifest rather than guess
     }
     const only = selection.only?.() ?? null
-    // P9-6a: a declared weight wins over the equal default, per layer.
-    const weights = new Map((selection.weights?.() ?? []).map(term => [term.layerId, term]))
-    state.query.apply({
-      layers: scorable.map(layerId => weights.get(layerId) ?? { layerId, weight: 5 }),
-      only: only && only.length ? only : null,
-      // A page's own rows are the subset; "top N of them" is a question the
-      // map asks, not one a table that is already showing them asks.
-      limit: null,
-      filters: [],
-      regionStates: [],
-    })
+    if (scorable.length === 0) {
+      // MW-4: nothing of this page's is a column of county numbers, so there
+      // is no choropleth to draw — the points go on the bare basemap.
+      //
+      // `query.apply({ layers: [] })` is what was here, and it is the
+      // `set_query_state` tool's "clear the scoring query", which resets to
+      // the BLO Livability Index: every pane for a point layer drew the index
+      // underneath it, over the whole country, with the Lens saying so. The
+      // index is still one switch away in the pane's own layer list.
+      state.query.applyBare({ points })
+      // A page narrowing counties AND drawing only points is unusual, but it
+      // is still its subset: `applyBare` clears it, so say it again.
+      if (only && only.length) state.query.only.value = [...only]
+    } else {
+      // P9-6a: a declared weight wins over the equal default, per layer.
+      const weights = new Map((selection.weights?.() ?? []).map(term => [term.layerId, term]))
+      state.query.apply({
+        layers: scorable.map(layerId => weights.get(layerId) ?? { layerId, weight: 5 }),
+        only: only && only.length ? only : null,
+        // A page's own rows are the subset; "top N of them" is a question the
+        // map asks, not one a table that is already showing them asks.
+        limit: null,
+        filters: [],
+        regionStates: [],
+      })
+    }
     state.setInternalFeatureLayers(points)
   }
 
@@ -150,15 +187,38 @@ export function useShowOnMap(selection: MapSelection): ShowOnMap {
     pointFit.value = bbox ? { bbox } : null
   }
 
-  function open(): void {
+  /**
+   * MW-2: open on a layer, or on one of its records.
+   *
+   * The focus is set BEFORE the pane opens, so the canvas mounts with it and
+   * flies to the record as soon as the features land — rather than opening on
+   * the whole layer and jumping a moment later.
+   */
+  function open(options?: { focus?: MapFocus | null }): void {
+    focus.value = options?.focus ?? null
     pane.open()
     // `isOpen` stays false on a phone, where today's link stands instead.
     if (pane.isOpen.value) apply()
   }
 
+  function close(): void {
+    // A closed pane has no record open on it; re-opening it from the page's
+    // own button means "show me the layer", not "show me that row again".
+    focus.value = null
+    pane.close()
+  }
+
   function toggle(): void {
-    if (pane.isOpen.value) pane.close()
+    if (pane.isOpen.value) close()
     else open()
+  }
+
+  /** MW-1: expanding a shut pane opens it, so the selection has to go in on
+   *  the way — the same thing `open` does, for the same reason. */
+  function expand(): void {
+    const wasOpen = pane.isOpen.value
+    pane.expand()
+    if (!wasOpen && pane.isOpen.value) apply()
   }
 
   // P9-1: when the manifest lands, the classification above changes, so the
@@ -198,5 +258,5 @@ export function useShowOnMap(selection: MapSelection): ShowOnMap {
     return geoIds && geoIds.length ? { geoIds } : null
   })
 
-  return { ...pane, open, toggle, state, fit, sync }
+  return { ...pane, open, close, toggle, expand, state, fit, focus, sync }
 }

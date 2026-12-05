@@ -811,11 +811,25 @@ describe('what the set does not have', () => {
 })
 
 describe('the data interface does not offer a second map', () => {
-  it('leaves the map to the host, because the host draws the whole set', async () => {
+  it('draws no second canvas behind the Datasets tab — one host, one pane', async () => {
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets&open=memphis-sites')
-    expect(w.find('[data-testid="show-on-map-open"]').exists()).toBe(false)
-    expect(w.find('[data-testid="show-on-map"]').exists()).toBe(false)
     expect(w.findAllComponents(MapPane)).toHaveLength(0)
+  })
+
+  /**
+   * MW-2: the explorer's OWN "Show on map" used to be a dead end here — the
+   * host suppressed its pane without wiring anything to replace it, so the
+   * button (or the link) either vanished or did nothing. It now drives the
+   * workspace's one pane: pressing it is the same as pressing the Map tab.
+   */
+  it('sends the explorer’s "Show on map" to the workspace’s own pane rather than leaving it dead', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets&open=memphis-sites')
+    const button = w.get('[data-testid="show-on-map-open"]')
+    expect(button.element.tagName).toBe('BUTTON')
+    await button.trigger('click')
+    await settleMap()
+    expect(w.get('[data-interface="map"]').attributes('aria-selected')).toBe('true')
+    expect(w.findAllComponents(MapPane)).toHaveLength(1)
   })
 })
 

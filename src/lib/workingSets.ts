@@ -51,6 +51,10 @@ import type { GroupKey } from './browse'
 // consumes, which is what lets the explorer's table sort one for free. Erased
 // at build time, so nothing of the map's data loaders comes with it.
 import type { CountyValueRow } from './publicLayers'
+// Type only — MW-5's gap: a framing had no field for the record a pane's view
+// started on. `MapFocus` is the deep link's own shape, so a set remembers the
+// same thing a `?focus=` link does.
+import type { MapFocus } from './mapDeepLinks'
 
 /** One saved view of a set, as the set's own row lists it. */
 export interface WorkingSetView {
@@ -109,6 +113,15 @@ export interface SetFraming {
   viewport: { center: [number, number]; zoom: number } | null
   pointLayers?: { id: string; name: string }[]
   siteLayers?: string[]
+  /**
+   * MW-5: the record this view started on — a pane opened on one row of a
+   * point layer, same shape as the `?focus=` deep link. `null` (or absent)
+   * on a set with no such record, which is every set made before this and
+   * every one saved from a view that was not about one row. Validated
+   * server-side the same way the rest of a framing is: see
+   * `server/src/services/mapState.ts`.
+   */
+  focus?: MapFocus | null
 }
 
 export interface WorkingSetDetail extends WorkingSetSummary {

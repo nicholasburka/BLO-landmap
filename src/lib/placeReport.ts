@@ -11,6 +11,7 @@
  * Types mirror the route's answer in server/src/routes/libraryPlace.ts.
  */
 import { internalFetch } from './apiBase'
+import { mapUrlForLayers, type MapOrigin } from './mapDeepLinks'
 import { topicLabel } from '@/config/taxonomy'
 import { groupRows, type BrowseGroup, type GroupKey } from './browse'
 // P6-26: the same relative time `/analysis` prints beside a recent analysis,
@@ -764,9 +765,16 @@ export function compareUrlFor(county: ReportCounty): string {
   return `/compare?${params.toString()}`
 }
 
-/** "Show on map": the map framed on the county this place sits in. */
-export function mapUrlFor(report: PlaceReport): string {
-  return report.place.geoid ? `/?fit=${encodeURIComponent(report.place.geoid)}` : '/'
+/**
+ * "Show on map": the map framed on the county this place sits in.
+ *
+ * MW-2: this is now the PHONE fallback only — a desktop opens the pane on
+ * this page instead — so MW-3's `origin` is the one thing worth adding; the
+ * encoding itself (`fit` alone, no layers) is unchanged on purpose, and
+ * `mapUrlForLayers` with no layer ids produces the identical string.
+ */
+export function mapUrlFor(report: PlaceReport, origin?: MapOrigin | null): string {
+  return mapUrlForLayers([], null, report.place.geoid ? [report.place.geoid] : null, origin)
 }
 
 /** How many of each kind, for the one-line count under the heading. */

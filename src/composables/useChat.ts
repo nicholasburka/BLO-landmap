@@ -12,6 +12,9 @@ import { executeTool, type ToolContext } from '@/lib/mapTools'
 import { useAuth } from '@/composables/useAuth'
 import { API_URL } from '@/lib/apiBase'
 import type { ScoringFilter } from '@/types/mapTypes'
+// MW-6: the shared current-view shape. Type-only, so the public map's bundle
+// gains no library module from naming it.
+import type { PaneContext } from '@/lib/libraryChat'
 // The public map's wire contract — declared as ours, not borrowed from the
 // Anthropic SDK (P16-3). See src/lib/publicChat.ts for why it mirrors the
 // SDK's field names anyway: a thread already in localStorage depends on it.
@@ -71,6 +74,16 @@ export interface ChatOptions {
   /** Phase 4g: replay a snapshot onto live map state. Same code path
    *  the LLM tool dispatcher uses (no rewind-specific branch). */
   applySnapshot?: (snap: TurnSnapshot) => void
+  /**
+   * MW-6: what is on screen right now — layers on, filters held, the focused
+   * record, the county open, the camera.
+   *
+   * Read per request rather than per turn, because a tool loop can change the
+   * map between round trips: the second call should describe what the first
+   * one drew. Null (a map with nothing on it) sends no `view` at all, which is
+   * what keeps the situational block out of the prompt entirely.
+   */
+  getView?: () => PaneContext | null
 }
 
 const STORAGE_KEY = 'blo:conversation'
@@ -158,6 +171,11 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 30000)
 
+    // MW-6. The server resolves every id in here against its own registry and
+    // drops what it cannot name, so this is pointers and one quoted record
+    // label — never names this client made up.
+    const view = options.getView?.() ?? null
+
     try {
       const res = await fetch(`${API_URL}/api/chat`, {
         method: 'POST',
@@ -173,6 +191,7 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
           messages: buildRequestMessages(),
           context: {
             activeFilters: options.getActiveFilters?.() ?? [],
+            ...(view ? { view } : {}),
           },
         }),
         signal: controller.signal,

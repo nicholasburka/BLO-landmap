@@ -21,6 +21,11 @@ import { WikiConflictError } from '@/lib/wiki'
 import { friendlyError } from '@/lib/errors'
 import { searchCounties, type CompareCounty } from '@/lib/compare'
 import { fetchWorkingSet } from '@/lib/workingSets'
+import { useAuth } from '@/composables/useAuth'
+import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
+import { useShowOnMap } from '@/composables/useShowOnMap'
+import type { MapOrigin } from '@/lib/mapDeepLinks'
 import {
   addReportToPage,
   advanceProgress,
@@ -40,6 +45,7 @@ import {
   reportCsv,
   reportCsvFilename,
   reportGroups,
+  reportTitle,
   reportVerdict,
   requestFromUrl,
   runPlaceReport,
@@ -243,6 +249,43 @@ const verdict = computed(() => (report.value ? reportVerdict(report.value) : nul
  *  (P5-63's headings, now `lib/browse`'s grouping), then one row each for what
  *  found nothing and what could not be checked. */
 const groups = computed<ReportGroup[]>(() => (report.value ? reportGroups(report.value) : []))
+
+// --- Show on map, in place (MW-2) --------------------------------------------
+//
+// "Show on map" used to be a link to `/?fit=<geoid>` — which left this report
+// AND drew none of the numbers it is actually about: the old link named a
+// frame, never a layer, so the public map opened on the default index with
+// the county card's own numbers nowhere on it. The pane draws the report's
+// own county layers, framed on the one county, without leaving the page.
+
+/** MW-1: expanded, as `?map=full` on this page's own route. */
+const mapRoute = {
+  isFull: () => route.query.map === 'full',
+  setFull: (full: boolean) => {
+    const query: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (key !== 'map' && typeof value === 'string') query[key] = value
+    }
+    if (full) query.map = 'full'
+    void router.replace({ query })
+  },
+}
+
+/** MW-4: the pane's own Lens is the library's; `/place` is `requiresInternal`
+ *  already. */
+const { internalUser } = useAuth()
+
+const map = useShowOnMap({
+  // The index around the place, framed on its county — what the old `/?fit=`
+  // link showed. Scoring every layer the report covers at once drew a blend
+  // nobody asked for and a fifteen-name headline (seen live 2026-12-05).
+  layers: () => (report.value?.county ? ['combined_scores_v2'] : []),
+  fit: () => (report.value?.county ? { geoIds: [report.value.county.geoid] } : null),
+}, { route: mapRoute })
+
+/** MW-3: the way back, for the phone fallback link. */
+const mapOrigin = computed<MapOrigin>(() => ({ path: route.fullPath, title: report.value ? reportTitle(report.value) : '' }))
+const mapHrefNow = computed(() => (report.value ? mapUrlFor(report.value, mapOrigin.value) : '/'))
 
 /**
  * Which groups the reader has pressed, against the group's own default.
@@ -557,7 +600,13 @@ function downloadCsv(): void {
             Add to page…
           </button>
           <button type="button" class="tool-btn touch-target" data-testid="place-download" @click="downloadCsv">Download CSV</button>
-          <RouterLink :to="mapUrlFor(report)" class="tool-btn touch-target" data-testid="place-map">Show on map</RouterLink>
+          <!-- MW-2: a desktop opens the pane below, drawing the report's own
+               county numbers rather than a bare frame; narrower than that the
+               deep link stands, with a way back (MW-3). -->
+          <button v-if="map.canOpen.value" type="button" class="blo-act" data-testid="place-map-open" @click="map.toggle()">
+            Show on map
+          </button>
+          <RouterLink v-else :to="mapHrefNow" class="tool-btn touch-target" data-testid="place-map">Show on map</RouterLink>
           <span v-if="savedNote" class="kept" data-testid="place-note-saved">
             Saved — <RouterLink :to="`/library/${savedNote.slug}`" data-testid="place-note-link">open note</RouterLink>
           </span>
@@ -621,7 +670,10 @@ function downloadCsv(): void {
           <p v-if="!report.county.layers.length" class="card-note">No county numbers for this one yet.</p>
           <p class="card-links">
             <RouterLink :to="compareUrlFor(report.county)" class="touch-target" data-testid="place-compare">Compare</RouterLink>
-            <RouterLink :to="mapUrlFor(report)" class="touch-target" data-testid="place-county-map">Show on map</RouterLink>
+            <button v-if="map.canOpen.value" type="button" class="blo-act" data-testid="place-county-map-open" @click="map.toggle()">
+              Show on map
+            </button>
+            <RouterLink v-else :to="mapHrefNow" class="touch-target" data-testid="place-county-map">Show on map</RouterLink>
           </p>
         </section>
 
@@ -706,6 +758,29 @@ function downloadCsv(): void {
         </section>
       </template>
     </div>
+
+    <!-- MW-2: the submap. A sibling of the report, not a replacement for
+         it: the route never changes and closing it leaves the report
+         exactly as it was. -->
+    <MapPane
+      v-if="map.isOpen.value"
+      class="place-map-pane"
+      testid="place-map-pane"
+      :layers="map.state.layers"
+      :query="map.state.query"
+      :data="map.state.data"
+      :fit="map.fit.value"
+      :expanded="map.expanded.value"
+      :title="report?.place.label ?? ''"
+      label="This place on the map"
+      @close="map.close()"
+      @expand="map.expand()"
+      @minimize="map.minimize()"
+    >
+      <template v-if="internalUser" #overlay>
+        <PaneLens :layers="map.state.layers" :query="map.state.query" :focus="map.focus.value" />
+      </template>
+    </MapPane>
   </div>
 </template>
 
@@ -714,6 +789,7 @@ function downloadCsv(): void {
   flex-grow: 1;
   display: flex;
   justify-content: center;
+  gap: 20px;
   padding: 32px 20px 60px;
   background-color: var(--blo-cream);
   /* P5-60, the page-overflow fix. App.vue lays the shell out with
@@ -730,6 +806,23 @@ function downloadCsv(): void {
   /* The compact source tables scroll inside their cards; this keeps their
      width from reaching the page (P5-60). */
   min-width: 0;
+}
+
+/* MW-2: the submap. A column of its own, the way the other panes are;
+   `MapPane` lays out its own header and canvas inside it. */
+.place-map-pane {
+  flex: 0 0 26rem;
+  align-self: flex-start;
+  height: calc(100vh - 140px);
+  min-height: 24rem;
+}
+
+/* Below the pane's breakpoint there is no pane: `useMapPane` will not open
+   one and closes any that is open, and this is the belt to that braces. */
+@media (max-width: 1023px) {
+  .place-map-pane {
+    display: none;
+  }
 }
 
 /* P9-15: one page-title treatment across the app. */

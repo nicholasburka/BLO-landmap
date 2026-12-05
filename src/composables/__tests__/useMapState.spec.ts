@@ -14,6 +14,7 @@ import {
 } from '@/config/layerConfig'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import {
+  featureLayersFrom,
   registerInternalLayers,
   unregisterInternalLayers,
   type InternalLayerManifestEntry,
@@ -226,5 +227,148 @@ describe('useMapState — a page\'s own filtered rows (P6-10)', () => {
     const state = useMapState({ only: ['01001'] })
     state.resetQueryScoring()
     expect(state.query.only.value).toBeNull()
+  })
+})
+
+/**
+ * MW-4. A bare start: drawn geometry on the basemap, with nothing scored
+ * under it.
+ *
+ * The defect it replaces was a category error rather than an oversight.
+ * `apply({ layers: [] })` is the `set_query_state` tool's documented "empty
+ * array clears scoring", and clearing scoring means *back to the BLO
+ * Livability Index* — correct for the tool and for saved-view replay, and the
+ * reason every pane opened on a point layer drew the index beneath it. So the
+ * default could not be changed; a pane had to be able to ask for something
+ * else, and that is this.
+ */
+describe('useMapState — a bare start (MW-4)', () => {
+  const POINT: InternalLayerManifestEntry = { ...ENTRY, id: 'internal-sites', slug: 'sites', name: 'Sites', geometry: 'point', file: 'sites.csv' }
+
+  /** A state whose manifest knows one point layer, so it can be selected. */
+  async function withPointLayer() {
+    const state = useMapState()
+    state.layers.pointDefinitions.value = featureLayersFrom([POINT])
+    return state
+  }
+
+  it('empties every scoring selection and takes the choropleth down', async () => {
+    const state = await withPointLayer()
+    state.applyQueryState({ layers: [{ layerId: 'pct_Black', weight: 5 }], filters: [], regionStates: [], limit: null })
+    expect(state.layers.demographic.value).toEqual(['pct_Black'])
+
+    state.query.applyBare({ points: ['internal-sites'] })
+
+    expect(state.layers.demographic.value).toEqual([])
+    expect(state.layers.economic.value).toEqual([])
+    expect(state.layers.housing.value).toEqual([])
+    expect(state.layers.equity.value).toEqual([])
+    expect(state.layers.transportation.value).toEqual([])
+    expect(state.layers.internal.value).toEqual([])
+    expect(state.layers.contaminationChoropleth.value).toBe(false)
+    // The flag the canvas reads as "the reader wants a choropleth". Nothing
+    // is scored, so there is nothing for one to show.
+    expect(state.layers.diversityChoropleth.value).toBe(false)
+    expect(state.query.scoring.value).toEqual([])
+  })
+
+  it('draws exactly the overlays it was given', async () => {
+    const state = await withPointLayer()
+    state.query.applyBare({ points: ['internal-sites'] })
+    expect(state.layers.points.value).toEqual(['internal-sites'])
+
+    // And it is "exactly these", not "these as well".
+    state.query.applyBare({ points: [] })
+    expect(state.layers.points.value).toEqual([])
+  })
+
+  it('clears the weights, filters, limit, region and subset with them', async () => {
+    const state = await withPointLayer()
+    state.applyQueryState({
+      layers: [{ layerId: 'pct_Black', weight: 9 }],
+      filters: [{ layerId: 'pct_Black', operator: 'greater_than', value: 20 }],
+      regionStates: ['GA'],
+      limit: 10,
+      only: ['13121'],
+    })
+
+    state.query.applyBare({ points: ['internal-sites'] })
+
+    expect(state.query.weights.value).toEqual({})
+    expect(state.query.directions.value).toEqual({})
+    expect(state.query.filters.value).toEqual([])
+    expect(state.query.limit.value).toBeNull()
+    expect(state.query.regionStates.value).toEqual([])
+    expect(state.query.only.value).toBeNull()
+  })
+
+  it('leaves `visible` false on every scored definition, so no panel disagrees', async () => {
+    const state = await withPointLayer()
+    state.toggleDemographicLayer('pct_Black')
+    expect(state.layers.definitions.demographic.find(l => l.id === 'pct_Black')?.visible).toBe(true)
+
+    state.query.applyBare({ points: [] })
+    expect(state.layers.definitions.demographic.every(l => !l.visible)).toBe(true)
+  })
+
+  it('repaints, because what is drawn has changed', async () => {
+    const state = await withPointLayer()
+    const painted = vi.fn()
+    state.onRepaint(painted)
+    state.query.applyBare({ points: ['internal-sites'] })
+    expect(painted).toHaveBeenCalled()
+  })
+
+  /**
+   * The rule the ticket turns on. `resetQueryScoring` is the public map's
+   * default, shared by the chat tool and by saved-view replay — a pane's
+   * problem must not become a lie told to either of them.
+   */
+  it('does not touch what `resetQueryScoring` means', async () => {
+    const state = await withPointLayer()
+    state.query.applyBare({ points: ['internal-sites'] })
+    expect(state.layers.demographic.value).toEqual([])
+
+    state.resetQueryScoring()
+    expect(state.layers.demographic.value).toEqual(['combined_scores_v2'])
+    expect(state.layers.diversityChoropleth.value).toBe(true)
+
+    // And the tool's own contract — "an empty layer list clears scoring" —
+    // still resets to the index rather than to a bare map.
+    state.query.applyBare({ points: ['internal-sites'] })
+    state.applyQueryState({ layers: [], filters: [], regionStates: [], limit: null })
+    expect(state.layers.demographic.value).toEqual(['combined_scores_v2'])
+    expect(state.layers.diversityChoropleth.value).toBe(true)
+  })
+
+  it('is this map\'s bare start and nobody else\'s', async () => {
+    const a = await withPointLayer()
+    const b = useMapState()
+    a.query.applyBare({ points: [] })
+    expect(a.layers.diversityChoropleth.value).toBe(false)
+    expect(b.layers.diversityChoropleth.value).toBe(true)
+    expect(b.layers.demographic.value).toEqual(['combined_scores_v2'])
+  })
+})
+
+describe('useMapState — the viewport a canvas writes (MW-5)', () => {
+  it('starts null — nobody has told it where the map is yet', () => {
+    const state = useMapState()
+    expect(state.layers.viewport.value).toBeNull()
+  })
+
+  it('is a plain ref a host can read and a canvas can write, with no mutator of its own', () => {
+    const state = useMapState()
+    // There is no `setViewport` — `MapCanvas` is the only writer, directly
+    // through the ref, same as `activeEntity`.
+    state.layers.viewport.value = { center: [-90.1, 35.2], zoom: 8.5 }
+    expect(state.layers.viewport.value).toEqual({ center: [-90.1, 35.2], zoom: 8.5 })
+  })
+
+  it('is this map\'s own viewport and nobody else\'s', () => {
+    const a = useMapState()
+    const b = useMapState()
+    a.layers.viewport.value = { center: [-90.1, 35.2], zoom: 8.5 }
+    expect(b.layers.viewport.value).toBeNull()
   })
 })

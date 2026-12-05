@@ -23,6 +23,7 @@ import { sharedManifest } from '@/lib/internalLayers'
 import { searchRows } from '@/lib/search'
 import GlobalSearch from '../GlobalSearch.vue'
 import { resetBodyScrollLock } from '@/lib/scrollLock'
+import { mapUrlForLayers } from '@/lib/mapDeepLinks'
 
 const mockedPage = vi.mocked(fetchCatalogPage)
 const mockedLayers = vi.mocked(sharedManifest)
@@ -212,6 +213,11 @@ describe('GlobalSearch (P5-38)', () => {
     expect(rows[0].get('.palette-meta').text()).toBe('layer · Equity')
     expect(rows[0].get('.palette-primary').attributes('href')).toBe('/layers/poverty_by_race')
     expect(rows[0].findAll('.palette-action').map(a => a.text())).toEqual(['Show on map'])
+    // MW-3: the palette has no page of its own to open a pane on — it always
+    // leaves for `/` — so its "Show on map" carries a way back regardless.
+    expect(rows[0].get('.palette-action').attributes('href')).toBe(
+      mapUrlForLayers(['poverty_by_race'], null, null, { path: '/', title: 'the library' }),
+    )
     w.unmount()
   })
 

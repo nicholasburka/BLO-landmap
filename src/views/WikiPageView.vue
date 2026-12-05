@@ -81,7 +81,7 @@ watch(
     // `MapCanvas`'s feature popups route through the SPA — an app mounted
     // inside a placeholder has no plugins of its own. `liveMaps` is left at
     // its default: this IS the page, and a block here draws.
-    if (contentEl.value) void hydrateEmbeds(contentEl.value, { router })
+    if (contentEl.value) void hydrateEmbeds(contentEl.value, { router, pageTitle: page.value?.title })
   },
   { immediate: true, flush: 'post' },
 )

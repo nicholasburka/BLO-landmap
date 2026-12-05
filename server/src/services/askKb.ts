@@ -18,6 +18,8 @@ import {
   type ServedRow,
 } from './libraryTabular.js'
 import { fetchForPlace } from './placeFetch.js'
+import { renderSituation } from './chatSituation.js'
+import type { PaneContext } from './viewContext.js'
 import { failureText, PlaceFetchError } from './placeHttp.js'
 import { inspectUrl, inspectionSummary } from './linkInspect.js'
 import { proposeIngestPlan, planSummary } from './ingestPlan.js'
@@ -806,6 +808,14 @@ export interface AskOptions {
   /** P16-9: where `web_search` and `fetch_page` get their network. Tests
    *  inject both; the route passes nothing and the real ones are used. */
   web?: WebToolDeps
+  /**
+   * MW-6: what the map beside the Ask box is showing — layers, the focused
+   * record, the county open, the camera. The same `PaneContext` the library
+   * chat and the public map post, rendered by the same renderer and resolved
+   * against the server's own registries. `/ask` is internal-tier, so the
+   * block may name internal layers.
+   */
+  view?: PaneContext
 }
 
 /** A place finding in the shape retrieval produces, so one numbering, one
@@ -939,8 +949,13 @@ export async function askKb(options: AskOptions): Promise<AskResult> {
   const chunks = given.length ? [...given, ...selection.chunks] : selection.chunks
   const toolsOff = given.length > 0
 
+  // MW-6: resolved here, not in the route, so the block the Ask box gets is
+  // byte-for-byte the block the chat gets. `internal: true` — this service
+  // is only reachable behind `requireInternalUser`.
+  const view = await renderSituation(options.view, { internal: true })
+
   const messages: ModelMessage[] = [
-    { role: 'user', text: buildAskUserMessage(options.question, chunks, dataset) },
+    { role: 'user', text: buildAskUserMessage(options.question, chunks, dataset, view) },
   ]
 
   /**

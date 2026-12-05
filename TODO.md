@@ -1,6 +1,14 @@
 # TODO — as of 2026-11-28 (branch `main` at `a7e109e`, phase 16 committed and deployed)
 
 ## Current Task
+- [x] **Map workspace (MW-1..6, 2026-12-05, Nick: "start on it and take care of all of this").**
+      `specs/map-workspace-2026-12-05.md`. Public map `/` = the front page; inside the library the
+      map pane expands/minimizes in place under the header + KbNav strip; every library "Show on map"
+      opens the pane focused on the record; point-only views start without the index with the layer
+      list in the pane; Back strip on the public map for phones/old links; Save as working set from
+      the pane; one current-view context for Ask and chat. Pass A = MW-1/2/4, B = MW-3/5, C = MW-6.
+      Built and verified live 2026-12-05 (client 2,844 / server 3,463); deploy: push → Netlify,
+      API needs `railway up` (blocked for the assistant's shell; Nick runs it).
 - [ ] **Push → reindex (RI-1..4, 2026-12-05, Nick: "reindexing happens after push or is
       something you can readily do").** `specs/push-reindex-2026-12-05.md`. Server: async
       `?async=1` start + `GET /api/library/reindex` status + `LIBRARY_REINDEX_TOKEN` Bearer on

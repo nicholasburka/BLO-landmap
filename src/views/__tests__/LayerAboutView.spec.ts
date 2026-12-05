@@ -13,12 +13,21 @@ vi.mock('@/lib/publicLayers', async importOriginal => {
   return { ...actual, loadCountyRows: vi.fn() }
 })
 
+// MW-4: the pane's own Lens is internal-users-only; this page is
+// `requiresInternal` already, so the mock just says so without the real
+// session bootstrap.
+vi.mock('@/composables/useAuth', () => ({
+  useAuth: () => ({ internalUser: { value: { username: 'maria', role: 'internal' } } }),
+  registerLogoutHook: vi.fn(),
+}))
+
 import { loadCountyRows, type CountyValueRow } from '@/lib/publicLayers'
 import { resetCountyDataCache } from '@/composables/useMapData'
 import { stubCountyDataFetch, type CountyDataFetchStub } from '@/testing/countyData'
 import DATASETS from '@/config/datasetsManifest.generated.json'
 import LayerAboutView from '../LayerAboutView.vue'
 import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
 import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 
@@ -128,7 +137,9 @@ describe('LayerAboutView (P5-45)', () => {
 
   it('offers Show on map and an Ask box already holding the question', async () => {
     const w = await mountAt('/layers/median_home_value')
-    expect(w.get('[data-testid="layer-map-link"]').attributes('href')).toBe('/?layers=median_home_value')
+    expect(w.get('[data-testid="layer-map-link"]').attributes('href')).toBe(
+      '/?layers=median_home_value&from=%2Flayers%2Fmedian_home_value&fromTitle=Median+Home+Value',
+    )
     expect((w.get('[data-testid="ask-input"]').element as HTMLInputElement).value).toBe(
       'What does the Median Home Value layer measure and where does it come from?',
     )
@@ -252,12 +263,39 @@ describe('LayerAboutView — Show on map, in place (P6-14)', () => {
     expect(w.get('[data-testid="layer-name"]').text()).toBe('Median Home Value')
   })
 
+  it('shows the Lens overlay for an internal user', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/layers/median_home_value')
+    await openPane(w)
+    expect(w.findComponent(PaneLens).exists()).toBe(true)
+  })
+
+  it('round-trips ?map=full: expand writes it, minimize clears it', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/layers/median_home_value')
+    await openPane(w)
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+
+    await w.get('[data-testid="layer-map-pane-expand"]').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(true)
+    expect(w.get('[data-testid="layer-map-pane"]').classes()).toContain('map-pane--expanded')
+    expect(router.currentRoute.value.query.map).toBe('full')
+
+    await w.get('[data-testid="layer-map-pane-minimize"]').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+    expect(router.currentRoute.value.query.map).toBeUndefined()
+  })
+
   it('keeps the deep link on a narrow window, where a pane does not belong', async () => {
     stubViewportWidth(800)
     const w = await mountAt('/layers/median_home_value')
 
     expect(w.find('[data-testid="layer-map-open"]').exists()).toBe(false)
-    expect(w.get('[data-testid="layer-map-link"]').attributes('href')).toBe('/?layers=median_home_value')
+    expect(w.get('[data-testid="layer-map-link"]').attributes('href')).toBe(
+      '/?layers=median_home_value&from=%2Flayers%2Fmedian_home_value&fromTitle=Median+Home+Value',
+    )
   })
 
   it('offers the button instead of the link on a desktop', async () => {

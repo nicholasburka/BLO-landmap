@@ -125,6 +125,22 @@ describe('map deep links (logged in, stubbed layers)', () => {
     })
     cy.contains('Percent Black').should('exist')
   })
+
+  /**
+   * MW-3. `?from=&fromTitle=` is the way back a phone (or an old link) needs
+   * once "Show on map" lands here instead of opening a pane in place. Not
+   * run in this session — the e2e suite needs the built API (`npm run
+   * test:e2e`), which this task did not start since another agent's own
+   * work is using the dev stack.
+   */
+  it('shows a Back strip to the page the deep link named with ?from=&fromTitle= (MW-3)', () => {
+    cy.visit('/?layers=pct_Black&from=%2Fdatasets&fromTitle=Datasets')
+    mapHandle()
+    cy.get('[data-testid="map-back"]')
+      .should('exist')
+      .and('contain.text', 'Back to Datasets')
+      .and('have.attr', 'href', '/datasets')
+  })
 })
 
 describe('map deep links (logged out)', () => {

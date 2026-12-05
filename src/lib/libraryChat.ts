@@ -19,6 +19,10 @@
  * same model, so a reader should get the same words when either is down.
  */
 import { internalFetch } from './apiBase'
+// Type-only, so this adds no module edge to the bundle: `entity` IS a
+// `MapFocus` (a layer id and the label of one record on it) and there is no
+// second definition of that pair.
+import type { MapFocus, MapOrigin } from './mapDeepLinks'
 import {
   AskRequestError,
   askErrorMessage,
@@ -60,6 +64,26 @@ export interface PaneContext {
   states: string[]
   limit: number | null
   county: { geoId: string } | null
+  /**
+   * MW-6: the focused record, as the layer it is drawn on plus the label that
+   * layer gives it. A POINTER and a quotation: the id is resolved against the
+   * server's own registry, and the label is the dataset's own words, which the
+   * server cleans, clips and quotes rather than trusting (`viewContext.ts`).
+   */
+  entity?: MapFocus | null
+  /** MW-6: the camera, `[lng, lat]` in Mapbox's own order, and the zoom. The
+   *  server renders it as the county it is pointed at, never as numbers. */
+  viewport?: { center: [number, number]; zoom: number } | null
+  /**
+   * MW-6: the library page this map was opened from.
+   *
+   * Carried because the spec's current-view shape names it and a host already
+   * knows it, and read by nothing yet: `renderPaneContext` has no line for it,
+   * and a TITLE is a name this client made up — the one thing the server's
+   * resolution rule will not put in a prompt. It travels as state, not as
+   * authority.
+   */
+  origin?: MapOrigin | null
 }
 
 export interface ChatToolCall {

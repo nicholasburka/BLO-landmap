@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import { useMapPane, type MapPaneToggle } from '../useMapPane'
+import { useMapPane, type MapPaneRoute, type MapPaneToggle } from '../useMapPane'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 
 /**
@@ -12,17 +12,41 @@ import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 afterEach(restoreViewport)
 
 /** Mount something that holds a pane toggle and hand the toggle back. */
-function probe(onClose?: () => void): { pane: MapPaneToggle; unmount: () => void } {
+function probe(
+  onClose?: () => void,
+  route?: MapPaneRoute,
+): { pane: MapPaneToggle; unmount: () => void } {
   let pane!: MapPaneToggle
   const wrapper = mount(
     defineComponent({
       setup() {
-        pane = useMapPane({ onClose })
+        pane = useMapPane({ onClose, route })
         return () => h('span', String(pane.isOpen.value))
       },
     }),
   )
   return { pane, unmount: () => wrapper.unmount() }
+}
+
+/**
+ * A host's URL, as the composable sees it: one key that says "expanded".
+ *
+ * `writes` is the whole point of the hook — a host writes the key with
+ * `router.replace`, so a write that did not need to happen is a navigation
+ * that did not need to happen.
+ */
+function fakeRoute(initial = false): MapPaneRoute & { full: boolean; writes: boolean[] } {
+  return {
+    full: initial,
+    writes: [],
+    isFull() {
+      return this.full
+    },
+    setFull(full: boolean) {
+      this.full = full
+      this.writes.push(full)
+    },
+  }
 }
 
 describe('useMapPane (P6-14)', () => {
@@ -167,5 +191,151 @@ describe('useMapPane (P6-14)', () => {
     stubViewportWidth(1280)
     const { pane } = probe()
     expect(pane.isOpen.value).toBe(false)
+  })
+})
+
+/**
+ * MW-1. Expanding and minimizing, and the one thing a pane's state has that
+ * an open/closed flag never did: it survives a reload, because the host
+ * mirrors it in its own URL.
+ */
+describe('useMapPane — expand and minimize (MW-1)', () => {
+  it('starts beside the page, never filling it', () => {
+    stubViewportWidth(1280)
+    const { pane } = probe()
+    pane.open()
+    expect(pane.isOpen.value).toBe(true)
+    expect(pane.expanded.value).toBe(false)
+  })
+
+  it('expands and minimizes an open pane without closing it', () => {
+    stubViewportWidth(1280)
+    const { pane } = probe()
+    pane.open()
+
+    pane.expand()
+    expect(pane.expanded.value).toBe(true)
+    expect(pane.isOpen.value).toBe(true)
+
+    pane.minimize()
+    expect(pane.expanded.value).toBe(false)
+    // Minimize is the way BACK to the page, not the way out of the map.
+    expect(pane.isOpen.value).toBe(true)
+  })
+
+  it('opens a shut pane on the way to expanding it', () => {
+    stubViewportWidth(1280)
+    const { pane } = probe()
+    pane.expand()
+    expect(pane.isOpen.value).toBe(true)
+    expect(pane.expanded.value).toBe(true)
+  })
+
+  it('expands nothing below the breakpoint — there is no pane there to fill', () => {
+    stubViewportWidth(390)
+    const { pane } = probe()
+    pane.expand()
+    expect(pane.isOpen.value).toBe(false)
+    expect(pane.expanded.value).toBe(false)
+  })
+
+  it('closing minimizes too, so nothing is left saying the map fills the page', () => {
+    stubViewportWidth(1280)
+    const onClose = vi.fn()
+    const { pane } = probe(onClose)
+    pane.expand()
+
+    pane.close()
+    expect(pane.isOpen.value).toBe(false)
+    expect(pane.expanded.value).toBe(false)
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    // And re-opening opens it beside the page, which is where a pane starts.
+    pane.open()
+    expect(pane.expanded.value).toBe(false)
+  })
+
+  it('narrowing past the breakpoint minimizes as well as closes', async () => {
+    const viewport = stubViewportWidth(1280)
+    const route = fakeRoute()
+    const { pane } = probe(undefined, route)
+    await nextTick()
+    pane.expand()
+    expect(route.full).toBe(true)
+
+    viewport.resize(800)
+    await nextTick()
+    expect(pane.isOpen.value).toBe(false)
+    expect(pane.expanded.value).toBe(false)
+    // Otherwise a reload on the narrow window would restore `?map=full` and
+    // ask for a full-screen map the viewport cannot hold.
+    expect(route.full).toBe(false)
+  })
+
+  describe('the route hook', () => {
+    it('writes the state the host mirrors, on expand and on minimize', () => {
+      stubViewportWidth(1280)
+      const route = fakeRoute()
+      const { pane } = probe(undefined, route)
+
+      pane.expand()
+      expect(route.writes).toEqual([true])
+      pane.minimize()
+      expect(route.writes).toEqual([true, false])
+    })
+
+    it('writes nothing when nothing changed — a write is a navigation', () => {
+      stubViewportWidth(1280)
+      const route = fakeRoute()
+      const { pane } = probe(undefined, route)
+
+      pane.open()
+      // Opening is not expanding, and a minimize of a pane that was never
+      // expanded has nothing to say.
+      pane.minimize()
+      pane.minimize()
+      expect(route.writes).toEqual([])
+
+      pane.expand()
+      pane.expand()
+      expect(route.writes).toEqual([true])
+
+      // A close that closes nothing is not a write either.
+      pane.close()
+      pane.close()
+      expect(route.writes).toEqual([true, false])
+    })
+
+    it('restores the expanded pane a reload arrived on', async () => {
+      stubViewportWidth(1280)
+      const route = fakeRoute(true)
+      const { pane } = probe(undefined, route)
+      // `useMediaQuery` reads the width on mount, and this reads the URL
+      // after it — so an expanded pane is up on the first frame a reader
+      // sees, rather than opening small and growing.
+      await nextTick()
+      expect(pane.isOpen.value).toBe(true)
+      expect(pane.expanded.value).toBe(true)
+      // Restoring is not a change: nothing was written back to the URL.
+      expect(route.writes).toEqual([])
+    })
+
+    it('ignores `?map=full` on a window too narrow to hold a map', async () => {
+      stubViewportWidth(390)
+      const route = fakeRoute(true)
+      const { pane } = probe(undefined, route)
+      await nextTick()
+      expect(pane.isOpen.value).toBe(false)
+      expect(pane.expanded.value).toBe(false)
+    })
+
+    it('opens beside the page when the URL says nothing', async () => {
+      stubViewportWidth(1280)
+      const route = fakeRoute(false)
+      const { pane } = probe(undefined, route)
+      await nextTick()
+      expect(pane.isOpen.value).toBe(false)
+      expect(route.writes).toEqual([])
+    })
   })
 })

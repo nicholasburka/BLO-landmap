@@ -156,8 +156,15 @@ reindexed 12/5/2026, 4:28:07 AM by dev-admin · 110 entries`. Client suite
 `LIBRARY_REINDEX_TOKEN` set on the Railway service with `--skip-deploys` (43
 chars, base64url). Runbook § 6 rewritten around the three ways to reindex, the
 Railway-host-not-proxy rule and the 504; the users-CLI TTY gotcha corrected;
-checklist and § 10 updated. TODO carries the task. API deploy and production
-verification recorded below when done.
+checklist and § 10 updated. TODO carries the task. Deployed 2026-12-05:
+frontend by Netlify from `0cd65d3` (chunks `KnowledgeBaseView-BriFU-dS.js`,
+`AccountView-BSy9Q_Mg.js` carry the new copy); API by Nick's `railway up`
+(deployment `56d820dd`, SUCCESS 04:55 -05:00). Production verification:
+`GET /api/library/reindex` with the token → `200 { run: null }` on the fresh
+process, wrong token → bare 401; `npm run library -- reindex` with
+`LIBRARY_API_URL` = the Railway host → `remote catalog reindexed (110 entries,
+30.8s)`; Account card as `nick` then read `Last reindexed 12/5/2026, 5:07:21 AM
+by reindex-token · 110 entries`.
 
 ### Landing: one "Recently changed" list (Nick, 2026-12-05)
 `src/lib/recentActivity.ts` merges catalog rows (newest bucket object) and

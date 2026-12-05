@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
 
 vi.mock('@/lib/apiBase', () => ({
   internalFetch: vi.fn(),
@@ -7,8 +8,19 @@ vi.mock('@/lib/apiBase', () => ({
   API_URL: '',
 }))
 
+// MW-1 resizes a real map after the toggle, so the canvas has to be able to
+// resolve. Every other test here leaves it unresolved, which is the point of
+// the last case in the first block.
+import { mapboxStubModule, lastStubMap, resetMapboxStub, StubMap } from '@/testing/mapboxStub'
+
+vi.mock('mapbox-gl', () => mapboxStubModule())
+
 import MapPane from '../MapPane.vue'
+import MapCanvas from '@/components/MapCanvas.vue'
 import { useMapState, type MapState } from '@/composables/useMapState'
+import { resetCountyDataCache } from '@/composables/useMapData'
+import { stubCountyDataFetch } from '@/testing/countyData'
+import { readStyles, ruleFor } from '@/testing/sfcStyles'
 
 /**
  * P6-14. The chrome around the canvas — the header, the X, the box that gives
@@ -23,13 +35,44 @@ import { useMapState, type MapState } from '@/composables/useMapState'
 let state: MapState
 
 beforeEach(() => {
+  resetMapboxStub()
+  resetCountyDataCache()
+  stubCountyDataFetch()
   state = useMapState()
 })
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+/** The canvas routes a popup's "Open record" through the SPA, so it wants a
+ *  router to exist. One route is enough — nothing here navigates. */
+function testRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
+  })
+}
 
 function paneWith(props: Record<string, unknown> = {}) {
   return mount(MapPane, {
     props: { layers: state.layers, query: state.query, data: state.data, ...props },
+    global: { plugins: [testRouter()] },
   })
+}
+
+/**
+ * Resolve the pane's deferred canvas and run its map through `load`.
+ *
+ * Awaiting the import by the same specifier the component defers on, then
+ * settling on microtasks only — docs/TESTING.md's second flake mechanism: a
+ * sleep here would be asserting how fast Vite transforms a module.
+ */
+async function settleCanvas(): Promise<void> {
+  await import('@/components/MapCanvas.vue')
+  for (let i = 0; i < 20 && StubMap.instances.length === 0; i++) await flushPromises()
+  await lastStubMap().fire('load')
+  await flushPromises()
 }
 
 describe('MapPane (P6-14)', () => {
@@ -83,5 +126,190 @@ describe('MapPane (P6-14)', () => {
     // is the same reason no county file has been asked for.
     expect(w.find('[data-testid="map-canvas"]').exists()).toBe(false)
     expect(w.find('.pane-map').exists()).toBe(true)
+  })
+})
+
+/**
+ * MW-1. Expanding is the map getting room to be worked in, and it is a CLASS
+ * on a pane that stays exactly where it was: the host page is untouched
+ * beneath, which is what makes Minimize a way back rather than a re-render.
+ *
+ * Everything in here is about this component's half of that — the control,
+ * the class, the header, Escape, and telling mapbox-gl its box moved. Whether
+ * the state survives a reload is `useMapPane`'s and the hosts'.
+ */
+describe('MapPane — expanding in place (MW-1)', () => {
+  it('offers Expand while it is beside the page, and Minimize while it is not', async () => {
+    const w = paneWith()
+    expect(w.get('[data-testid="map-pane-expand"]').text()).toBe('Expand')
+    expect(w.find('[data-testid="map-pane-minimize"]').exists()).toBe(false)
+
+    await w.setProps({ expanded: true })
+    expect(w.get('[data-testid="map-pane-minimize"]').text()).toBe('Minimize')
+    expect(w.find('[data-testid="map-pane-expand"]').exists()).toBe(false)
+  })
+
+  it('asks the host to expand and to minimize, and decides neither itself', async () => {
+    const w = paneWith()
+    await w.get('[data-testid="map-pane-expand"]').trigger('click')
+    expect(w.emitted('expand')).toHaveLength(1)
+    // It did not expand itself: the host owns the state (and the URL it is
+    // mirrored in), exactly as the host owns whether this is mounted at all.
+    expect(w.get('[data-testid="map-pane"]').classes()).not.toContain('map-pane--expanded')
+
+    await w.setProps({ expanded: true })
+    await w.get('[data-testid="map-pane-minimize"]').trigger('click')
+    expect(w.emitted('minimize')).toHaveLength(1)
+    expect(w.get('[data-testid="map-pane"]').classes()).toContain('map-pane--expanded')
+  })
+
+  it('is a Show, in the vocabulary — a reversible change to this screen', () => {
+    const w = paneWith()
+    const classes = w.get('[data-testid="map-pane-expand"]').classes()
+    expect(classes).toContain('blo-act')
+    // Nothing is written and nobody else sees it, so emphatically not the
+    // filled vocabulary (P9-13: fill means consequence).
+    expect(classes).not.toContain('blo-act--write')
+  })
+
+  it('carries the expanded state as a class on the pane it already had', async () => {
+    const w = paneWith()
+    const pane = w.get('[data-testid="map-pane"]')
+    expect(pane.classes()).not.toContain('map-pane--expanded')
+
+    await w.setProps({ expanded: true })
+    expect(w.get('[data-testid="map-pane"]').classes()).toContain('map-pane--expanded')
+    // The same element, not a new one — a remount would be a second WebGL
+    // context and a second county download.
+    expect(w.get('[data-testid="map-pane"]').element).toBe(pane.element)
+  })
+
+  it('says it is a map once it fills the page', async () => {
+    const w = paneWith({ title: 'Sites' })
+    expect(w.get('[data-testid="map-pane-layer"]').text()).toBe('Sites')
+    await w.setProps({ expanded: true })
+    // Beside a table, "Sites" is read against the table; filling the content
+    // area it is all there is, and has to say what it is.
+    expect(w.get('[data-testid="map-pane-layer"]').text()).toBe('Sites · map')
+  })
+
+  it('reads the layer name through the same rule when the host names nothing', async () => {
+    const w = paneWith({ expanded: true })
+    expect(w.get('[data-testid="map-pane-layer"]').text()).toBe('BLO Livability Index · map')
+  })
+
+  it('minimizes on Escape — and only while it is expanded', async () => {
+    const w = paneWith()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    // A pane beside a page must not swallow the Escape that closes the row
+    // drawer in front of it.
+    expect(w.emitted('minimize')).toBeUndefined()
+
+    await w.setProps({ expanded: true })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(w.emitted('minimize')).toHaveLength(1)
+
+    // Another key is not an exit.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(w.emitted('minimize')).toHaveLength(1)
+  })
+
+  it('stops listening for Escape when it is minimized again, and when it goes', async () => {
+    const w = paneWith({ expanded: true })
+    await w.setProps({ expanded: false })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(w.emitted('minimize')).toBeUndefined()
+
+    await w.setProps({ expanded: true })
+    w.unmount()
+    // Nothing is left on `window` to fire into a component that is gone.
+    expect(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))).not.toThrow()
+  })
+
+  /**
+   * jsdom resolves no cascade, so the rule itself is the assertion — the same
+   * way the phone layouts are pinned (see `DatasetView.spec`).
+   */
+  it('fills the content area UNDER the site chrome, not the window', () => {
+    const rule = ruleFor(readStyles('src/components/MapPane.vue'), '.map-pane.map-pane--expanded')
+    expect(rule).toMatch(/position:\s*fixed/)
+    // The header and the library strip stay visible and stay working: an
+    // expanded map is still the library page it was opened from.
+    expect(rule).toMatch(/top:\s*var\(--blo-chrome-height/)
+    expect(rule).toMatch(/left:\s*0/)
+    expect(rule).toMatch(/right:\s*0/)
+    expect(rule).toMatch(/bottom:\s*0/)
+    // Over page content (30 is the highest in a view), under the header's own
+    // overlays (the search palette at 60, the help drawer at 61) — so a
+    // reader can still search and navigate with the map open.
+    const z = Number(/z-index:\s*(\d+)/.exec(rule!)![1])
+    expect(z).toBeGreaterThan(30)
+    expect(z).toBeLessThan(60)
+    // A host sizes its own column; a fixed element with a height AND a bottom
+    // is over-constrained, and the height would win.
+    expect(rule).toMatch(/height:\s*auto/)
+  })
+
+  it('tells mapbox-gl its box moved, instead of building a second map', async () => {
+    const w = paneWith()
+    await settleCanvas()
+    const map = lastStubMap()
+    expect(StubMap.instances).toHaveLength(1)
+    const before = map.resizes
+
+    await w.setProps({ expanded: true })
+    await flushPromises()
+
+    // mapbox-gl reads its container once and keeps the drawing buffer until
+    // it is told again: without this the expanded map paints the old box,
+    // stretched, with a dead strip down one side.
+    expect(map.resizes).toBe(before + 1)
+    // And it is the SAME map. The county files are downloaded by a canvas on
+    // mount, so a remount here would cost 1.07 MB and the reader's viewport.
+    expect(StubMap.instances).toHaveLength(1)
+    expect(map.removed).toBe(false)
+
+    await w.setProps({ expanded: false })
+    await flushPromises()
+    expect(map.resizes).toBe(before + 2)
+    expect(StubMap.instances).toHaveLength(1)
+  })
+})
+
+describe('MapPane — where the overlay sits (MW-4)', () => {
+  it('anchors it bottom-left, where the public map keeps its Lens', () => {
+    const rule = ruleFor(readStyles('src/components/MapPane.vue'), '.pane-overlay')
+    expect(rule).toMatch(/position:\s*absolute/)
+    expect(rule).toMatch(/left:\s*10px/)
+    // The column spans the canvas so its END can be anchored to the bottom;
+    // the zoom controls and the attribution are bottom-RIGHT.
+    expect(rule).toMatch(/bottom:\s*10px/)
+    expect(rule).toMatch(/justify-content:\s*flex-end/)
+    // The spacer column must not eat the map's drag, and the panel inside it
+    // must put the pointer back.
+    expect(rule).toMatch(/pointer-events:\s*none/)
+    expect(ruleFor(readStyles('src/components/MapPane.vue'), '.pane-overlay > *'))
+      .toMatch(/pointer-events:\s*auto/)
+  })
+})
+
+/**
+ * MW-2. "Show on map" from a row means *this record*, and the canvas is what
+ * flies to it — so the pane's job is to carry the label through without
+ * interpreting it.
+ */
+describe('MapPane — the record it was opened on (MW-2)', () => {
+  it('hands the focused record to the canvas', async () => {
+    const focus = { layerId: 'internal-orgs', label: 'Black Farmer Fund' }
+    const w = paneWith({ focus })
+    await settleCanvas()
+    expect(w.findComponent(MapCanvas).props('focus')).toEqual(focus)
+  })
+
+  it('passes nothing when the pane was opened on a layer rather than a row', async () => {
+    const w = paneWith()
+    await settleCanvas()
+    expect(w.findComponent(MapCanvas).props('focus')).toBeNull()
   })
 })

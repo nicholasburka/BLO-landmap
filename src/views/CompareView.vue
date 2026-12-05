@@ -21,10 +21,12 @@ import { friendlyError } from '@/lib/errors'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import AskBox from '@/components/AskBox.vue'
 import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
+import { useAuth } from '@/composables/useAuth'
 import type { LayerDefinition } from '@/config/layerRegistry'
 import { directionLabel, groupLayers, publicLayers, searchLayers } from '@/lib/publicLayers'
-import { mapUrlForLayers } from '@/lib/mapDeepLinks'
+import { mapUrlForLayers, type MapOrigin } from '@/lib/mapDeepLinks'
 import { fetchView, fetchViews, saveView, compareStateOf, type SavedViewSummary } from '@/lib/views'
 import {
   COMPARE_CSV_FILENAME,
@@ -204,10 +206,15 @@ const question = computed(() =>
   ),
 )
 
+/** MW-3: where a phone (or an old link) lands coming off this comparison's
+ *  "Show on map", so the public map's Back strip can say what it is
+ *  returning to. */
+const mapOrigin = computed<MapOrigin>(() => ({ path: route.fullPath, title: heading.value }))
+
 /** "Show on map": the layers on, and the map framed on these counties. Still
  *  the shareable address of this view, and what a narrow window gets; the
  *  button itself opens the pane below (P6-14). */
-const mapHref = computed(() => mapUrlForLayers(layerIds.value, null, geoIds.value))
+const mapHref = computed(() => mapUrlForLayers(layerIds.value, null, geoIds.value, mapOrigin.value))
 
 // --- Show on map, in place (P6-14) ------------------------------------------
 // The link already framed the shortlist — `&fit=` is exactly these counties.
@@ -216,10 +223,30 @@ const mapHref = computed(() => mapUrlForLayers(layerIds.value, null, geoIds.valu
 // counties being compared are the saturated ones and the rest of the country
 // dims behind them. And the comparison is still on screen behind the map.
 
+/**
+ * MW-1: expanded, as `?map=full` on this page's own route. `replace`, never
+ * `push`: expanding is not a place you navigated to.
+ */
+const mapRoute = {
+  isFull: () => route.query.map === 'full',
+  setFull: (full: boolean) => {
+    const query: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (key !== 'map' && typeof value === 'string') query[key] = value
+    }
+    if (full) query.map = 'full'
+    void router.replace({ query })
+  },
+}
+
+/** MW-4: the pane's own Lens is the library's; `/compare` is `requiresInternal`
+ *  already. */
+const { internalUser } = useAuth()
+
 const map = useShowOnMap({
   layers: () => layerIds.value,
   only: () => geoIds.value,
-})
+}, { route: mapRoute })
 
 /** The compared layers by name. `activeName` would say "BLO Livability Index"
  *  for any two of them, which is not what is on this map. */
@@ -612,11 +639,19 @@ function pick(county: CompareCounty): void {
       :query="map.state.query"
       :data="map.state.data"
       :fit="map.fit.value"
+      :focus="map.focus.value"
+      :expanded="map.expanded.value"
       :title="paneTitle"
       :note="paneNote"
       label="These counties on the map"
       @close="map.close()"
-    />
+      @expand="map.expand()"
+      @minimize="map.minimize()"
+    >
+      <template v-if="internalUser" #overlay>
+        <PaneLens :layers="map.state.layers" :query="map.state.query" :focus="map.focus.value" />
+      </template>
+    </MapPane>
   </div>
 </template>
 

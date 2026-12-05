@@ -42,4 +42,23 @@ if (typeof URL.revokeObjectURL !== 'function') {
   URL.revokeObjectURL = () => {}
 }
 
+/**
+ * jsdom implements no `ResizeObserver` either, and two components legitimately
+ * use one: `Lens` watches its own body for the scroll affordance, and `App`
+ * measures the header and the library strip into `--blo-chrome-height` (MW-1).
+ *
+ * It never fires, because jsdom lays nothing out and so nothing ever resizes —
+ * which is the honest behaviour for this environment, and the reason both
+ * callers also measure once themselves rather than waiting to be told. Same
+ * rule as the object URLs above: a `typeof ResizeObserver !== 'undefined'`
+ * check inside a component would be production code bending around a runner.
+ */
+if (typeof globalThis.ResizeObserver !== 'function') {
+  globalThis.ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  } as unknown as typeof ResizeObserver
+}
+
 enableAutoUnmount(afterEach)

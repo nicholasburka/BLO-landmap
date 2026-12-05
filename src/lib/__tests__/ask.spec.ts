@@ -77,6 +77,35 @@ describe('askLibrary', () => {
     })
   })
 
+  it('carries the current view only when the caller has one (MW-6)', async () => {
+    const view = {
+      layers: [{ id: 'internal-data-centers' }],
+      filters: [],
+      states: [],
+      limit: null,
+      county: { geoId: '47157' },
+      entity: { layerId: 'internal-data-centers', label: 'Memphis Depot' },
+      viewport: { center: [-90.049, 35.1495] as [number, number], zoom: 11 },
+    }
+    mockedFetch.mockResolvedValue(jsonResponse(200, ANSWER))
+    await askLibrary('how many are near here?', 'data-centers', view)
+    expect(JSON.parse((mockedFetch.mock.calls[0][1] as RequestInit).body as string)).toEqual({
+      question: 'how many are near here?',
+      dataset: 'data-centers',
+      view,
+    })
+
+    // Null is "no map on screen", and the field is left off entirely — which
+    // is what keeps the situational block out of the prompt rather than
+    // sending an empty one.
+    mockedFetch.mockReset()
+    mockedFetch.mockResolvedValue(jsonResponse(200, ANSWER))
+    await askLibrary('how many?', undefined, null)
+    expect(JSON.parse((mockedFetch.mock.calls[0][1] as RequestInit).body as string)).toEqual({
+      question: 'how many?',
+    })
+  })
+
   it('throws an AskRequestError carrying the status and the server message', async () => {
     mockedFetch.mockResolvedValue(jsonResponse(503, { error: "We've hit today's usage cap.", code: 'daily_budget_exceeded' }))
     await expect(askLibrary('anything')).rejects.toMatchObject({ status: 503, message: "We've hit today's usage cap." })

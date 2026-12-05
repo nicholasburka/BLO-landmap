@@ -70,8 +70,24 @@ export function renderExcerpts(chunks: KbChunk[]): string {
     .join('\n\n')
 }
 
-/** The full user turn: excerpts, then the question, then the dataset hint. */
-export function buildAskUserMessage(question: string, chunks: KbChunk[], dataset?: { slug: string; title: string }): string {
+/**
+ * The full user turn: excerpts, then the dataset hint, then what is on the
+ * map, then the question.
+ *
+ * `view` is MW-6's current-view block, already rendered by
+ * `services/viewContext.ts`. It rides in the USER turn rather than the system
+ * prompt for the reason the system prompt is static: it changes every turn,
+ * and putting it up there would cost the prompt cache on every ask to say
+ * the same thing a line lower down. It sits beside the dataset hint because
+ * it is the same kind of fact — where the reader is standing — and before the
+ * question, which is what it disambiguates.
+ */
+export function buildAskUserMessage(
+  question: string,
+  chunks: KbChunk[],
+  dataset?: { slug: string; title: string },
+  view?: string,
+): string {
   const parts = ['## Excerpts from the library', '', renderExcerpts(chunks), '']
   if (dataset) {
     parts.push(
@@ -79,6 +95,7 @@ export function buildAskUserMessage(question: string, chunks: KbChunk[], dataset
       '',
     )
   }
+  if (view) parts.push(view, '')
   parts.push('## Question', '', question)
   return parts.join('\n')
 }

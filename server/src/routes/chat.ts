@@ -71,6 +71,12 @@ export function validateMessages(messages: unknown): string | null {
  *   - context.activeFilters: threshold filters currently applied on the map
  *     (Phase 4b). Server includes them in the system prompt so the LLM
  *     knows not to clobber user-set filters unless asked.
+ *   - context.view: what is on screen — layers, filters, states, limit, the
+ *     focused record, the county open, the camera (MW-6). The same
+ *     `PaneContext` the library chat posts, rendered by the same renderer
+ *     (`services/viewContext.ts`), resolved against the server's own
+ *     registries, and capped. Optional: a client that posts only
+ *     `activeFilters` still works exactly as before.
  *
  * Server is stateless — no conversation storage.
  */
@@ -94,7 +100,12 @@ router.post('/api/chat', async (req, res) => {
   try {
     // P5-26: a logged-in team member's prompt also knows the internal layers.
     const internal = res.locals.internalUser && isLibraryEnabled() ? await listInternalLayers().catch(() => []) : []
-    const result = await chatHaiku(messages!, context, internal)
+    // MW-6: `attachInternalUser` never denies — it only says whether this
+    // request carries a team member — so it is also what decides whether
+    // `context.view` may name an internal layer back.
+    const result = await chatHaiku(messages!, context, internal, undefined, {
+      internalUser: !!res.locals.internalUser,
+    })
     settleReservation(clientIp, reserved, result.usedTokens)
     recordUsage({
       ts: start,

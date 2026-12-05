@@ -3,6 +3,8 @@ import { buildChatPrompt } from '../prompt/chatPrompt.js'
 import { TOOL_DEFINITIONS } from '../prompt/toolDefinitions.js'
 import { renderInternalLayersContext, internalCountyIds } from '../prompt/internalLayersContext.js'
 import type { InternalLayerManifestEntry } from './internalLayers.js'
+import { renderSituation } from './chatSituation.js'
+import type { PaneContext } from './viewContext.js'
 import { resolveRoute, trackProvenance, type ModelProvenance } from './modelConfig.js'
 import type { ModelClient, ModelUsage } from './modelClient.js'
 import {
@@ -195,6 +197,17 @@ export interface ClientChatContext {
   /** Currently-applied threshold filters. LLM is instructed to preserve
    *  them across tool calls unless the user asks to change them. */
   activeFilters?: ScoringFilter[]
+  /**
+   * MW-6: everything else on screen — layers drawn, the focused record, the
+   * county open, the camera — in the shape the library chat's pane has sent
+   * since P14-3, so one renderer and one set of caps cover both surfaces.
+   *
+   * `activeFilters` is NOT folded into it. Old clients still post only that
+   * field, and `view.filters` says what is on screen while `activeFilters`
+   * carries the preserve/replace/clear rules the tool loop needs — two jobs
+   * that happen to read the same numbers.
+   */
+  view?: PaneContext
 }
 
 function renderActiveFiltersContext(ctx?: ClientChatContext, validIds: Set<string> = VALID_LAYER_IDS): string {
@@ -247,8 +260,27 @@ export async function chatHaiku(
   context?: ClientChatContext,
   internal: InternalLayerManifestEntry[] = [],
   client?: ModelClient,
+  /**
+   * MW-6. `internal` above is the MANIFEST; this is the PERMISSION. The
+   * public map answers logged-out readers on the same route, so whether an
+   * internal layer may be named back has to be stated by the route rather
+   * than inferred from whether the manifest happens to be empty.
+   */
+  session: { internalUser?: boolean } = {},
 ): Promise<ChatResponse> {
-  const systemWithContext = chatSystemPrompt + renderInternalLayersContext(internal) + renderActiveFiltersContext(context, validLayerIdsFor(internal))
+  // MW-6: the same block, the same renderer and the same caps as the library
+  // chat's pane — placed where the filters block goes, at the tail of the
+  // system prompt, with the view first because the filter rules below it are
+  // instructions about what the view describes.
+  const view = await renderSituation(context?.view, {
+    internal: session.internalUser === true,
+    layers: internal,
+  })
+  const systemWithContext =
+    chatSystemPrompt +
+    renderInternalLayersContext(internal) +
+    (view ? `\n${view}\n` : '') +
+    renderActiveFiltersContext(context, validLayerIdsFor(internal))
   const route = resolveRoute('public_chat')
   const provenance = trackProvenance({ model: route.model, provider: route.provider }, 'public map chat')
   const response = await (client ?? route.client).complete({

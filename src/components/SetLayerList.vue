@@ -55,6 +55,15 @@ const props = defineProps<{
    * the list and the sliders disagree about the same map.
    */
   readonly?: boolean
+  /**
+   * What this list IS, in two or three words (MW-4).
+   *
+   * Defaults to "On this map", which is the truth when a set's layers are the
+   * only list on screen. The pane's Lens shows two of these — the library's
+   * drawable layers and the public categories — and two panels both headed
+   * "On this map" would say that everything in both is drawn.
+   */
+  heading?: string
 }>()
 
 /** The default swatch for a layer whose manifest declares no colour. */
@@ -62,7 +71,7 @@ const FALLBACK = '#6b7280'
 
 /** What this panel is, in two words. It floats over the canvas now, so it
  *  cannot rely on the thing above it to say what it is. */
-const heading = 'On this map'
+const heading = computed(() => props.heading ?? 'On this map')
 
 type PublicCategory = 'demographic' | 'economic' | 'housing' | 'equity' | 'transportation'
 

@@ -313,6 +313,49 @@ describe('MapCanvas — what it reports and what it is told', () => {
   })
 })
 
+describe('MapCanvas — the viewport it writes (MW-5)', () => {
+  it('writes where the map opened as soon as it has loaded', async () => {
+    const { wrapper, state } = await mountCanvas()
+    // MAP_CONFIG's own default center/zoom — already within the rounding,
+    // so this is also the no-op case for `round()`.
+    expect(state.layers.viewport.value).toEqual({ center: [-98.5795, 39.8283], zoom: 3.5 })
+    wrapper.unmount()
+  })
+
+  it('writes it again on every moveend, rounded to 5 decimals on the center and 2 on the zoom', async () => {
+    const { wrapper, map, state } = await mountCanvas()
+
+    map.jumpTo({ center: [-90.123456, 35.654321], zoom: 8.567 })
+    await map.fire('moveend')
+
+    expect(state.layers.viewport.value).toEqual({ center: [-90.12346, 35.65432], zoom: 8.57 })
+    wrapper.unmount()
+  })
+
+  it('needs no debounce — moveend already fires once per gesture', async () => {
+    const { wrapper, map, state } = await mountCanvas()
+
+    map.jumpTo({ center: [-85, 30], zoom: 5 })
+    await map.fire('moveend')
+    expect(state.layers.viewport.value).toEqual({ center: [-85, 30], zoom: 5 })
+
+    map.jumpTo({ center: [-80, 25], zoom: 6 })
+    await map.fire('moveend')
+    expect(state.layers.viewport.value).toEqual({ center: [-80, 25], zoom: 6 })
+    wrapper.unmount()
+  })
+
+  it('is this canvas\'s own viewport ref and nobody else\'s', async () => {
+    const other = useMapState()
+    const { wrapper, map, state } = await mountCanvas()
+    map.jumpTo({ center: [-85, 30], zoom: 5 })
+    await map.fire('moveend')
+    expect(state.layers.viewport.value).not.toBeNull()
+    expect(other.layers.viewport.value).toBeNull()
+    wrapper.unmount()
+  })
+})
+
 describe('MapCanvas — the chat tools, through its own context', () => {
   it('runs show_layer against this canvas and reports it in words', async () => {
     const { wrapper, state } = await mountCanvas()
@@ -687,5 +730,170 @@ describe('MapCanvas — state layers (P7-9)', () => {
     expect(map.getSource('internal-permits-src')).toBeUndefined()
     expect(map.getSource('counties')).toBeTruthy()
     expect(map.getLayer('county-choropleth')).toBeTruthy()
+  })
+})
+
+/**
+ * MW-4. A county choropleth with no county layer in it.
+ *
+ * `showDiversityChoropleth` starts true, because the public map starts on the
+ * index, and the visibility rule used to read that flag on its own. A pane
+ * that empties the selection without touching the flag therefore got a layer
+ * painted at the neutral end of its gradient over the whole country — a grey
+ * wash under the points the reader had asked for, with no legend to explain
+ * it. The explore pane got exactly that.
+ */
+describe('MapCanvas — no county layer means no county choropleth (MW-4)', () => {
+  it('hides it when a bare start empties the selection', async () => {
+    const { map, state } = await mountCanvas()
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('visible')
+
+    state.query.applyBare({ points: [] })
+    await nextTick()
+
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('none')
+    // The layer is still there, ready for the Index switch — it is the
+    // paint that is off, not the source that is gone.
+    expect(map.getLayer('county-choropleth')).toBeTruthy()
+    expect(map.getSource('counties')).toBeTruthy()
+  })
+
+  it('hides it on the FIRST paint of a pane that started bare', async () => {
+    // The `load` handler had its own copy of the rule, reading the flag
+    // alone — so even once the repaint got this right, the first frame of
+    // every bare pane still had a choropleth on it.
+    const state = useMapState()
+    state.query.applyBare({ points: [] })
+    mount(MapCanvas, {
+      props: { layers: state.layers, query: state.query, data: state.data },
+      global: { mocks: { $router: { push: vi.fn() } } },
+    })
+    await flushPromises()
+    const map = lastStubMap()
+    await map.fire('load')
+    await flushPromises()
+
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('none')
+  })
+
+  it('draws it again the moment something scored comes back', async () => {
+    const { map, state } = await mountCanvas()
+    state.query.applyBare({ points: [] })
+    await nextTick()
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('none')
+
+    // The Index switch in the pane's Lens is this toggle.
+    state.toggleDemographicLayer('combined_scores_v2')
+    await nextTick()
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('visible')
+  })
+
+  it('still draws the contamination comparison, which is a choropleth of its own', async () => {
+    const { map, state } = await mountCanvas()
+    state.query.applyBare({ points: [] })
+    await nextTick()
+    state.toggleContaminationChoropleth()
+    await nextTick()
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('visible')
+  })
+
+  it('leaves the public map\'s default exactly as it was', async () => {
+    const { map, state } = await mountCanvas()
+    expect(state.layers.demographic.value).toEqual(['combined_scores_v2'])
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('visible')
+  })
+})
+
+/**
+ * MW-2. "Show on map" on a row means *this record*: the canvas flies to one
+ * feature of a point layer and opens its popup, which is what `?focus=` has
+ * always done for the public map's deep links. The wait-then-match is now one
+ * helper (`lib/focusPointEntity`) that both callers hand their own canvas to.
+ */
+describe('MapCanvas — flying to one record (MW-2)', () => {
+  const MANIFEST = [
+    {
+      id: 'internal-sites', slug: 'sites', geometry: 'point', name: 'Redevelopment sites',
+      dataType: 'count', unit: '', direction: 'higher_better', range: null,
+      description: 'Candidate sites', source: 'BLO', year: 2026, file: 'sites.csv',
+      color: '#ff6b1c', popupFields: ['address'], width: null, bbox: [-90.2, 35, -89.8, 35.3], updatedAt: null,
+    },
+  ]
+
+  const POINTS = {
+    id: 'internal-sites', slug: 'sites', geometry: 'point', type: 'FeatureCollection',
+    count: 2, skipped: 0, bbox: [-90.05, 35.15, -89.9, 35.3],
+    features: [
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [-90.05, 35.15] }, properties: { _label: 'TVA Allen', address: '2574 Plant Rd' } },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [-89.9, 35.3] }, properties: { _label: 'Frayser yard', address: '1 Rail St' } },
+    ],
+  }
+
+  /** A canvas with the layer on and its features landed, told nothing yet. */
+  async function withSites() {
+    auth.internalUser.value = { username: 'maria', displayName: 'Maria' }
+    api.internalFetch.mockImplementation(async (path: string) => {
+      if (path === '/api/layers/internal') return ok({ layers: MANIFEST })
+      if (path === '/api/layers/internal/sites') return ok(POINTS)
+      throw new Error(`unexpected internal fetch: ${path}`)
+    })
+    const mounted = await mountCanvas()
+    await mounted.state.loadInternalLayers()
+    await flushPromises()
+    mounted.state.toggleInternalFeatureLayer('internal-sites')
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+    return mounted
+  }
+
+  it('flies to the record it is given and opens its popup', async () => {
+    const { wrapper, map, state } = await withSites()
+    const { StubPopup } = await import('@/testing/mapboxStub')
+    const before = StubPopup.instances.length
+
+    await wrapper.setProps({ focus: { layerId: 'internal-sites', label: 'Frayser yard' } })
+    await flushPromises()
+
+    // A point IS a position, so it is the one geometry that flies to one.
+    expect(map.eases[map.eases.length - 1].center).toEqual([-89.9, 35.3])
+    const popup = StubPopup.instances[before]
+    expect(popup.dom!.textContent).toContain('Frayser yard')
+    expect(popup.dom!.textContent).toContain('1 Rail St')
+    // The record is the rail's record too: one notion of "the focused one".
+    expect(state.layers.activeEntity.value).toEqual({ layerId: 'internal-sites', index: 1 })
+  })
+
+  it('leaves the map where it is when the label matches nothing', async () => {
+    const { wrapper, map, state } = await withSites()
+    const eases = map.eases.length
+
+    await wrapper.setProps({ focus: { layerId: 'internal-sites', label: 'A site that was deleted' } })
+    await flushPromises()
+
+    // A deep link can be older than the data. The honest answer is the layer
+    // drawn and no popup, not an error and not a jump to the wrong point.
+    expect(map.eases).toHaveLength(eases)
+    expect(state.layers.activeEntity.value).toBeNull()
+  })
+
+  it('does not re-open a popup the reader has closed', async () => {
+    const { wrapper, map } = await withSites()
+    const focus = { layerId: 'internal-sites', label: 'TVA Allen' }
+    await wrapper.setProps({ focus })
+    await flushPromises()
+    const eases = map.eases.length
+
+    // Anything that re-runs the watcher — another layer arriving, a repaint —
+    // must not drag the reader back to the record they came in on.
+    wrapper.vm.$forceUpdate()
+    await wrapper.setProps({ focus: { ...focus } })
+    await flushPromises()
+    expect(map.eases).toHaveLength(eases)
+  })
+
+  it('asks for no record when the host named none', async () => {
+    const { map } = await withSites()
+    expect(map.eases).toHaveLength(0)
   })
 })

@@ -126,6 +126,13 @@ export interface MapLayerState {
   internalValues: Ref<Record<string, Record<string, number>>>
   pointData: Ref<Record<string, InternalFeatureCollection>>
   activeEntity: Ref<EntityRef | null>
+  /**
+   * MW-5: where the map is looking, written by `MapCanvas` on `load` and on
+   * every `moveend` — never by a host. `null` until the canvas has mounted
+   * and told it once; a host saving a working set reads this rather than
+   * reaching for the `mapboxgl.Map` it does not hold.
+   */
+  viewport: Ref<{ center: [number, number]; zoom: number } | null>
   /** Every selected layer that takes part in scoring. */
   all: ComputedRef<string[]>
   /** What to call what is on screen — the Lens header and the pane header. */
@@ -158,6 +165,8 @@ export interface MapQueryState {
   topNGeoIds: ComputedRef<Set<string>>
   /** Replace the whole query in one call (the `set_query_state` tool). */
   apply: (input: MapQueryInput) => void
+  /** MW-4: points on a bare basemap, with nothing scored under them. */
+  applyBare: (input: BareMapInput) => void
   /** Back to the BLO Livability Index default. */
   reset: () => void
   /** The ranked answer as the chat narrates it, region filter applied. */
@@ -177,6 +186,24 @@ export interface MapQueryState {
 export type MapQueryInput = Omit<QueryStateInput, 'filters' | 'regionStates'> & {
   filters?: ScoringFilter[]
   regionStates?: string[]
+}
+
+/**
+ * MW-4: a view that is only drawn geometry — points, lines, states — and no
+ * choropleth at all.
+ *
+ * Separate from `MapQueryInput` because it is not a query: there is nothing
+ * ranked, nothing weighted and nothing filtered, and the whole request is
+ * "these overlays, on the basemap". `apply({ layers: [] })` cannot say it —
+ * an empty layer list is the `set_query_state` tool's "clear the scoring
+ * query", which means *back to the default index*.
+ */
+export interface BareMapInput {
+  /** Drawn overlay layer ids — point, line or state geometry. */
+  points: string[]
+  /** Contamination site overlays by id ("All Individual Sites" and friends),
+   *  which are drawn layers too and are not part of any score. */
+  sites?: string[]
 }
 
 /** What a caller can ask for up front — one object, all optional. */
@@ -249,6 +276,8 @@ export function useMapState(init: MapStateInit = {}) {
   const internalFeatureData = ref<Record<string, InternalFeatureCollection>>({})
   /** P5-28: the entity highlighted in the rail (marker click ↔ row click). */
   const activeEntity = ref<EntityRef | null>(null)
+  /** MW-5: the canvas's own viewport — see `MapLayerState.viewport`. */
+  const viewport = ref<{ center: [number, number]; zoom: number } | null>(null)
 
   const showContaminationChoropleth = ref(false)
   const showContaminationLayers = ref(false)
@@ -791,6 +820,56 @@ export function useMapState(init: MapStateInit = {}) {
     }
   }
 
+  /**
+   * MW-4: start bare — these overlays, on the basemap, and nothing scored.
+   *
+   * Nick's decision: *a point-only view starts without the BLO Livability
+   * Index*. The index stays one switch away, and so do the library's other
+   * layers; what it must not be is the thing already drawn under a reader's
+   * points, which is what every pane for a point layer did.
+   *
+   * The reason this is its own function, and the one rule it must keep:
+   * **`resetQueryScoring` is not touched.** That function restores the public
+   * map's default and is shared by the chat's `set_query_state` tool and
+   * saved-view replay, where "no layers" really does mean "back to the
+   * index". Changing it to clear instead would have made a pane's problem
+   * into a lie told to two other callers — so the default stays, and a pane
+   * asks for a bare start explicitly.
+   *
+   * `sites` marks contamination site overlays visible. A canvas puts the
+   * visible ones on its style when it mounts (each one fetches its own
+   * GeoJSON), which is precisely the moment a bare start happens; switching
+   * one on under a canvas that is already up stays `toggleContaminationLayer`
+   * on the canvas, as it always was.
+   */
+  const applyBare = (input: BareMapInput): void => {
+    selectedDemographicLayers.value = []
+    selectedEconomicLayers.value = []
+    selectedHousingLayers.value = []
+    selectedEquityLayers.value = []
+    selectedTransportationLayers.value = []
+    selectedInternalLayers.value = []
+    demographicLayers.forEach(l => { l.visible = false })
+    economicLayers.forEach(l => { l.visible = false })
+    housingLayers.forEach(l => { l.visible = false })
+    equityLayers.forEach(l => { l.visible = false })
+    transportationLayers.forEach(l => { l.visible = false })
+    showContaminationChoropleth.value = false
+    // The flag the canvas reads as "the reader wants a choropleth". Nothing
+    // is scored, so there is nothing for one to show.
+    showDiversityChoropleth.value = false
+    layerWeights.value = {}
+    layerDirections.value = {}
+    activeFilters.value = []
+    activeLimit.value = null
+    regionStates.value = []
+    only.value = null
+    const sites = input.sites ?? []
+    for (const layer of contaminationLayers) layer.visible = sites.includes(layer.id)
+    setInternalFeatureLayers(input.points)
+    repaint()
+  }
+
   /** Wait (up to 10 s) for a point layer's features to land after it was
    *  switched on. Callers that need the data — the deep link's frame, the
    *  chat tool's fly-to, a `?focus=` label — all go through here. */
@@ -850,6 +929,7 @@ export function useMapState(init: MapStateInit = {}) {
     internalValues: internalLayerValues,
     pointData: internalFeatureData,
     activeEntity,
+    viewport,
     all: allSelectedLayers,
     activeName: activeLayerName,
     toggle: {
@@ -877,6 +957,7 @@ export function useMapState(init: MapStateInit = {}) {
     limitedRanked: limitedRankedCounties,
     topNGeoIds,
     apply: applyQueryState,
+    applyBare,
     reset: resetQueryScoring,
     topRanked: topRankedCounties,
     repaint,
@@ -913,6 +994,7 @@ export function useMapState(init: MapStateInit = {}) {
     onRepaint,
     onQueryApplied,
     applyQueryState,
+    applyBare,
     resetQueryScoring,
     clearActiveFilters,
     updateLayerWeight,

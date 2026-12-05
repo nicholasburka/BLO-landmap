@@ -68,6 +68,18 @@
   /* Display serif for editorial headers, county names, AI responses.
      Body stays on system sans (no --blo-font-body until we choose one). */
   --blo-font-display: 'Fraunces', 'Source Serif 4', Georgia, serif;
+
+  /* MW-1: how tall the site chrome is right now — the header, plus the
+     library's Datasets · Docs · Analysis strip when a page has one. Measured
+     and written by `App.vue` (neither is a fixed height: the header's is its
+     padding plus whichever of the logo and the title is taller, and the strip
+     comes and goes with the route).
+
+     An expanded map pane is fixed to everything BELOW it, which is what makes
+     the expanded map still a library page rather than a takeover. 0 here so a
+     pane mounted outside the shell — a test, an embed — fills its box instead
+     of hanging off the bottom. */
+  --blo-chrome-height: 0px;
 }
 
 /* semantic color variables for this project */

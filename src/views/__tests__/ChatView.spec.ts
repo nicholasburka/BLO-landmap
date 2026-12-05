@@ -1094,3 +1094,120 @@ describe('ChatView — references in the thread (P16-26)', () => {
     expect(title.attributes('title')).toBe('dataset · /library/parcels')
   })
 })
+
+/**
+ * MW-1. The second reference host. The chat page's pane is the same pane, so
+ * the only thing worth re-proving here is the part that is this page's own:
+ * its URL. `?map=full` lives beside `?set=`, and expanding must not disturb
+ * the scope or the thread the conversation is in.
+ */
+describe('ChatView — expanding the pane (MW-1)', () => {
+  it('expands, writes ?map=full, and minimizes back', async () => {
+    stubViewportWidth(1280)
+    const wrapper = await mountView()
+    await openPane(wrapper)
+    expect(wrapper.find('[data-testid="chat-pane"]').classes()).not.toContain('map-pane--expanded')
+
+    await wrapper.get('[data-testid="chat-pane-expand"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="chat-pane"]').classes()).toContain('map-pane--expanded')
+    expect(router.currentRoute.value.query.map).toBe('full')
+
+    await wrapper.get('[data-testid="chat-pane-minimize"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="chat-pane"]').classes()).not.toContain('map-pane--expanded')
+    expect(router.currentRoute.value.query.map).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('comes back expanded from a reload of ?map=full', async () => {
+    stubViewportWidth(1280)
+    const wrapper = await mountView('/chat?map=full')
+    await settleMap()
+    // Nothing was pressed: a conversation whose map filled the page comes
+    // back to it, which is the point of putting the state in the URL.
+    expect(wrapper.get('[data-testid="chat-pane"]').classes()).toContain('map-pane--expanded')
+    wrapper.unmount()
+  })
+
+  it('leaves the scope it is conversing in alone', async () => {
+    stubViewportWidth(1280)
+    mockedWorkingSet.mockResolvedValue({ slug: 'memphis', name: 'Memphis' } as unknown as Awaited<ReturnType<typeof fetchWorkingSet>>)
+    const wrapper = await mountView('/chat?set=memphis')
+    await openPane(wrapper)
+
+    await wrapper.get('[data-testid="chat-pane-expand"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.set).toBe('memphis')
+    expect(router.currentRoute.value.query.map).toBe('full')
+    wrapper.unmount()
+  })
+
+  it('ignores ?map=full on a phone, where there is no pane at all', async () => {
+    stubViewportWidth(390)
+    const wrapper = await mountView('/chat?map=full')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-pane"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('resizes the map it has rather than mounting a second one', async () => {
+    stubViewportWidth(1280)
+    const wrapper = await mountView()
+    await openPane(wrapper)
+    const map = lastStubMap()
+    const resizes = map.resizes
+
+    await wrapper.get('[data-testid="chat-pane-expand"]').trigger('click')
+    await flushPromises()
+
+    expect(map.resizes).toBe(resizes + 1)
+    expect(StubMap.instances).toHaveLength(1)
+    expect(map.removed).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+/**
+ * MW-4. The pane's Lens, in the host that has the most reason for it: the
+ * assistant draws a layer, and the reader needs to know what they are looking
+ * at — and to be able to answer the next question themselves.
+ */
+describe('ChatView — the pane names what it is showing (MW-4)', () => {
+  it('puts the Lens over the canvas, bottom-left', async () => {
+    stubViewportWidth(1280)
+    const wrapper = await mountView()
+    await openPane(wrapper)
+    expect(wrapper.find('[data-testid="pane-overlay"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="pane-lens"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('names the layer the assistant drew', async () => {
+    stubViewportWidth(1280)
+    mockedList.mockResolvedValue([THREAD])
+    streams([
+      {
+        type: 'tool_call',
+        phase: 'started',
+        call: {
+          id: 'm1',
+          tool: 'show_layer',
+          kind: 'client',
+          status: 'running',
+          summary: 'Showed Percent Black on the map',
+          args: { layerId: 'pct_Black', on: true },
+        },
+      },
+      { type: 'text', text: 'Shelby is in the top decile.' },
+    ])
+    const wrapper = await mountView()
+    await type(wrapper, 'show me percent Black')
+    await settleMap()
+
+    // What the assistant drew, named — rather than the index it replaced.
+    expect(wrapper.get('[data-testid="pane-lens-headline"]').text()).toBe('Percent Black')
+    wrapper.unmount()
+  })
+})

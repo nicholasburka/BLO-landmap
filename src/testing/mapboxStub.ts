@@ -215,8 +215,14 @@ export class StubMap {
     return this.zoom
   }
 
-  getCenter(): { lng: number; lat: number } {
-    return this.center
+  /**
+   * MW-5: real mapbox-gl's `LngLat` carries `toArray()` (`[lng, lat]`), which
+   * is what `MapCanvas` reads the viewport through — the stub's plain
+   * `{lng, lat}` had no such method until a component tried to call it.
+   */
+  getCenter(): { lng: number; lat: number; toArray: () => [number, number] } {
+    const { lng, lat } = this.center
+    return { lng, lat, toArray: () => [lng, lat] }
   }
 
   getBounds(): any {
@@ -227,6 +233,21 @@ export class StubMap {
       getEast: () => box[2],
       getNorth: () => box[3],
     }
+  }
+
+  /**
+   * How many times the host told the map its box had changed (MW-1).
+   *
+   * mapbox-gl reads the container's size once per `resize()` and keeps the
+   * drawing buffer until it is told again, so a pane that changes shape
+   * without calling this renders at its old size — which is a real defect and
+   * therefore worth counting.
+   */
+  resizes = 0
+
+  resize(): this {
+    this.resizes++
+    return this
   }
 
   getCanvas(): HTMLCanvasElement {

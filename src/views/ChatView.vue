@@ -23,14 +23,17 @@ import ChatThreadList from '@/components/chat/ChatThreadList.vue'
 import ChatMessageItem from '@/components/chat/ChatMessageItem.vue'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
 import { usePhoneLayout } from '@/composables/usePhoneLayout'
 import { useMapPane } from '@/composables/useMapPane'
+import { useAuth } from '@/composables/useAuth'
 import { useLibraryChat, type ChatMessageView } from '@/composables/useLibraryChat'
 import { useMapState } from '@/composables/useMapState'
 import { executeTool, type ToolContext } from '@/lib/mapTools'
 import ScopeChip from '@/components/ScopeChip.vue'
 import { fetchWorkingSet, type WorkingSetDetail } from '@/lib/workingSets'
 import type { ChatToolCall, PaneContext } from '@/lib/libraryChat'
+import { buildPaneContext } from '@/composables/useCurrentView'
 import { fetchView, mapStateOf } from '@/lib/views'
 import { friendlyError } from '@/lib/errors'
 
@@ -44,6 +47,34 @@ const MAP_TOOLS = new Set(['show_layer', 'zoom_to_county', 'show_county_details'
 
 /** This page's own map state, independent of the public map's (P6-10). */
 const mapState = useMapState()
+
+// Declared up here because the pane reads the URL: the route is what says
+// whether this conversation's map is expanded (MW-1).
+const route = useRoute()
+const router = useRouter()
+
+/** MW-4: the pane's Lens is the library's own, so it is for the library's
+ *  readers. `/chat` is `requiresInternal` already; the check is here so the
+ *  pattern a host copies carries it. */
+const { internalUser } = useAuth()
+
+/**
+ * MW-1: expanded, as `?map=full` on this page's own route.
+ *
+ * `replace` and not `push`, so Back leaves the conversation rather than
+ * walking back through map sizes — and the thread the URL names is untouched,
+ * because expanding a map is not changing what you are talking about.
+ */
+const mapRoute = {
+  isFull: () => route.query.map === 'full',
+  setFull: (full: boolean) => {
+    const query = { ...route.query } as Record<string, unknown>
+    if (full) query.map = 'full'
+    else delete query.map
+    void router.replace({ query: query as Record<string, string> })
+  },
+}
+
 /** Open/close and the desktop-only breakpoint (P6-14 lifted both out of here
  *  so the "Show on map" pages get the same pane). Letting go of the canvas's
  *  context is this page's own business, so it rides on `onClose` — which runs
@@ -53,6 +84,7 @@ const pane = useMapPane({
     mapTools.value = null
     focusedCounty.value = null
   },
+  route: mapRoute,
 })
 
 /** The canvas's tool context, once it has a map to drive. Cast rather than
@@ -97,29 +129,11 @@ function onCountyClick(geoId: string): void {
  * one against its own registry and drops what it cannot name. That is the
  * whole reason the page does not send names.
  */
+const paneCounty = computed(() => focusedCounty.value?.geoId ?? null)
 function paneContext(): PaneContext | null {
-  if (!pane.isOpen.value) return null
-  const weights = mapState.query.weights.value
-  return {
-    layers: [
-      ...mapState.layers.demographic.value,
-      ...mapState.layers.economic.value,
-      ...mapState.layers.housing.value,
-      ...mapState.layers.equity.value,
-      ...mapState.layers.transportation.value,
-      ...mapState.layers.internal.value,
-      ...mapState.layers.points.value,
-    ].map(id => ({ id, weight: weights[id] })),
-    filters: mapState.query.filters.value.map(filter => ({
-      layerId: filter.layerId,
-      // One shape for the model: a threshold is a floor, a ceiling, or both.
-      ...(filter.operator === 'less_than' ? { max: filter.value } : { min: filter.value }),
-      ...(filter.operator === 'between' && filter.max !== undefined ? { max: filter.max } : {}),
-    })),
-    states: mapState.query.regionStates.value,
-    limit: mapState.query.limit.value,
-    county: focusedCounty.value,
-  }
+  // MW-6: one builder for every map on screen — adds the focused record and
+  // the viewport to what this page sent before (P14-3).
+  return pane.isOpen.value ? buildPaneContext(mapState, { county: paneCounty }) : null
 }
 
 /**
@@ -208,9 +222,6 @@ watch(
   () => [chat.messages.value.length, chat.messages.value[chat.messages.value.length - 1]?.text],
   () => void nextTick(scrollToEnd),
 )
-
-const route = useRoute()
-const router = useRouter()
 
 /**
  * P11-9: the working set this conversation is scoped to, or '' for the
@@ -391,10 +402,20 @@ onBeforeUnmount(() => chat.stop())
         :layers="mapState.layers"
         :query="mapState.query"
         :data="mapState.data"
+        :expanded="pane.expanded.value"
         @ready="onMapReady"
         @county-click="onCountyClick"
         @close="pane.close()"
-      />
+        @expand="pane.expand()"
+        @minimize="pane.minimize()"
+      >
+        <!-- MW-4: what the assistant has drawn, named — and the library's
+             other layers, so the reader can answer the next question
+             themselves instead of asking for one layer at a time. -->
+        <template v-if="internalUser" #overlay>
+          <PaneLens :layers="mapState.layers" :query="mapState.query" />
+        </template>
+      </MapPane>
     </div>
   </div>
 </template>

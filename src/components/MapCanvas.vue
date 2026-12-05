@@ -61,7 +61,8 @@ import {
 import type { ContaminationData } from "@/types/mapTypes";
 import { LAYER_REGISTRY } from "@/config/layerRegistry";
 import { addCountyOverlayLayers, HOVER_OUTLINE_LAYER } from "@/lib/countyOverlays";
-import { recordUrl } from "@/lib/mapDeepLinks";
+import { recordUrl, type MapFocus } from "@/lib/mapDeepLinks";
+import { focusPointByLabel } from "@/lib/focusPointEntity";
 import type { EntityRef } from "@/lib/entityRail";
 import type { ToolContext } from "@/lib/mapTools";
 import {
@@ -117,6 +118,13 @@ const props = withDefaults(
     query: MapQueryState;
     /** Zoom to this county whenever it changes. */
     focusGeoId?: string | null;
+    /**
+     * MW-2: one RECORD of a point layer, by its label — fly to it and open
+     * its popup, once that layer's features have landed. The library's
+     * "Show on map" on a row opens its host's pane with this set, which is
+     * what the `?focus=` deep link does for the public map.
+     */
+    focus?: MapFocus | null;
     /** Frame this whenever it changes. */
     fit?: MapFitRequest | null;
     /** The page's county data store, so one page is one download. */
@@ -128,7 +136,7 @@ const props = withDefaults(
      *  canvas in a page may claim it; the public map does. */
     exposeHandle?: boolean;
   }>(),
-  { focusGeoId: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false },
+  { focusGeoId: null, focus: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false },
 );
 
 const emit = defineEmits<{
@@ -198,6 +206,7 @@ const {
   internalValues: internalLayerValues,
   pointData: internalFeatureData,
   activeEntity,
+  viewport: mapViewport,
   all: allSelectedLayers,
 } = props.layers;
 const {
@@ -318,16 +327,31 @@ const updateChoroplethVisibility = () => {
     showDiversityChoropleth: showDiversityChoropleth.value,
   });
 
-  const visibility =
-    showContaminationChoropleth.value ||
-    showDiversityChoropleth.value ||
-    selectedDemographicLayers.value.includes("combined_scores") ||
-    selectedDemographicLayers.value.includes("combined_scores_v2") ||
+  /**
+   * MW-4: is anything SCORED actually selected?
+   *
+   * `showDiversityChoropleth` used to be enough on its own, and it starts
+   * true because the public map starts on the index. A pane that empties the
+   * selection without touching that flag therefore drew a county layer with
+   * no layer in it — every polygon painted at the neutral end of the
+   * gradient, which reads as a grey wash over the points the reader asked
+   * for, with no legend to explain it. (The explore pane got exactly that.)
+   *
+   * So the flag now means "the reader wants a choropleth" and this means
+   * "there is one to draw", and both have to hold. Nothing changes for the
+   * public map, whose own toggles already keep the flag in step with the
+   * selection — this is about the panes that set the selection directly.
+   */
+  const hasScoredSelection =
+    selectedDemographicLayers.value.length > 0 ||
     selectedEconomicLayers.value.length > 0 ||
     selectedHousingLayers.value.length > 0 ||
     selectedEquityLayers.value.length > 0 ||
     selectedTransportationLayers.value.length > 0 ||
-    selectedInternalLayers.value.length > 0
+    selectedInternalLayers.value.length > 0;
+
+  const visibility =
+    showContaminationChoropleth.value || (showDiversityChoropleth.value && hasScoredSelection)
       ? "visible"
       : "none";
 
@@ -1692,10 +1716,70 @@ const applyFit = (request: MapFitRequest | null | undefined): void => {
   }
 };
 
+/** Round to this many decimal places — five for a coordinate (~1 m), two for
+ *  a zoom level. Keeps a working set's saved framing from drifting on every
+ *  rebuild of the same number and keeps the stored JSON readable. */
+const round = (n: number, decimals: number): number => {
+  const factor = 10 ** decimals;
+  return Math.round(n * factor) / factor;
+};
+
+/**
+ * MW-5: tell `MapLayerState.viewport` where the map is now, so a host saving
+ * a working set (`SaveAsSetControl`) can read it without holding the
+ * `mapboxgl.Map` itself. Written on `load` (the viewport nobody chose, but
+ * the one the set opens on if no further `?focus=`/`fit` moves it) and on
+ * every `moveend` after — no debounce, because `moveend` already fires once
+ * per pan/zoom gesture rather than per frame.
+ */
+const writeViewport = (): void => {
+  if (!map.value) return;
+  const [lng, lat] = map.value.getCenter().toArray();
+  mapViewport.value = { center: [round(lng, 5), round(lat, 5)], zoom: round(map.value.getZoom(), 2) };
+};
+
 watch(() => props.fit, (request) => applyFit(request), { deep: true });
 watch(() => props.focusGeoId, (geoId) => {
   if (geoId) zoomToGeoId(geoId, { regional: true });
 });
+
+// ========== MW-2: the record the pane was opened on ==========
+/** The focus already honoured, as `<layerId>:<label>` — so a late manifest
+ *  cannot re-open a popup the reader has since closed. Cleared again when the
+ *  label matched nothing, which is the one case worth another go. */
+let focusApplied = "";
+
+/**
+ * Fly to one record of a point layer and open its popup.
+ *
+ * Three things have to have happened first, in an order nobody controls: the
+ * manifest has to have described the layer, the layer has to be on, and its
+ * features have to have landed. The guard covers the first, the shared helper
+ * waits for the third, and the watcher below re-runs this when the manifest
+ * arrives after the request did — which is the common case for a pane, where
+ * the host sets `focus` in the same breath as the layer.
+ */
+const applyFocus = async (target: MapFocus | null | undefined): Promise<void> => {
+  if (!target) return;
+  const key = `${target.layerId}:${target.label}`;
+  if (key === focusApplied) return;
+  if (!internalFeatureLayers.value.some(l => l.id === target.layerId)) return;
+  // And not until the layer is ON: its features are fetched by switching it
+  // on, so waiting before that is waiting for a request nobody has made.
+  if (!selectedInternalFeatureLayers.value.includes(target.layerId)) return;
+  focusApplied = key;
+  if (!(await focusPointByLabel({ waitForPointData, focusEntity }, target))) focusApplied = "";
+};
+
+watch(
+  () => [
+    props.focus?.layerId ?? "",
+    props.focus?.label ?? "",
+    internalFeatureLayers.value.length,
+    selectedInternalFeatureLayers.value.length,
+  ],
+  () => void applyFocus(props.focus),
+);
 
 // A point overlay going on or off is the state's call; putting it on this
 // map is ours.
@@ -1783,6 +1867,9 @@ onMounted(async () => {
   // intervening calls make TS drop the non-null narrowing on the ref.
   map.value!.on("load", async function () {
     debugLog("Map loaded");
+    // MW-5: the viewport nobody chose — where the map opened — so a working
+    // set saved before the reader ever pans has something to remember.
+    writeViewport();
 
     // Wait for style to be fully loaded
     if (!map.value?.isStyleLoaded()) {
@@ -1822,20 +1909,17 @@ onMounted(async () => {
     // mounted — a pane that is closed and opened again gets them back.
     syncPointLayers([...selectedInternalFeatureLayers.value], []);
 
-    // Set initial choropleth visibility based on pre-selected layers
-    if (map.value && map.value.getLayer("county-choropleth")) {
-      const initialVisibility = showDiversityChoropleth.value ? "visible" : "none";
-      map.value.setLayoutProperty("county-choropleth", "visibility", initialVisibility);
-
-      // Update colors if layer is visible
-      if (showDiversityChoropleth.value) {
-        updateChoroplethColors();
-      }
-    }
+    // Set initial choropleth visibility based on pre-selected layers.
+    // MW-4: through the same rule every later repaint uses, rather than a
+    // second copy of it that read the flag alone — the copy was how a pane
+    // whose selection was empty still got a county layer on its first paint.
+    updateChoroplethVisibility();
 
     // Whatever the host wanted framed before the polygons existed.
     applyFit(props.fit);
     if (props.focusGeoId) zoomToGeoId(props.focusGeoId, { regional: true });
+    // MW-2: and whichever record it was opened on, once that layer lands.
+    void applyFocus(props.focus);
 
     // The host's own overlays and deferred work can go on now.
     emit("counties-ready");
@@ -1851,6 +1935,10 @@ onMounted(async () => {
   map.value!.on("styledata", () => {
     addCountyChoroplethLayer();
   });
+
+  // MW-5: every pan/zoom gesture fires this once at its end — no debounce
+  // needed, unlike a drag or a slider.
+  map.value!.on("moveend", () => writeViewport());
 
   map.value!.on("click", (e) => {
     // Marker clicks bubble to the map's click event in mapbox-gl. Without

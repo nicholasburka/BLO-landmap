@@ -1,0 +1,335 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+
+vi.mock('@/lib/apiBase', () => ({
+  internalFetch: vi.fn(),
+  setInternalCsrfToken: vi.fn(),
+  API_URL: '',
+}))
+
+import PaneLens from '../PaneLens.vue'
+import SetLayerList from '../SetLayerList.vue'
+import SaveAsSetControl from '../SaveAsSetControl.vue'
+import { useMapState, type MapState } from '@/composables/useMapState'
+import { featureLayersFrom, type InternalLayerManifestEntry } from '@/lib/internalLayers'
+
+/**
+ * MW-4. The pane's own Lens: what this map is showing, and what else the
+ * library could draw on it.
+ *
+ * The defect it answers is the one Nick saw on `/library/data-centers…`: the
+ * public map's Lens decides its headline from SCORED COUNTY LAYERS, so a view
+ * whose entire subject was a point layer announced "SHOWING BLO LIVABILITY
+ * INDEX" — the index being, at that moment, the only thing the panel could
+ * see. Here the drawn layers are named first and the index is named only when
+ * the index is on.
+ *
+ * Nothing internal is written down in this component (the bundle-leak gate
+ * forbids it), so every layer name in these tests comes from a manifest the
+ * map was handed — which is also how the real one gets them.
+ */
+
+const ENTRY: InternalLayerManifestEntry = {
+  id: 'internal-sites',
+  slug: 'sites',
+  name: 'Redevelopment sites',
+  geometry: 'point',
+  dataType: 'count',
+  unit: '',
+  direction: 'higher_better',
+  range: null,
+  description: 'Candidate sites',
+  source: 'BLO',
+  year: 2026,
+  file: 'sites.csv',
+  color: '#ff6b1c',
+  popupFields: ['address'],
+  bbox: null,
+  updatedAt: null,
+}
+
+const LINES: InternalLayerManifestEntry = {
+  ...ENTRY,
+  id: 'internal-transmission',
+  slug: 'transmission',
+  name: 'Transmission lines',
+  geometry: 'line',
+  color: '#2b6cb0',
+}
+
+const COUNTY: InternalLayerManifestEntry = {
+  ...ENTRY,
+  id: 'internal-target',
+  slug: 'target',
+  name: 'Target index',
+  geometry: 'county',
+  dataType: 'index',
+  range: { min: 0, max: 100 },
+  file: null,
+  color: null,
+}
+
+let state: MapState
+
+beforeEach(() => {
+  state = useMapState()
+})
+
+/** Put a manifest into this map's state, the way `loadInternalLayers` does. */
+function withManifest(entries: InternalLayerManifestEntry[]): void {
+  state.layers.pointDefinitions.value = featureLayersFrom(entries)
+  state.layers.internalDefinitions.value = entries
+    .filter(e => e.geometry === 'county')
+    .map(e => ({
+      id: e.id,
+      name: e.name,
+      category: 'internal',
+      dataType: 'index',
+      direction: e.direction,
+      description: e.description,
+      gradient: { css: '', lowLabel: 'Low', highLabel: 'High' },
+    })) as MapState['layers']['internalDefinitions']['value']
+}
+
+function lens(extra: Record<string, unknown> = {}) {
+  return mount(PaneLens, { props: { layers: state.layers, query: state.query, ...extra } })
+}
+
+describe('PaneLens — what is on this map (MW-4)', () => {
+  it('names the drawn layers, not the choropleth that is not there', async () => {
+    withManifest([ENTRY])
+    state.query.applyBare({ points: ['internal-sites'] })
+    const w = lens()
+    await nextTick()
+
+    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe('Redevelopment sites')
+    // The whole point: no index in the line, because no index on the map.
+    expect(w.get('[data-testid="pane-lens-headline"]').text()).not.toContain('BLO Livability Index')
+  })
+
+  it('names the index only when the index is drawn', async () => {
+    withManifest([ENTRY])
+    state.query.applyBare({ points: ['internal-sites'] })
+    const w = lens()
+    await nextTick()
+    expect(w.get('[data-testid="pane-lens-headline"]').text()).not.toContain('BLO Livability Index')
+
+    state.toggleDemographicLayer('combined_scores_v2')
+    await nextTick()
+    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe(
+      'Redevelopment sites · BLO Livability Index',
+    )
+  })
+
+  it('names drawn layers first, then the scored ones', async () => {
+    withManifest([ENTRY, LINES, COUNTY])
+    state.query.applyBare({ points: ['internal-sites', 'internal-transmission'] })
+    state.toggleInternalLayer('internal-target')
+    await nextTick()
+    const w = lens()
+    await nextTick()
+
+    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe(
+      'Redevelopment sites · Transmission lines · Target index',
+    )
+  })
+
+  it('says so when nothing is drawn, rather than naming what it would draw', async () => {
+    withManifest([ENTRY])
+    state.query.applyBare({ points: [] })
+    const w = lens()
+    await nextTick()
+    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe('Nothing drawn yet')
+  })
+
+  it('gives a drawn layer its own colour and its own count', async () => {
+    withManifest([ENTRY])
+    state.query.applyBare({ points: ['internal-sites'] })
+    state.layers.pointData.value = {
+      'internal-sites': {
+        id: 'internal-sites', slug: 'sites', geometry: 'point', type: 'FeatureCollection',
+        count: 1_284, skipped: 0, bbox: null, features: [],
+      },
+    }
+    const w = lens()
+    await nextTick()
+
+    const row = w.get('[data-testid="pane-lens-drawn-row"]')
+    expect(row.text()).toContain('Redevelopment sites')
+    // Counted in the noun it counted: "1,284 points", never "1,284 lines".
+    expect(w.get('[data-testid="pane-lens-count"]').text()).toBe('1,284 points')
+    expect(w.get('[data-testid="pane-lens-swatch"]').attributes('style')).toContain(
+      'rgb(255, 107, 28)',
+    )
+  })
+
+  it('counts lines as lines', async () => {
+    withManifest([LINES])
+    state.query.applyBare({ points: ['internal-transmission'] })
+    state.layers.pointData.value = {
+      'internal-transmission': {
+        id: 'internal-transmission', slug: 'transmission', geometry: 'line', type: 'FeatureCollection',
+        count: 1, skipped: 0, bbox: null, features: [],
+      },
+    }
+    const w = lens()
+    await nextTick()
+    expect(w.get('[data-testid="pane-lens-count"]').text()).toBe('1 line')
+  })
+
+  it('names a drawn layer before its features have landed, without a count', async () => {
+    withManifest([ENTRY])
+    state.query.applyBare({ points: ['internal-sites'] })
+    const w = lens()
+    await nextTick()
+    expect(w.get('[data-testid="pane-lens-drawn-row"]').text()).toContain('Redevelopment sites')
+    expect(w.find('[data-testid="pane-lens-count"]').exists()).toBe(false)
+  })
+
+  it('reads the gradient through the map\'s own legend when something is scored', async () => {
+    const w = lens()
+    await nextTick()
+    // The public default: the index is on, so there is a choropleth to read.
+    expect(w.find('[data-testid="pane-lens-legend"]').exists()).toBe(true)
+
+    state.query.applyBare({ points: [] })
+    await nextTick()
+    // And no empty legend over a basemap with nothing on it.
+    expect(w.find('[data-testid="pane-lens-legend"]').exists()).toBe(false)
+  })
+})
+
+describe('PaneLens — the layers it could draw (MW-4)', () => {
+  it('keeps the list behind a disclosure, so the panel starts the size of its answer', async () => {
+    withManifest([ENTRY])
+    const w = lens()
+    await nextTick()
+    expect(w.find('[data-testid="pane-lens-layers"]').exists()).toBe(false)
+
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    expect(w.find('[data-testid="pane-lens-layers"]').exists()).toBe(true)
+    expect(w.get('[data-testid="pane-lens-layers-toggle"]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('lists the library\'s drawable layers from the manifest, never from a list in here', async () => {
+    withManifest([ENTRY, LINES, COUNTY])
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+
+    const lists = w.findAllComponents(SetLayerList)
+    expect(lists[0].props('ids')).toEqual([
+      // County layers score; the drawn geometries follow.
+      'internal-target',
+      'internal-sites',
+      'internal-transmission',
+    ])
+  })
+
+  it('offers no library list at all to a session with no manifest', async () => {
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    // No manifest, nothing of the library's to name — and emphatically not an
+    // empty panel headed "The library", which would be an internal surface
+    // drawn for somebody who has none.
+    expect(w.findAllComponents(SetLayerList)).toHaveLength(0)
+    expect(w.text()).not.toContain('The library')
+
+    // The public map's own layers are still there to switch on.
+    await w.get('[data-testid="pane-lens-public-toggle"]').trigger('click')
+    const lists = w.findAllComponents(SetLayerList)
+    expect(lists).toHaveLength(1)
+    expect(lists[0].props('heading')).toBe('Public layers')
+  })
+
+  it('keeps the public categories collapsed until they are asked for', async () => {
+    withManifest([ENTRY])
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    expect(w.findAllComponents(SetLayerList)).toHaveLength(1)
+
+    await w.get('[data-testid="pane-lens-public-toggle"]').trigger('click')
+    const lists = w.findAllComponents(SetLayerList)
+    expect(lists).toHaveLength(2)
+    expect(lists[1].props('ids')).toContain('pct_Black')
+    // The index has its own switch above: one control per decision.
+    expect(lists[1].props('ids')).not.toContain('combined_scores_v2')
+  })
+
+  it('switches the index on and off, choropleth and all', async () => {
+    withManifest([ENTRY])
+    state.query.applyBare({ points: ['internal-sites'] })
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+
+    const box = w.get('[data-testid="pane-lens-index"]')
+    expect((box.element as HTMLInputElement).checked).toBe(false)
+
+    await box.trigger('change')
+    expect(state.layers.demographic.value).toEqual(['combined_scores_v2'])
+    // Both halves, or the canvas draws a choropleth with nothing in it (or
+    // nothing at all while the selection says otherwise).
+    expect(state.layers.diversityChoropleth.value).toBe(true)
+    expect((w.get('[data-testid="pane-lens-index"]').element as HTMLInputElement).checked).toBe(true)
+
+    await w.get('[data-testid="pane-lens-index"]').trigger('change')
+    expect(state.layers.demographic.value).toEqual([])
+    expect(state.layers.diversityChoropleth.value).toBe(false)
+  })
+
+  it('reports the index as off when it is selected but not drawn', async () => {
+    // Reachable through the state's own refs, and the panel must agree with
+    // the canvas rather than with the selection alone.
+    state.layers.diversityChoropleth.value = false
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    expect((w.get('[data-testid="pane-lens-index"]').element as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('is a panel of Shows — the one Write is Save as working set (MW-5)', async () => {
+    withManifest([ENTRY])
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    for (const button of w.findAll('button')) {
+      // SaveAsSetControl's own button is the deliberate exception — it
+      // writes a working set, which is the whole reason MW-5 mounts it here.
+      if ((button.attributes('data-testid') ?? '').startsWith('save-as-set')) continue
+      expect(button.classes()).toContain('blo-act')
+      expect(button.classes()).not.toContain('blo-act--write')
+    }
+    expect(w.get('[data-testid="save-as-set"]').classes()).toContain('blo-act--write')
+  })
+
+  it('offers neither Save view nor What is this? — a pane is not the public map', async () => {
+    withManifest([ENTRY])
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    expect(w.text()).not.toContain('Save view')
+    expect(w.text()).not.toContain('What is this?')
+    expect(w.find('[data-testid="lens-what-is-this"]').exists()).toBe(false)
+  })
+})
+
+describe('PaneLens — Save as working set lives here too (MW-5)', () => {
+  it('mounts SaveAsSetControl at the bottom, over the same layers and query', async () => {
+    const w = lens()
+    await nextTick()
+    const control = w.findComponent(SaveAsSetControl)
+    expect(control.exists()).toBe(true)
+    expect(control.props('layers')).toBe(state.layers)
+    expect(control.props('query')).toBe(state.query)
+  })
+
+  it('forwards whatever focus it was given, and defaults to null', async () => {
+    const withFocus = lens({ focus: { layerId: 'internal-sites', label: 'Old Rail Yard' } })
+    await nextTick()
+    expect(withFocus.findComponent(SaveAsSetControl).props('focus')).toEqual({
+      layerId: 'internal-sites',
+      label: 'Old Rail Yard',
+    })
+
+    const withoutFocus = lens()
+    await nextTick()
+    expect(withoutFocus.findComponent(SaveAsSetControl).props('focus')).toBeNull()
+  })
+})

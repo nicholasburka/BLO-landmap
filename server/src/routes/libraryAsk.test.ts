@@ -159,6 +159,21 @@ describe('validateAskBody', () => {
     expect(validateAskBody({ question: 'x'.repeat(QUESTION_MAX_CHARS + 1) })).toEqual({ error: expect.any(String) })
     expect(validateAskBody({ question: 'ok question', dataset: '../etc/passwd' })).toEqual({ error: expect.any(String) })
   })
+
+  it('takes a view, and treats one that is not an object as absent (MW-6)', () => {
+    const view = { layers: [{ id: 'pct_Black' }], viewport: { center: [-90.049, 35.1495], zoom: 11 } }
+    expect(validateAskBody({ question: 'what is here?', view })).toEqual({ question: 'what is here?', view })
+    expect(validateAskBody({ question: 'what is here?', dataset: 'organizations', view })).toEqual({
+      question: 'what is here?',
+      dataset: 'organizations',
+      view,
+    })
+    // Dropped, never refused: the renderer validates field by field, and a
+    // client one deploy behind should lose a line of context, not its turn.
+    for (const bogus of ['a map', 42, [], null, true]) {
+      expect(validateAskBody({ question: 'what is here?', view: bogus })).toEqual({ question: 'what is here?' })
+    }
+  })
 })
 
 describe('POST /api/library/ask — the guard', () => {
@@ -203,6 +218,28 @@ describe('POST /api/library/ask — the answer', () => {
     ])
     expect(res.body.queries).toEqual([])
     expect(res.body.read).toEqual({ pages: expect.any(Number), datasets: expect.any(Number), documents: expect.any(Number), notes: expect.any(Number), sources: expect.any(Number) })
+  })
+
+  /** MW-6: the body's `view` reaches the prompt, resolved server-side. The
+   *  renderer's own rules are `chatSituation.test.ts`; this is the wiring. */
+  it('renders the map beside the Ask box into the prompt (MW-6)', async () => {
+    const auth = await login()
+    const res = await ask(auth, {
+      question: 'what is around here?',
+      view: {
+        layers: [{ id: 'pct_Black' }],
+        entity: { layerId: 'pct_Black', label: 'Orange Mound' },
+        county: { geoId: '47157' },
+        viewport: { center: [-90.049, 35.1495], zoom: 11 },
+      },
+    })
+    expect(res.status).toBe(200)
+    const sent = mockComplete.mock.calls[0][0]
+    const userTurn = String(sent.messages.map((m: { text?: string }) => m.text ?? '').join('\n'))
+    expect(userTurn).toContain('## What they are looking at')
+    expect(userTurn).toContain('They have "Orange Mound" open (Percent Black).')
+    expect(userTurn).toContain('They have Shelby County, TN (47157) open.')
+    expect(userTurn).toContain('They are looking at the area around Shelby County, TN.')
   })
 
   it('records model, provider and costUsd — unpriced for the fake model (P16-4)', async () => {

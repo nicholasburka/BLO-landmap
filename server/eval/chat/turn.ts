@@ -276,7 +276,9 @@ export async function runAttempt(options: RunAttemptOptions): Promise<AttemptOut
   let result: ChatTurnResult
   try {
     const scope = await resolveScope(testCase)
-    const situation = await renderSituation(casePane(testCase) ?? undefined)
+    // MW-6: the eval stands in for a logged-in reader on the library chat,
+    // which is the one surface whose pane may name internal layers.
+    const situation = await renderSituation(casePane(testCase) ?? undefined, { internal: true })
     const turn = runChatTurn({
       chat: evalChat(),
       user: EVAL_USER,

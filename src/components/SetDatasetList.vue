@@ -9,7 +9,7 @@
         </button>
         <span class="open-name" data-testid="dataset-open-name">{{ openTitle }}</span>
       </p>
-      <DatasetView embedded host-map :slug="open" :extra-columns="extraColumns" @shown="emit('shown', $event)" />
+      <DatasetView embedded :host-map="hostMap ?? true" :slug="open" :extra-columns="extraColumns" @shown="emit('shown', $event)" />
     </template>
 
     <template v-else>
@@ -112,7 +112,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { updateWorkingSet } from '@/lib/workingSets'
 import { fetchCatalog, type CatalogEntry } from '@/lib/libraryCatalog'
 import { friendlyError } from '@/lib/errors'
-import DatasetView from '@/views/DatasetView.vue'
+import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import type { WorkingSetMember } from '@/lib/workingSets'
 import type { JoinedColumn } from '@/lib/countyJoin'
 import { SET_OPEN_KEY } from '@/lib/views'
@@ -126,6 +126,15 @@ const props = defineProps<{
   extraColumns?: JoinedColumn[]
   /** The set's slug, for the two controls that change what it holds (P14-6). */
   slug: string
+  /**
+   * MW-2: the host's own pane (a working set's `useShowOnMap`), passed
+   * straight through to the dataset it opens — so a row's "Show on map"
+   * drives THAT pane rather than a second one hidden behind this list.
+   * Absent, the opened dataset still offers no pane of its own (`true`): a
+   * host that embeds this without wiring a delegate gets the old, silent
+   * suppression rather than a dead button.
+   */
+  hostMap?: DatasetHostMap
 }>()
 
 const emit = defineEmits<{

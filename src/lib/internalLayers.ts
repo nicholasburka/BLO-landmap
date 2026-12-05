@@ -7,7 +7,7 @@
  */
 import { internalFetch } from './apiBase'
 import { registerLogoutHook } from '@/composables/useAuth'
-import { mapUrlForLayers, mapUrlForLayerBounds, type MapBounds } from './mapDeepLinks'
+import { mapUrlForLayers, mapUrlForLayerBounds, type MapBounds, type MapOrigin } from './mapDeepLinks'
 import { boundsForFeatures } from './internalFeatureLayers'
 import { stateOutlines } from './stateGeometry'
 import { LAYER_REGISTRY, type LayerDefinition, type DataType, type Direction } from '@/config/layerRegistry'
@@ -315,9 +315,16 @@ registerLogoutHook(clearInternalLayerCache)
 /** The "Show on map" link for an internal layer: a layer drawn from its own
  *  features — points or lines — opens on them, a county layer on the national
  *  view. One helper so every surface — entry page, layers index, search,
- *  embed card — links alike. */
-export function mapHrefForInternalLayer(entry: Pick<InternalLayerManifestEntry, 'id' | 'geometry' | 'bbox'>): string {
-  return entry.geometry !== 'county' && entry.bbox ? mapUrlForLayerBounds(entry.id, entry.bbox) : mapUrlForLayers([entry.id])
+ *  embed card — links alike. `origin` (MW-3) is the library page the link is
+ *  on, carried through so a phone (or an old link) opening `/` from it gets a
+ *  way back. */
+export function mapHrefForInternalLayer(
+  entry: Pick<InternalLayerManifestEntry, 'id' | 'geometry' | 'bbox'>,
+  origin?: MapOrigin | null,
+): string {
+  return entry.geometry !== 'county' && entry.bbox
+    ? mapUrlForLayerBounds(entry.id, entry.bbox, origin)
+    : mapUrlForLayers([entry.id], null, null, origin)
 }
 
 /** The manifest, fetched once and shared by every surface that needs it — the
@@ -339,14 +346,14 @@ export function sharedManifest(): Promise<InternalLayerManifestEntry[]> {
 /** The same link when only the layer id is in hand. Falls back to the plain
  *  link whenever the manifest cannot say otherwise — logged out, a layer that
  *  is not in the manifest, or a request that failed. */
-export async function mapHrefForInternalLayerId(layerId: string): Promise<string> {
+export async function mapHrefForInternalLayerId(layerId: string, origin?: MapOrigin | null): Promise<string> {
   try {
     const entry = (await sharedManifest()).find(l => l.id === layerId)
-    if (entry) return mapHrefForInternalLayer(entry)
+    if (entry) return mapHrefForInternalLayer(entry, origin)
   } catch {
     /* the plain link still opens the layer */
   }
-  return mapUrlForLayers([layerId])
+  return mapUrlForLayers([layerId], null, null, origin)
 }
 
 function formatterFor(dataType: DataType, unit: string): LayerDefinition['formatValue'] {

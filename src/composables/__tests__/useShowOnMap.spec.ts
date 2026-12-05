@@ -16,7 +16,12 @@ import {
   clearInternalLayerCache,
   type InternalLayerManifestEntry,
 } from '@/lib/internalLayers'
-import { useShowOnMap, type MapSelection, type ShowOnMap } from '../useShowOnMap'
+import {
+  useShowOnMap,
+  type MapSelection,
+  type ShowOnMap,
+  type ShowOnMapOptions,
+} from '../useShowOnMap'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 
 /**
@@ -75,12 +80,12 @@ afterEach(() => {
 })
 
 /** Mount a host holding one of these and hand it back, settled. */
-async function host(selection: MapSelection): Promise<ShowOnMap> {
+async function host(selection: MapSelection, options?: ShowOnMapOptions): Promise<ShowOnMap> {
   let map!: ShowOnMap
   mount(
     defineComponent({
       setup() {
-        map = useShowOnMap(selection)
+        map = useShowOnMap(selection, options)
         return () => h('span', String(map.isOpen.value))
       },
     }),
@@ -312,5 +317,173 @@ describe('useShowOnMap (P6-14)', () => {
 
     map.open()
     expect(map.state.query.only.value).toEqual(['01001'])
+  })
+})
+
+/**
+ * MW-2. "Show on map" on a ROW means this record — the one thing neither a
+ * layer id nor a subset of counties can say. The pane carries it to the
+ * canvas, which waits for the layer's features before flying to it; what this
+ * composable owns is the label, and when it is forgotten.
+ */
+describe('useShowOnMap — the record a pane was opened on (MW-2)', () => {
+  const FOCUS = { layerId: 'internal-orgs', label: 'Black Farmer Fund' }
+
+  it('opens on nothing in particular by default', async () => {
+    const map = await host({ layers: () => ['pct_Black'] })
+    expect(map.focus.value).toBeNull()
+    map.open()
+    expect(map.focus.value).toBeNull()
+  })
+
+  it('carries the record the caller named', async () => {
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const map = await host({ layers: () => ['internal-orgs'] })
+    map.open({ focus: FOCUS })
+    // Set before the pane opens, so the canvas mounts already knowing where
+    // it is going rather than opening on the layer and jumping a tick later.
+    expect(map.focus.value).toEqual(FOCUS)
+    expect(map.isOpen.value).toBe(true)
+    await flushPromises()
+    expect(map.state.layers.points.value).toEqual(['internal-orgs'])
+  })
+
+  it('forgets it when the pane closes — re-opening means "show me the layer"', async () => {
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const map = await host({ layers: () => ['internal-orgs'] })
+    map.open({ focus: FOCUS })
+    map.close()
+    expect(map.focus.value).toBeNull()
+
+    map.open()
+    expect(map.focus.value).toBeNull()
+  })
+
+  it('replaces one record with the next, rather than keeping the first', async () => {
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const map = await host({ layers: () => ['internal-orgs'] })
+    map.open({ focus: FOCUS })
+    map.open({ focus: { layerId: 'internal-orgs', label: 'Truly Living Well' } })
+    expect(map.focus.value).toEqual({ layerId: 'internal-orgs', label: 'Truly Living Well' })
+  })
+
+  it('keeps the record out of a pane a phone cannot open', async () => {
+    restoreViewport()
+    stubViewportWidth(390)
+    const map = await host({ layers: () => ['internal-orgs'] })
+    map.open({ focus: FOCUS })
+    expect(map.isOpen.value).toBe(false)
+    // The deep link is still the phone's answer, and it carries the focus
+    // itself — nothing here has to.
+    expect(map.state.layers.points.value).toEqual([])
+  })
+})
+
+/**
+ * MW-4. The defect Nick saw: a pane opened on a point layer drew the BLO
+ * Livability Index under it, nationally, with the Lens announcing the index
+ * over a view whose subject was the points.
+ *
+ * The cause was one line — `query.apply({ layers: [] })`, which is the
+ * `set_query_state` tool's "clear the scoring query" and therefore means
+ * *back to the default index*. A point-only view has to ask for a bare start
+ * explicitly, and `resetQueryScoring` has to go on meaning what the tool and
+ * saved-view replay need it to mean.
+ */
+describe('useShowOnMap — a bare start for a point-only view (MW-4)', () => {
+  it('draws a point layer on the bare basemap, with no index under it', async () => {
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const map = await host({ layers: () => ['internal-orgs'] })
+    map.open()
+    await flushPromises()
+    await nextTick()
+
+    expect(map.state.layers.points.value).toEqual(['internal-orgs'])
+    // The index is not selected, and the choropleth flag is down — both,
+    // because the canvas needs both to be sure there is nothing to draw.
+    expect(map.state.layers.demographic.value).toEqual([])
+    expect(map.state.layers.diversityChoropleth.value).toBe(false)
+    expect(map.state.query.scoring.value).toEqual([])
+  })
+
+  it('does the same for a line-only and a state-only view', async () => {
+    mockedManifest.mockResolvedValue([LINE_LAYER])
+    const map = await host({ layers: () => ['internal-transmission'] })
+    map.open()
+    await flushPromises()
+    await nextTick()
+    expect(map.state.layers.points.value).toEqual(['internal-transmission'])
+    expect(map.state.layers.diversityChoropleth.value).toBe(false)
+  })
+
+  it('leaves a scored view exactly as it was — the index is the right answer there', async () => {
+    const map = await host({ layers: () => ['pct_Black'] })
+    map.open()
+    await flushPromises()
+
+    expect(map.state.layers.demographic.value).toEqual(['pct_Black'])
+    expect(map.state.layers.diversityChoropleth.value).toBe(true)
+  })
+
+  it('goes bare when the last scored layer leaves, and back when one returns', async () => {
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const layers = ref(['pct_Black', 'internal-orgs'])
+    const map = await host({ layers: () => layers.value })
+    map.open()
+    await flushPromises()
+    await nextTick()
+    expect(map.state.layers.diversityChoropleth.value).toBe(true)
+
+    layers.value = ['internal-orgs']
+    await nextTick()
+    await flushPromises()
+    expect(map.state.layers.demographic.value).toEqual([])
+    expect(map.state.layers.diversityChoropleth.value).toBe(false)
+
+    layers.value = ['pct_Black', 'internal-orgs']
+    await nextTick()
+    await flushPromises()
+    expect(map.state.layers.demographic.value).toEqual(['pct_Black'])
+    expect(map.state.layers.diversityChoropleth.value).toBe(true)
+  })
+
+  it('still draws a page\'s own subset, bare or not', async () => {
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const map = await host({ layers: () => ['internal-orgs'], only: () => ['13121'] })
+    map.open()
+    await flushPromises()
+    await nextTick()
+    expect(map.state.query.only.value).toEqual(['13121'])
+  })
+})
+
+/**
+ * MW-1. The pane's size is the host's URL, and `useShowOnMap` is how four of
+ * the five hosts reach it — so the hook has to pass through, and expanding a
+ * shut pane has to apply the page's selection on the way.
+ */
+describe('useShowOnMap — expanding (MW-1)', () => {
+  it('passes the route hook through to the pane', async () => {
+    const writes: boolean[] = []
+    const map = await host(
+      { layers: () => ['pct_Black'] },
+      { route: { isFull: () => false, setFull: full => void writes.push(full) } },
+    )
+    map.open()
+    map.expand()
+    expect(map.expanded.value).toBe(true)
+    expect(writes).toEqual([true])
+    map.minimize()
+    expect(writes).toEqual([true, false])
+  })
+
+  it('applies the page\'s selection when expanding opened the pane', async () => {
+    const map = await host({ layers: () => ['pct_Black'], only: () => ['13121'] })
+    map.expand()
+    // Not one tick later: `expand` opens a shut pane, and a pane that is open
+    // without the page's selection in it paints the default index first.
+    expect(map.isOpen.value).toBe(true)
+    expect(map.state.layers.demographic.value).toEqual(['pct_Black'])
+    expect(map.state.query.only.value).toEqual(['13121'])
   })
 })

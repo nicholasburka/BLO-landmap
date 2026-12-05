@@ -176,7 +176,9 @@ describe('entry card actions (P5-36)', () => {
     mockFetchEntry.mockResolvedValueOnce(makeEntry({ slug: 'orgs', files: [{ key: 'library/datasets/orgs/orgs.csv', size: 10 }], meta: { layer: { geometry: 'point', name: 'Orgs' } } }))
     const rich = makeContainer('<div data-embed="entry" data-embed-slug="orgs">entry:orgs</div>')
     await hydrateEmbeds(rich)
-    expect(mockMapHref).toHaveBeenCalledWith('internal-orgs')
+    // No router handed in (the editor's preview, which never really
+    // navigates) means no way back to build, so no origin (MW-3).
+    expect(mockMapHref).toHaveBeenCalledWith('internal-orgs', null)
     const hrefs = [...rich.querySelectorAll('a')].map(a => a.getAttribute('href'))
     expect(hrefs).toEqual(['/library/orgs', '/library/orgs?tab=data', '/?layers=internal-orgs&fit=bbox%3A-90.31%2C34.99%2C-89.6%2C35.35'])
     expect(hrefs[2]).toContain('fit=bbox%3A')
@@ -185,6 +187,22 @@ describe('entry card actions (P5-36)', () => {
     const plain = makeContainer('<div data-embed="entry" data-embed-slug="notes">entry:notes</div>')
     await hydrateEmbeds(plain)
     expect([...plain.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['/library/notes'])
+  })
+
+  /** MW-3: on the real page (a `router` lent in), the card's "Show on map →"
+   *  is a navigation away with no pane behind it — so it is the one place
+   *  this card needs a way back, built from the page's own title. */
+  it('carries a way back to the page, on the real page', async () => {
+    mockMapHref.mockResolvedValue('/?layers=internal-orgs&fit=bbox%3A-90.31%2C34.99%2C-89.6%2C35.35')
+    mockFetchEntry.mockResolvedValueOnce(makeEntry({ slug: 'orgs', files: [{ key: 'library/datasets/orgs/orgs.csv', size: 10 }], meta: { layer: { geometry: 'point', name: 'Orgs' } } }))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/wiki/:slug', component: {} }] })
+    await router.push('/wiki/homesteading-initiative')
+    const rich = makeContainer('<div data-embed="entry" data-embed-slug="orgs">entry:orgs</div>')
+    await hydrateEmbeds(rich, { router, pageTitle: 'Homesteading initiative' })
+    expect(mockMapHref).toHaveBeenCalledWith('internal-orgs', {
+      path: '/wiki/homesteading-initiative',
+      title: 'Homesteading initiative',
+    })
   })
 })
 

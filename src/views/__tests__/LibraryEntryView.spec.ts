@@ -1,7 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
+import { mapboxStubModule, resetMapboxStub } from '@/testing/mapboxStub'
+
+// MW-2: the Map tab mounts a real `MapPane`/`MapCanvas` now, which needs a
+// WebGL canvas it cannot have here.
+vi.mock('mapbox-gl', () => mapboxStubModule())
 
 // P5-73: the `npm run library -- fetch` sentence is admin-only, so the role
 // is a controllable ref rather than whatever the real session happens to be.
@@ -24,9 +29,12 @@ vi.mock('@/lib/firstRun', async importOriginal => {
 
 // P5-77: "Show on map" asks the manifest for the layer's frame. The helper has
 // its own spec; here it is faked so the page's two links can be checked.
+// MW-2: `sharedManifest` is faked too — the pane cannot classify an internal
+// id as a point layer without it, and only the desktop-pane cases below ever
+// open the pane far enough to ask.
 vi.mock('@/lib/internalLayers', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/internalLayers')>()
-  return { ...actual, mapHrefForInternalLayerId: vi.fn() }
+  return { ...actual, mapHrefForInternalLayerId: vi.fn(), sharedManifest: vi.fn() }
 })
 
 // P6-8: a dropped FILE has nothing to re-fetch, so its "Look again" is the
@@ -69,7 +77,7 @@ import {
   type CatalogEntry,
 } from '@/lib/libraryCatalog'
 import { annotateAgain } from '@/lib/bulkDrop'
-import { mapHrefForInternalLayerId } from '@/lib/internalLayers'
+import { mapHrefForInternalLayerId, sharedManifest, clearInternalLayerCache, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import { loadDocumentText } from '@/lib/documentView'
 import { completeFirstRunStep } from '@/lib/firstRun'
 import LibraryEntryView from '../LibraryEntryView.vue'
@@ -78,6 +86,11 @@ import LibraryEntryView from '../LibraryEntryView.vue'
 // helper that could be wrong in both places at once.
 import DatasetsView from '../DatasetsView.vue'
 import { readStyles, ruleFor } from '@/testing/sfcStyles'
+import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
+import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
+import { stubCountyDataFetch } from '@/testing/countyData'
+import { resetCountyDataCache } from '@/composables/useMapData'
 
 const mockedEntry = vi.mocked(fetchCatalogEntry)
 const mockedCatalog = vi.mocked(fetchCatalog)
@@ -85,13 +98,23 @@ const mockedViews = vi.mocked(fetchViewsUsingLayer)
 const mockedText = vi.mocked(loadDocumentText)
 const mockedFirstRun = vi.mocked(completeFirstRunStep)
 const mockedMapHref = vi.mocked(mapHrefForInternalLayerId)
+const mockedSharedManifest = vi.mocked(sharedManifest)
 const mockedAnnotate = vi.mocked(annotateAgain)
 
 const DatasetViewStub = {
   // P16-24: the row key column is handed down from the manifest, so the stub
-  // has to say what it was given.
-  props: ['embedded', 'rowKeyColumn'],
-  template: '<div data-testid="dataset-view-stub" :data-row-key-column="rowKeyColumn">table</div>',
+  // has to say what it was given. MW-2: `hostMap` is the host's own pane,
+  // handed through — the stub exposes a button that calls it the way the
+  // real table's toolbar button and row drawer do, so the wiring from here
+  // to the Map tab can be proven without mounting 2,000 lines of table, and
+  // reads its `canOpen` back onto an attribute so a test can tell the value
+  // handed down is live rather than a stand-in.
+  props: ['embedded', 'rowKeyColumn', 'hostMap'],
+  template:
+    '<div data-testid="dataset-view-stub" :data-row-key-column="rowKeyColumn" :data-can-open="hostMap.canOpen.value">table' +
+    '<button type="button" data-testid="stub-show-on-map" @click="hostMap.open()">toolbar</button>' +
+    '<button type="button" data-testid="stub-row-show-on-map" @click="hostMap.open({ focus: { layerId: \'internal-organizations\', label: \'Shelby Yard\' } })">row</button>' +
+    '</div>',
 }
 /** P5-57: the panel has its own spec; here we only care that it appears, for
  *  the right entry, pointed at the place the link named. */
@@ -168,7 +191,10 @@ describe('LibraryEntryView hub (P5-37)', () => {
     expect(w.find('[data-testid="tab-overview"]').exists()).toBe(true)
     expect(w.get('[data-testid="tab-overview"]').text()).toContain('Who we know.')
     expect(w.get('[data-testid="browse-data"]').attributes('href')).toBe('/library/organizations?tab=data')
-    expect(mockedMapHref).toHaveBeenCalledWith('internal-organizations')
+    expect(mockedMapHref).toHaveBeenCalledWith('internal-organizations', {
+      path: '/library/organizations',
+      title: 'Organizations',
+    })
     expect(w.get('[data-testid="show-on-map"]').attributes('href')).toContain('fit=bbox%3A')
   })
 
@@ -1930,5 +1956,154 @@ describe('when the data is from (P7-10)', () => {
     expect(w.get('[data-testid="entry-unverified"]').text()).toBe('Published unverified')
     expect(w.get('[data-testid="needs-a-look-value"]').text()).toBe('2024-03')
     expect(w.get('[data-testid="needs-a-look-evidence"]').text()).toContain('Last updated March 2024.')
+  })
+})
+
+/**
+ * MW-2: one pane for the whole page. Nick's complaint was THREE routes to
+ * the same map here — the entry-actions strip, the Data tab's own toolbar,
+ * and the Map tab's own link — each a dead end or a `/?layers=…` navigation.
+ * All three now drive the one `MapPane` the Map tab hosts.
+ */
+describe('LibraryEntryView — one pane for the whole page (MW-2)', () => {
+  function manifestEntry(): InternalLayerManifestEntry {
+    return {
+      id: 'internal-organizations',
+      slug: 'organizations',
+      name: 'Organizations (HQ)',
+      geometry: 'point',
+      dataType: 'count',
+      unit: '',
+      direction: 'higher_better',
+      range: { min: 0, max: 10 },
+      description: '',
+      source: '',
+      year: 2026,
+      file: null,
+      color: null,
+      popupFields: [],
+      bbox: null,
+      updatedAt: '2026-10-03T10:00:00.000Z',
+    }
+  }
+
+  /** Let `MapPane`'s on-demand canvas land. The `import()` is real I/O the
+   *  first time; that the page defers it at all is the point. */
+  async function settleMap(): Promise<void> {
+    await import('@/components/MapCanvas.vue')
+    for (let i = 0; i < 20; i++) await flushPromises()
+  }
+
+  beforeEach(() => {
+    stubCountyDataFetch()
+    clearInternalLayerCache()
+    resetMapboxStub()
+    mockedSharedManifest.mockReset()
+    mockedSharedManifest.mockResolvedValue([manifestEntry()])
+  })
+
+  afterEach(() => {
+    restoreViewport()
+    clearInternalLayerCache()
+    resetCountyDataCache()
+  })
+
+  it('opens the pane from the entry-actions strip, as a button rather than a link', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/organizations')
+    expect(w.find('[data-testid="show-on-map"]').exists()).toBe(false)
+    const button = w.get('[data-testid="show-on-map-open"]')
+    expect(button.element.tagName).toBe('BUTTON')
+
+    await button.trigger('click')
+    await flushPromises()
+    await settleMap()
+
+    expect(w.get('[role="tab"][data-tab="map"]').attributes('aria-selected')).toBe('true')
+    expect(w.findComponent(MapPane).exists()).toBe(true)
+    expect(w.findComponent(MapPane).props('focus')).toBeNull()
+  })
+
+  it('opens the Map tab on the pane by default, with the Lens for an internal user', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/organizations?tab=map')
+    await settleMap()
+    expect(w.findComponent(MapPane).exists()).toBe(true)
+    expect(w.findComponent(PaneLens).exists()).toBe(true)
+    // The layer summary and "Saved views" stay around the pane.
+    expect(w.get('[data-testid="tab-map"]').text()).toContain('Organizations (HQ)')
+    expect(w.get('[data-testid="tab-map"]').text()).toContain('Saved views using this layer')
+  })
+
+  it('keeps the deep link on the Map tab below the pane’s breakpoint, with a way back', async () => {
+    const w = await mountAt('/library/organizations?tab=map')
+    expect(w.findComponent(MapPane).exists()).toBe(false)
+    const link = w.get('[data-testid="map-open"]')
+    expect(link.attributes('href')).toContain('fit=bbox%3A')
+  })
+
+  it('round-trips ?map=full: expand writes it, minimize clears it, a reload restores it', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/organizations?tab=map')
+    await settleMap()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+
+    await w.get('[data-testid="entry-map-pane-expand"]').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(true)
+    expect(router.currentRoute.value.query.map).toBe('full')
+
+    await w.get('[data-testid="entry-map-pane-minimize"]').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+    expect(router.currentRoute.value.query.map).toBeUndefined()
+
+    // Reload: a fresh mount of the same URL restores it expanded.
+    const reloaded = await mountAt('/library/organizations?tab=map&map=full')
+    await settleMap()
+    expect(reloaded.findComponent(MapPane).props('expanded')).toBe(true)
+  })
+
+  /** MW-2: the Data tab's own table is a stub here (its wiring has its own
+   *  spec); what this proves is that ITS "Show on map" — the toolbar button
+   *  and the row drawer's — switches to the one pane instead of doing
+   *  nothing, which is what `host-map="true"` used to mean before this. */
+  describe('the Data tab’s table delegates to the same pane', () => {
+    async function openDataTab(): Promise<VueWrapper> {
+      stubViewportWidth(1280)
+      const w = await mountAt('/library/organizations?tab=data')
+      await flushPromises()
+      return w
+    }
+
+    it('sends the table’s toolbar button here', async () => {
+      const w = await openDataTab()
+      await w.get('[data-testid="stub-show-on-map"]').trigger('click')
+      await flushPromises()
+      await settleMap()
+      expect(w.get('[role="tab"][data-tab="map"]').attributes('aria-selected')).toBe('true')
+      expect(w.findComponent(MapPane).exists()).toBe(true)
+      expect(w.findComponent(MapPane).props('focus')).toBeNull()
+    })
+
+    it('sends a row’s "Show on map", focused on that record', async () => {
+      const w = await openDataTab()
+      await w.get('[data-testid="stub-row-show-on-map"]').trigger('click')
+      await flushPromises()
+      await settleMap()
+      expect(w.get('[role="tab"][data-tab="map"]').attributes('aria-selected')).toBe('true')
+      expect(w.findComponent(MapPane).props('focus')).toEqual({
+        layerId: 'internal-organizations',
+        label: 'Shelby Yard',
+      })
+    })
+
+    it('hands the table a pane whose `canOpen` follows the real breakpoint', async () => {
+      restoreViewport()
+      stubViewportWidth(800)
+      const w = await mountAt('/library/organizations?tab=data')
+      await flushPromises()
+      expect(w.get('[data-testid="dataset-view-stub"]').attributes('data-can-open')).toBe('false')
+    })
   })
 })

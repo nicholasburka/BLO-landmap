@@ -69,6 +69,7 @@ import {
 } from './libraryData'
 import { buildChart } from './charts'
 import { mapHrefForInternalLayerId } from './internalLayers'
+import type { MapOrigin } from './mapDeepLinks'
 import SummaryChart from '@/components/SummaryChart.vue'
 import { registerLogoutHook } from '@/composables/useAuth'
 
@@ -417,7 +418,7 @@ async function renderCompareViewCard(
   target.appendChild(link)
 }
 
-async function renderEntryCard(target: HTMLElement, entry: CatalogEntry): Promise<void> {
+async function renderEntryCard(target: HTMLElement, entry: CatalogEntry, options: HydrateOptions): Promise<void> {
   target.textContent = ''
   target.dataset.embedState = 'loaded'
   target.classList.add('wiki-embed-card')
@@ -473,7 +474,7 @@ async function renderEntryCard(target: HTMLElement, entry: CatalogEntry): Promis
   if (layerId) {
     const map = el('a', 'embed-link', 'Show on map →')
     // P5-77: a point layer's card opens the map on its points, not the country.
-    map.setAttribute('href', await mapHrefForInternalLayerId(layerId))
+    map.setAttribute('href', await mapHrefForInternalLayerId(layerId, embedOrigin(options)))
     actions.appendChild(map)
   }
   target.appendChild(actions)
@@ -614,7 +615,7 @@ async function hydrateOne(
     } else {
       const entry = await cachedFetch(entryCache, slug, fetchCatalogEntry)
       if (entry === null) note(target, `Library entry not found: ${slug}`, 'missing')
-      else await renderEntryCard(target, entry)
+      else await renderEntryCard(target, entry, options)
     }
   } catch (err: unknown) {
     console.warn('[wiki] embed hydration failed:', err)
@@ -633,6 +634,22 @@ export interface HydrateOptions {
   /** The host app's router, lent to the apps mounted inside blocks so their
    *  in-app links and popups route instead of reloading the page. */
   router?: Router
+  /**
+   * MW-3: this page's own title, so an entry card's "Show on map →" (a
+   * navigation, not a pane — a card has no page of its own to open one on)
+   * can tell the public map's Back strip what it is returning to. Absent in
+   * the editor's preview, which has no `router` either and so builds no
+   * origin at all.
+   */
+  pageTitle?: string
+}
+
+/** MW-3: the way back, from wherever a card's "Show on map →" leaves. Null
+ *  without a router — the editor's preview, which never navigates there for
+ *  real — rather than a link with a path and no way to come back from it. */
+function embedOrigin(options: HydrateOptions): MapOrigin | null {
+  if (!options.router) return null
+  return { path: options.router.currentRoute.value.fullPath, title: options.pageTitle || 'this page' }
 }
 
 /** Upgrade every un-hydrated embed placeholder inside `container`. Safe to

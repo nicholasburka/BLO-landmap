@@ -117,9 +117,15 @@ router.get('/api/chat-context', requireInternalUser, internalRateLimit, privateN
             states: ['TN', 'MS', 'AR'],
             limit: 10,
             county: { geoId: '47157' },
+            // MW-6: the two fields the shared view context grew, so the page
+            // shows the whole block rather than the half that predates it.
+            entity: { layerId: 'pct_Black', label: 'Orange Mound' },
+            viewport: { center: [-90.049, 35.1495], zoom: 11 },
           },
           layers,
-          'Shelby County, TN',
+          // This route is internal-tier, so the example may name internal
+          // layers; both county names are the caller's, as production's are.
+          { internal: true, countyName: 'Shelby County, TN', viewportCounty: 'Shelby County, TN' },
         )
       : ''
     const systemPrompt = buildChatSystemPrompt(scope, { map })

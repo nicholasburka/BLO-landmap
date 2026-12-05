@@ -9,7 +9,7 @@ import { isSiteLayerId, siteLayerName } from '@/config/siteLayers'
 import { friendlyError } from '@/lib/errors'
 import { annotateAgain } from '@/lib/bulkDrop'
 import { useRoute, useRouter } from 'vue-router'
-import DatasetView from './DatasetView.vue'
+import DatasetView, { type DatasetHostMap } from './DatasetView.vue'
 import {
   fetchCatalogEntry,
   fileCatalogEntry,
@@ -71,8 +71,11 @@ import { shapeLabel } from '@/config/taxonomy'
 import IngestPanel from '@/components/IngestPanel.vue'
 import PlaceFetchPanel from '@/components/PlaceFetchPanel.vue'
 import { hasTabularFile } from '@/lib/libraryData'
-import { mapUrlForLayers } from '@/lib/mapDeepLinks'
+import { mapUrlForLayers, type MapFocus, type MapOrigin } from '@/lib/mapDeepLinks'
 import { mapHrefForInternalLayerId } from '@/lib/internalLayers'
+import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
+import { useShowOnMap } from '@/composables/useShowOnMap'
 import { isManifestFile, isViewable, loadDocumentText, primaryViewableFile } from '@/lib/documentView'
 import { completeFirstRunStep } from '@/lib/firstRun'
 import { getPublicLayer } from '@/lib/publicLayers'
@@ -226,22 +229,109 @@ const layerSummary = computed(() => {
 })
 
 /**
- * The "Show on map" link (P5-77). A point layer's frame lives in the manifest,
- * not in `meta.layer`, so the link is the plain one from the first paint and
- * gains the frame as soon as the manifest answers — never absent, never stale.
+ * MW-3: where a phone (or an old link) lands coming off this page's "Show on
+ * map" — the entry's own title, so the public map's Back strip can say what
+ * it is returning to.
+ */
+const pageOrigin = computed<MapOrigin>(() => ({ path: route.fullPath, title: entry.value?.title ?? '' }))
+
+/**
+ * The "Show on map" link (P5-77), for a phone or an old link only now
+ * (MW-2) — a desktop opens the pane below instead. A point layer's frame
+ * lives in the manifest, not in `meta.layer`, so the link is the plain one
+ * from the first paint and gains the frame as soon as the manifest answers —
+ * never absent, never stale.
  */
 const framedMapHref = ref('')
-const mapHref = computed(() => framedMapHref.value || (layerId.value ? mapUrlForLayers([layerId.value]) : ''))
+const mapHref = computed(
+  () => framedMapHref.value || (layerId.value ? mapUrlForLayers([layerId.value], null, null, pageOrigin.value) : ''),
+)
 watch(
   layerId,
   async id => {
     framedMapHref.value = ''
     if (!id) return
-    const href = await mapHrefForInternalLayerId(id)
+    const href = await mapHrefForInternalLayerId(id, pageOrigin.value)
     if (layerId.value === id) framedMapHref.value = href
   },
   { immediate: true },
 )
+
+// --- MW-2: one pane for the whole page --------------------------------------
+//
+// Nick's complaint was exactly THREE routes to the same map on one page: the
+// entry-actions strip, the Data tab's own toolbar, and the Map tab's own
+// link. There is now exactly one `useShowOnMap` and one `MapPane`, and the
+// Map tab IS the pane — open by default while that tab is active, which is
+// what lets the other two call sites just switch to it.
+
+/**
+ * MW-1: expanded, as `?map=full` on this page's own route. `replace`, never
+ * `push`: expanding is not a place you navigated to, and every other query
+ * key (`row`, `view`, `tab` itself) rides through untouched.
+ */
+const mapRoute = {
+  isFull: () => route.query.map === 'full',
+  setFull: (full: boolean) => {
+    const query: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (key !== 'map' && typeof value === 'string') query[key] = value
+    }
+    if (full) query.map = 'full'
+    void router.replace({ query })
+  },
+}
+
+const map = useShowOnMap({
+  layers: () => (layerId.value ? [layerId.value] : []),
+}, { route: mapRoute })
+
+/**
+ * A record waiting to be focused once the Map tab's own `watch` below opens
+ * the pane.
+ *
+ * Switching tabs is an async navigation; the watcher's own `map.open()` —
+ * which fires once `tab` catches up with it — runs AFTER a bare `map.open({
+ * focus })` called right here would, and would clear the focus it just set
+ * (opening with no options means "show the layer", not "show that row
+ * again"). Stashing it and reading it from inside the watcher is what keeps
+ * the open and the focus one call.
+ */
+const pendingFocus = ref<MapFocus | null>(null)
+
+/** The Map tab IS the pane, so opening on it is switching to it. */
+watch(
+  tab,
+  t => {
+    if (t !== 'map') {
+      map.close()
+      return
+    }
+    const focus = pendingFocus.value
+    pendingFocus.value = null
+    map.open(focus ? { focus } : undefined)
+  },
+  { immediate: true },
+)
+
+/** MW-2: the entry-actions strip button, the Data tab's embedded table (via
+ *  `datasetHostMap` below) and the row drawer all call this. */
+function showOnMap(focus?: MapFocus | null): void {
+  if (tab.value === 'map') {
+    map.open(focus ? { focus } : undefined)
+    return
+  }
+  pendingFocus.value = focus ?? null
+  setTab('map')
+}
+
+/** MW-2: handed to the Data tab's `DatasetView` so its own "Show on map" —
+ *  the toolbar button and the row drawer's — drives this one pane instead of
+ *  a second one hidden behind a tab nobody is on. */
+const datasetHostMap: DatasetHostMap = {
+  canOpen: map.canOpen,
+  open: options => showOnMap(options?.focus ?? null),
+}
 
 // Views that use this entry's layer — loaded once per entry (Map + Mentions tabs).
 watch(
@@ -1081,8 +1171,20 @@ async function reloadEntry(): Promise<void> {
             >
               Browse data →
             </RouterLink>
+            <!-- MW-2: a desktop opens the one pane this page has (the Map
+                 tab); narrower than that the deep link stands, with a way
+                 back to this entry (MW-3). -->
+            <button
+              v-if="layerId && map.canOpen.value"
+              type="button"
+              class="browse-link read-link"
+              data-testid="show-on-map-open"
+              @click="showOnMap()"
+            >
+              Show on map →
+            </button>
             <RouterLink
-              v-if="layerId"
+              v-else-if="layerId"
               :to="mapHref"
               class="browse-link"
               data-testid="show-on-map"
@@ -1544,10 +1646,15 @@ async function reloadEntry(): Promise<void> {
         </section>
 
         <section v-else-if="tab === 'data'" class="tab-panel tab-panel--data" data-testid="tab-data">
-          <DatasetView embedded :row-key-column="rowKeyColumn" />
+          <DatasetView embedded :host-map="datasetHostMap" :row-key-column="rowKeyColumn" />
         </section>
 
-        <section v-else-if="tab === 'map'" class="tab-panel" data-testid="tab-map">
+        <!-- MW-2: this tab IS the pane now — open by default while it is the
+             active one (the `watch(tab, …)` above), so the entry-actions
+             button and the Data tab's own just have to switch here. Below
+             the pane's breakpoint there is no pane to open, so the deep link
+             stands, same as the entry-actions strip. -->
+        <section v-else-if="tab === 'map'" class="tab-panel tab-panel--map" data-testid="tab-map">
           <h2>{{ layerSummary?.name }}</h2>
           <p class="tab-lede">
             <!-- P7-3 added `line` to LAYER_GEOMETRIES and this read
@@ -1557,7 +1664,27 @@ async function reloadEntry(): Promise<void> {
             Internal {{ layerSummary?.geometry ?? 'county' }} layer on the map (logged-in users only).
             <template v-if="layerSummary?.description"> {{ layerSummary.description }}</template>
           </p>
-          <RouterLink v-if="layerId" :to="mapHref" class="blo-act blo-act--lg map-btn" data-testid="map-open">Show on map →</RouterLink>
+          <MapPane
+            v-if="map.isOpen.value"
+            class="entry-map-pane"
+            testid="entry-map-pane"
+            :layers="map.state.layers"
+            :query="map.state.query"
+            :data="map.state.data"
+            :fit="map.fit.value"
+            :focus="map.focus.value"
+            :expanded="map.expanded.value"
+            :title="layerSummary?.name ?? ''"
+            label="This layer on the map"
+            @close="setTab('overview')"
+            @expand="map.expand()"
+            @minimize="map.minimize()"
+          >
+            <template v-if="internalUser" #overlay>
+              <PaneLens :layers="map.state.layers" :query="map.state.query" :focus="map.focus.value" />
+            </template>
+          </MapPane>
+          <RouterLink v-else-if="layerId" :to="mapHref" class="blo-act blo-act--lg map-btn" data-testid="map-open">Show on map →</RouterLink>
           <h3>Saved views using this layer</h3>
           <ul v-if="views.length" class="ref-list" data-testid="layer-views">
             <li v-for="v in views" :key="v.slug">
@@ -1689,8 +1816,17 @@ async function reloadEntry(): Promise<void> {
   max-width: 680px;
 }
 
-.entry-panel:has(.tab-panel--data) {
+.entry-panel:has(.tab-panel--data),
+.entry-panel:has(.tab-panel--map) {
   max-width: 1400px;
+}
+
+/* MW-2: the Map tab IS the pane — it fills the tab panel's width, not a
+   side column, which is why this needs its own height (`MapPane`'s canvas
+   has none of its own; it reads its container's). */
+.entry-map-pane {
+  height: calc(100vh - 260px);
+  min-height: 24rem;
 }
 
 .back-link {
@@ -2664,7 +2800,8 @@ h2 {
      the page rather than set the page's width. */
   .entry-view,
   .entry-panel,
-  .entry-panel:has(.tab-panel--data) {
+  .entry-panel:has(.tab-panel--data),
+  .entry-panel:has(.tab-panel--map) {
     min-width: 0;
     max-width: 100%;
   }

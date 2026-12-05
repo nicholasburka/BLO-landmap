@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { ref } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
-import { mapboxStubModule, resetMapboxStub } from '@/testing/mapboxStub'
+import { mapboxStubModule, lastStubMap, resetMapboxStub, StubMap } from '@/testing/mapboxStub'
 
 // P6-14: "Show on map" opens a real map on this page now, and mapbox-gl needs
 // a WebGL canvas it cannot have here.
@@ -346,9 +347,13 @@ describe('DatasetView', () => {
   it('offers Show on map from the header and per row when the entry powers a point layer (P5-36)', async () => {
     mockedSchema.mockResolvedValue({ ...SCHEMA, layer: { id: 'internal-orgs', geometry: 'point', name: 'Organizations (HQ)', labelKey: 'Organization' } })
     const w = await mountAt()
-    expect(w.get('[data-testid="show-on-map"]').attributes('href')).toBe('/?layers=internal-orgs')
+    expect(w.get('[data-testid="show-on-map"]').attributes('href')).toBe(
+      '/?layers=internal-orgs&from=%2Flibrary%2Forgs%2Fdata&fromTitle=Organizations',
+    )
     await w.findAll('tbody tr')[1].trigger('click')
-    expect(w.get('[data-testid="row-show-on-map"]').attributes('href')).toBe('/?layers=internal-orgs&focus=internal-orgs%3ASouthwest+Georgia+Project')
+    expect(w.get('[data-testid="row-show-on-map"]').attributes('href')).toBe(
+      '/?layers=internal-orgs&focus=internal-orgs%3ASouthwest+Georgia+Project&from=%2Flibrary%2Forgs%2Fdata&fromTitle=Organizations',
+    )
     mockedSchema.mockResolvedValue(SCHEMA)
     const plain = await mountAt('/library/plain/data')
     expect(plain.find('[data-testid="show-on-map"]').exists()).toBe(false)
@@ -1156,12 +1161,14 @@ describe('DatasetView — Show on map, in place (P6-14)', () => {
     expect(w.findAll('tbody tr.data-row')).toHaveLength(3)
   })
 
-  it('keeps the deep link on a narrow window, unchanged', async () => {
+  it('keeps the deep link on a narrow window, with a way back (MW-3)', async () => {
     stubViewportWidth(800)
     const w = await mountAt('/library/geo/data')
 
     expect(w.find('[data-testid="show-on-map-open"]').exists()).toBe(false)
-    expect(w.get('[data-testid="show-on-map"]').attributes('href')).toBe('/?layers=internal-geo')
+    expect(w.get('[data-testid="show-on-map"]').attributes('href')).toBe(
+      '/?layers=internal-geo&from=%2Flibrary%2Fgeo%2Fdata&fromTitle=Sites',
+    )
   })
 
   it('offers no map at all for a dataset that powers no layer', async () => {
@@ -1171,6 +1178,239 @@ describe('DatasetView — Show on map, in place (P6-14)', () => {
 
     expect(w.find('[data-testid="show-on-map-open"]').exists()).toBe(false)
     expect(w.find('[data-testid="show-on-map"]').exists()).toBe(false)
+  })
+})
+
+/**
+ * MW-1. The reference host for expanding in place: the pane fills the content
+ * area under the site chrome, the page stays exactly as it was underneath,
+ * and the state is mirrored as `?map=full` so a reload comes back to it.
+ *
+ * `replace` and not `push` is the half worth pinning: expanding is not a
+ * place you navigated to, and Back must leave the table rather than walk the
+ * reader back through map sizes.
+ */
+describe('DatasetView — expanding the pane in place (MW-1)', () => {
+  beforeEach(() => {
+    stubCountyDataFetch({
+      'http://localhost:3001/api/layers/internal/geo': {
+        id: 'internal-geo', slug: 'geo', geometry: 'county',
+        values: { '36061': 2, '13321': 1 }, range: { min: 0, max: 10 },
+      },
+    })
+    clearInternalLayerCache()
+    mockedSharedManifest.mockReset()
+    mockedSharedManifest.mockResolvedValue([manifestEntry('county')])
+    mockedSchema.mockResolvedValue({ ...GEO_SCHEMA, layer: COUNTY_LAYER })
+    mockedRows.mockResolvedValue(GEO_PAGE)
+  })
+
+  afterEach(clearInternalLayerCache)
+
+  it('expands, writes ?map=full, and minimizes back', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/geo/data')
+    await openMapPane(w)
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+
+    await w.get('[data-testid="dataset-map-pane-expand"]').trigger('click')
+    await flushPromises()
+
+    expect(w.findComponent(MapPane).props('expanded')).toBe(true)
+    expect(w.get('[data-testid="dataset-map-pane"]').classes()).toContain('map-pane--expanded')
+    expect(router.currentRoute.value.query.map).toBe('full')
+
+    await w.get('[data-testid="dataset-map-pane-minimize"]').trigger('click')
+    await flushPromises()
+
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+    expect(router.currentRoute.value.query.map).toBeUndefined()
+  })
+
+  it('leaves the table — and the URL it is held in — untouched', async () => {
+    stubViewportWidth(1280)
+    mockedRows.mockResolvedValue({
+      rows: [{ _row: 1, Organization: 'Southwest Georgia Project', GEOID: '13321', lat: '31.5', lng: '-84.2' }],
+      total: 1, page: 1, limit: 50,
+    })
+    const w = await mountAt('/library/geo/data?q=Georgia')
+    await openMapPane(w)
+    const asked = mockedRows.mock.calls.length
+
+    await w.get('[data-testid="dataset-map-pane-expand"]').trigger('click')
+    await flushPromises()
+
+    // Expanded, this is still the same library page: its search is still in
+    // the URL and in the box, and nothing was re-fetched to grow a map.
+    expect(router.currentRoute.value.query.q).toBe('Georgia')
+    expect((w.get('input[type="search"]').element as HTMLInputElement).value).toBe('Georgia')
+    expect(mockedRows.mock.calls).toHaveLength(asked)
+    expect(w.findAll('tbody tr.data-row')).toHaveLength(1)
+  })
+
+  it('replaces rather than pushes, so Back leaves the page', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/geo/data')
+    await openMapPane(w)
+    const depth = window.history.length
+
+    await w.get('[data-testid="dataset-map-pane-expand"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="dataset-map-pane-minimize"]').trigger('click')
+    await flushPromises()
+
+    // Two presses, no history: `?map=full` is a record of what is on screen,
+    // not a destination.
+    expect(window.history.length).toBe(depth)
+  })
+
+  it('comes back expanded from a reload of ?map=full', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/geo/data?map=full')
+    await settleMap()
+
+    // No press: the URL said so, and the pane is up and full on the first
+    // frame rather than opening small and growing.
+    expect(w.find('[data-testid="dataset-map-pane"]').exists()).toBe(true)
+    expect(w.findComponent(MapPane).props('expanded')).toBe(true)
+    // And the page's selection went in with it — an expanded pane showing the
+    // default index instead of these rows would be the wrong map, full screen.
+    expect(paneOnly(w)).toEqual(['36061', '13321'])
+  })
+
+  it('ignores ?map=full on a window too narrow for a pane', async () => {
+    stubViewportWidth(800)
+    const w = await mountAt('/library/geo/data?map=full')
+    await settleMap()
+    expect(w.find('[data-testid="dataset-map-pane"]').exists()).toBe(false)
+    expect(w.get('[data-testid="show-on-map"]').attributes('href')).toBe(
+      '/?layers=internal-geo&from=%2Flibrary%2Fgeo%2Fdata%3Fmap%3Dfull&fromTitle=Sites',
+    )
+  })
+
+  it('closing an expanded pane stops the URL claiming a full-screen map', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/geo/data')
+    await openMapPane(w)
+    await w.get('[data-testid="dataset-map-pane-expand"]').trigger('click')
+    await flushPromises()
+
+    await w.get('[data-testid="dataset-map-pane-close"]').trigger('click')
+    await flushPromises()
+
+    expect(w.find('[data-testid="dataset-map-pane"]').exists()).toBe(false)
+    expect(router.currentRoute.value.query.map).toBeUndefined()
+  })
+
+  it('resizes the map it already has, instead of building a second one', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/geo/data')
+    await openMapPane(w)
+    const map = lastStubMap()
+    const resizes = map.resizes
+    expect(StubMap.instances).toHaveLength(1)
+
+    await w.get('[data-testid="dataset-map-pane-expand"]').trigger('click')
+    await flushPromises()
+
+    expect(map.resizes).toBe(resizes + 1)
+    // The county files are downloaded by a canvas on mount: a remount here
+    // would cost 1.07 MB and the viewport the reader had panned to.
+    expect(StubMap.instances).toHaveLength(1)
+    expect(map.removed).toBe(false)
+  })
+})
+
+/**
+ * MW-2. "Show on map" on a row was a link to `/?layers=…&focus=…`: it
+ * answered "show me this record on a map" by leaving the page the record was
+ * on — the search, the filters, the sort, the row itself. The pane answers it
+ * without going anywhere, and on the same record.
+ */
+describe('DatasetView — a row on the map (MW-2)', () => {
+  beforeEach(() => {
+    stubCountyDataFetch()
+    clearInternalLayerCache()
+    mockedSharedManifest.mockReset()
+    mockedSharedManifest.mockResolvedValue([manifestEntry('point')])
+    mockedSchema.mockResolvedValue({ ...SCHEMA, layer: POINT_LAYER })
+    mockedRows.mockResolvedValue(PAGE)
+  })
+
+  afterEach(clearInternalLayerCache)
+
+  /** Open the drawer on the second row. */
+  async function openRow(w: VueWrapper): Promise<void> {
+    await w.findAll('tbody tr')[1].trigger('click')
+  }
+
+  it('opens the pane on that record, and does not navigate', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/orgs/data?q=Georgia')
+    await openRow(w)
+    const before = router.currentRoute.value.fullPath
+
+    const button = w.get('[data-testid="row-show-on-map"]')
+    // A button, not a link: there is nowhere to go.
+    expect(button.element.tagName).toBe('BUTTON')
+    expect(button.attributes('href')).toBeUndefined()
+
+    await button.trigger('click')
+    await settleMap()
+
+    expect(w.find('[data-testid="dataset-map-pane"]').exists()).toBe(true)
+    expect(w.findComponent(MapPane).props('focus')).toEqual({
+      layerId: 'internal-geo',
+      label: 'Southwest Georgia Project',
+    })
+    expect(router.currentRoute.value.fullPath).toBe(before)
+  })
+
+  it('draws the layer the record belongs to', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt()
+    await openRow(w)
+    await w.get('[data-testid="row-show-on-map"]').trigger('click')
+    await settleMap()
+    expect(w.findComponent(MapPane).props('layers').points.value).toEqual(['internal-geo'])
+  })
+
+  it('forgets the record when the pane is closed, and re-opens on the layer', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt()
+    await openRow(w)
+    await w.get('[data-testid="row-show-on-map"]').trigger('click')
+    await settleMap()
+
+    await w.get('[data-testid="dataset-map-pane-close"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="show-on-map-open"]').trigger('click')
+    await settleMap()
+
+    // Pressing the header's own button means "show me the layer", and must
+    // not reopen the popup of a row somebody looked at earlier.
+    expect(w.findComponent(MapPane).props('focus')).toBeNull()
+  })
+
+  it('keeps the deep link where there is no pane, carrying the record itself', async () => {
+    stubViewportWidth(800)
+    const w = await mountAt()
+    await openRow(w)
+    const link = w.get('[data-testid="row-show-on-map"]')
+    expect(link.element.tagName).toBe('A')
+    expect(link.attributes('href')).toBe(
+      '/?layers=internal-geo&focus=internal-geo%3ASouthwest+Georgia+Project&from=%2Flibrary%2Forgs%2Fdata&fromTitle=Organizations',
+    )
+  })
+
+  it('offers nothing for a row that is not a record on any map', async () => {
+    stubViewportWidth(1280)
+    // A county layer: a row is a county, which the subset already covers.
+    mockedSchema.mockResolvedValue({ ...GEO_SCHEMA, layer: COUNTY_LAYER })
+    mockedRows.mockResolvedValue(GEO_PAGE)
+    const w = await mountAt('/library/geo/data')
+    await openRow(w)
+    expect(w.find('[data-testid="row-show-on-map"]').exists()).toBe(false)
   })
 })
 
@@ -1507,6 +1747,55 @@ describe('the explorer over a working set (P7-2)', () => {
     stubViewportWidth(1280)
     const w = await mountOverSet()
     expect(w.find('[data-testid="show-on-map-open"]').exists()).toBe(true)
+  })
+
+  /**
+   * MW-2: a host that hands down a `DatasetHostMap` instead of a bare
+   * `true` gets BOTH halves — no second pane here, AND a live button that
+   * drives the host's own.
+   */
+  it('still offers a button when the host hands down its own pane to delegate to', async () => {
+    mockedSchema.mockResolvedValue({
+      ...GEO_SCHEMA,
+      layer: { id: 'internal-geo', name: 'Sites', geometry: 'county' },
+    } as DatasetSchema)
+    stubViewportWidth(1280)
+    const hostOpen = vi.fn()
+    const w = await mountOverSet({ hostMap: { canOpen: ref(true), open: hostOpen } })
+    expect(w.findComponent(MapPane).exists()).toBe(false)
+    const button = w.get('[data-testid="show-on-map-open"]')
+    await button.trigger('click')
+    expect(hostOpen).toHaveBeenCalledWith()
+  })
+
+  it('sends a row’s "Show on map" to the host, focused on that record, rather than opening its own pane', async () => {
+    mockedSchema.mockResolvedValue({
+      ...GEO_SCHEMA,
+      layer: { id: 'internal-geo', name: 'Sites', geometry: 'point', labelKey: 'Organization' },
+    } as DatasetSchema)
+    stubViewportWidth(1280)
+    const hostOpen = vi.fn()
+    const w = await mountOverSet({ hostMap: { canOpen: ref(true), open: hostOpen } })
+    await w.findAll('tbody tr')[1].trigger('click')
+    const button = w.get('[data-testid="row-show-on-map"]')
+    expect(button.element.tagName).toBe('BUTTON')
+    await button.trigger('click')
+    expect(hostOpen).toHaveBeenCalledWith({
+      focus: { layerId: 'internal-geo', label: 'Southwest Georgia Project' },
+    })
+    expect(w.findComponent(MapPane).exists()).toBe(false)
+  })
+
+  it('keeps the phone deep link when the host’s own pane is not open to it either', async () => {
+    mockedSchema.mockResolvedValue({
+      ...GEO_SCHEMA,
+      layer: { id: 'internal-geo', name: 'Sites', geometry: 'county' },
+    } as DatasetSchema)
+    stubViewportWidth(800)
+    const hostOpen = vi.fn()
+    const w = await mountOverSet({ hostMap: { canOpen: ref(false), open: hostOpen } })
+    const link = w.get('[data-testid="show-on-map"]')
+    expect(link.element.tagName).toBe('A')
   })
 
   it('preserves a query key it does not own — `?interface=` survives a filter', async () => {

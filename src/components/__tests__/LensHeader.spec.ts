@@ -117,3 +117,56 @@ describe('LensHeader — the way back to the welcome (P15-4)', () => {
     expect(rule).not.toMatch(/(^|[^-])color:/)
   })
 })
+
+/**
+ * MW-4 — the headline names what the reader asked for.
+ *
+ * What Nick saw: `/?layers=internal-<a point layer>` opened the public map on
+ * that layer's points and the panel said "SHOWING BLO LIVABILITY INDEX". Both
+ * halves of that were true — the index really is still drawn underneath — and
+ * the subject of the view was the one thing the headline could not see,
+ * because it decides from SCORED COUNTY LAYERS and a drawn layer is in no
+ * scoring query at all. So the drawn layers are passed in and named.
+ */
+describe('LensHeader — naming the layers that are drawn (MW-4)', () => {
+  it('names them first, with the choropleth under them', () => {
+    const w = mount(LensHeader, {
+      props: { ...AT_REST, pointLayerNames: ['Data centers'] },
+    })
+    // Not "BLO Livability Index" alone, which was the defect, and not "Data
+    // centers" alone either — the index IS on under the points, and a panel
+    // that denied it would be wrong in the other direction.
+    expect(w.get('.lens-hd-default').text()).toBe('Data centers · BLO Livability Index')
+    w.unmount()
+  })
+
+  it('names several, in the order they were given', () => {
+    const w = mount(LensHeader, {
+      props: { ...AT_REST, pointLayerNames: ['Data centers', 'Transmission lines'] },
+    })
+    expect(w.get('.lens-hd-default').text()).toBe(
+      'Data centers · Transmission lines · BLO Livability Index',
+    )
+    w.unmount()
+  })
+
+  it('says them next to a running query too, which the descriptor cannot', () => {
+    const w = mount(LensHeader, {
+      props: { ...QUERYING, pointLayerNames: ['Data centers'] },
+    })
+    expect(w.get('.lens-hd-descriptor').text()).toBe('Black Population')
+    expect(w.get('[data-testid="lens-drawn"]').text()).toBe('Data centers')
+    w.unmount()
+  })
+
+  it('renders exactly the header it always did when nothing is drawn', () => {
+    const bare = mount(LensHeader, { props: AT_REST })
+    const given = mount(LensHeader, { props: { ...AT_REST, pointLayerNames: [] } })
+    expect(given.html()).toBe(bare.html())
+    expect(bare.get('.lens-hd-default').text()).toBe('BLO Livability Index')
+    // No empty line where the drawn layers would be.
+    expect(bare.find('[data-testid="lens-drawn"]').exists()).toBe(false)
+    bare.unmount()
+    given.unmount()
+  })
+})

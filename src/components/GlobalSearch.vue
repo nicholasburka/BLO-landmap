@@ -17,7 +17,7 @@ import { useRouter } from 'vue-router'
 import { fetchCatalogPage, entryUrl, layerIdForEntry, sourceOf, purposeLabelOf, topicLabelOf, type CatalogEntry } from '@/lib/libraryCatalog'
 import { hasTabularFile } from '@/lib/libraryData'
 import { sharedManifest, mapHrefForInternalLayer, type InternalLayerManifestEntry } from '@/lib/internalLayers'
-import { mapUrlForLayers } from '@/lib/mapDeepLinks'
+import { mapUrlForLayers, type MapOrigin } from '@/lib/mapDeepLinks'
 import { askUrl } from '@/lib/ask'
 import { searchUrl, searchRows, type RowHit } from '@/lib/search'
 import { kindLabel } from '@/lib/kb'
@@ -63,6 +63,19 @@ const PER_GROUP = 5
 const DEBOUNCE_MS = 200
 
 const router = useRouter()
+
+/**
+ * MW-3: the palette opens over whatever page a reader happened to be on, so
+ * there is no single host to ask — unlike every other "Show on map" in the
+ * library, which opens an in-page pane instead of this. A result's map link
+ * still leaves for `/`, so it still needs a way back; "the library" is
+ * honest regardless of which page that was, where naming the actual page
+ * would need a title this component has no way to know.
+ */
+function searchOrigin(): MapOrigin {
+  return { path: router.currentRoute.value.fullPath, title: 'the library' }
+}
+
 const open = ref(false)
 const query = ref('')
 const results = ref<SearchResult[]>([])
@@ -127,7 +140,7 @@ function toResult(entry: CatalogEntry, layers: Map<string, InternalLayerManifest
     meta: metaParts.join(' · '),
     href: group === 'Pages' ? `/wiki/${entry.slug}` : group === 'Views' ? `/views/${entry.slug}` : entryUrl(entry.slug),
     data: hasTabularFile(entry.files ?? []) ? entryUrl(entry.slug, 'data') : undefined,
-    map: layer ? mapHrefForInternalLayer(layer) : layerId ? mapUrlForLayers([layerId]) : undefined,
+    map: layer ? mapHrefForInternalLayer(layer, searchOrigin()) : layerId ? mapUrlForLayers([layerId], null, null, searchOrigin()) : undefined,
   }
 }
 
@@ -139,8 +152,8 @@ function layerResults(layers: InternalLayerManifestEntry[], needle: string): Sea
       group: 'Layers' as const,
       title: l.name,
       meta: `${l.geometry} layer`,
-      href: mapHrefForInternalLayer(l),
-      map: mapHrefForInternalLayer(l),
+      href: mapHrefForInternalLayer(l, searchOrigin()),
+      map: mapHrefForInternalLayer(l, searchOrigin()),
       data: entryUrl(l.slug, 'data'),
     }))
 }
@@ -167,7 +180,7 @@ function publicLayerResults(needle: string): SearchResult[] {
     title: l.name,
     meta: `${kindLabel('layer')} · ${CATEGORY_LABELS[l.category]}`,
     href: `/layers/${l.id}`,
-    map: mapUrlForLayers([l.id]),
+    map: mapUrlForLayers([l.id], null, null, searchOrigin()),
   }))
 }
 

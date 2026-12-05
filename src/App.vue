@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import StagingGate from './components/StagingGate.vue'
 import KbNav from '@/components/KbNav.vue'
@@ -68,6 +68,42 @@ const siteTitle = computed(() => (inKnowledgeBase.value ? 'BLO Knowledge base' :
 const OWN_HEADING_FREE = /^\/(new)?(\/|$)/
 const siteTitleTag = computed(() => (OWN_HEADING_FREE.test(route.path) ? 'h1' : 'p'))
 
+// MW-1: how tall the chrome above a page is, published as a CSS variable.
+//
+// An expanded map pane is `position: fixed` under the header and the strip —
+// *still a library page*, which is Nick's decision about what expanding means
+// — so it needs their combined height, and nothing in CSS can tell it: the
+// header's height is its padding plus whichever of the logo and the title is
+// taller, and the strip is only on library pages. So it is measured.
+//
+// On `:root` rather than on `.app-container`, so a pane is free to be fixed,
+// portalled or nested anywhere and still read it.
+const headerEl = ref<HTMLElement | null>(null)
+const stripEl = ref<HTMLElement | null>(null)
+let chromeSizes: ResizeObserver | null = null
+
+function measureChrome(): void {
+  const height = (headerEl.value?.offsetHeight ?? 0) + (stripEl.value?.offsetHeight ?? 0)
+  document.documentElement.style.setProperty('--blo-chrome-height', `${height}px`)
+}
+
+function watchChrome(): void {
+  chromeSizes?.disconnect()
+  chromeSizes = new ResizeObserver(measureChrome)
+  if (headerEl.value) chromeSizes.observe(headerEl.value)
+  if (stripEl.value) chromeSizes.observe(stripEl.value)
+  measureChrome()
+}
+
+// The strip comes and goes with the route, so what is being observed changes.
+watch(stripEl, () => watchChrome())
+onMounted(watchChrome)
+onBeforeUnmount(() => {
+  chromeSizes?.disconnect()
+  chromeSizes = null
+  document.documentElement.style.removeProperty('--blo-chrome-height')
+})
+
 // P5-43: the first-run checklist ticks itself off from the pages someone
 // visits, so the watching has to live here rather than on the landing — the
 // visits it cares about happen while the landing is unmounted. Logged-out
@@ -84,7 +120,9 @@ router.afterEach(to => {
 
 <template>
   <div class="app-container">
-    <header>
+    <!-- `ref` is not an attribute: it is compiled away, so the logged-out
+         header's byte-for-byte snapshot is untouched by the measurement. -->
+    <header ref="headerEl">
       <nav :data-internal-nav="internalUser ? '' : undefined">
         <a href="https://blacklandownership.com" target="_blank" rel="noopener noreferrer" class="logo-link">
           <img src="/BLO-FAVICON.png" alt="BLO Logo" class="logo" />
@@ -110,7 +148,7 @@ router.afterEach(to => {
          Datasets, 380 on an entry — so the one fixed thing in the library
          moved every time you clicked. /account is the person's page, not the
          library's, and gets none. -->
-    <div v-if="inLibrary" class="kb-strip" data-testid="kb-strip">
+    <div v-if="inLibrary" ref="stripEl" class="kb-strip" data-testid="kb-strip">
       <KbNav />
     </div>
 

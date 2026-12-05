@@ -309,6 +309,14 @@ describe('links out', () => {
     expect(mapUrlFor({ ...REPORT, place: { ...REPORT.place, geoid: null } })).toBe('/')
   })
 
+  /** MW-3: the phone fallback (desktop opens a pane instead) carries a way
+   *  back to this page. */
+  it('carries an origin, for the way back the public map offers it (MW-3)', () => {
+    expect(mapUrlFor(REPORT, { path: '/place?address=55+Trinity+Ave+SW', title: 'Place report: 55 Trinity Ave SW' })).toBe(
+      '/?fit=13121&from=%2Fplace%3Faddress%3D55%2BTrinity%2BAve%2BSW&fromTitle=Place+report%3A+55+Trinity+Ave+SW',
+    )
+  })
+
   it('points a citation at the card on this page, and only otherwise at a link', () => {
     expect(citationTarget(REPORT.summary!.sources[0], REPORT)).toEqual({ anchor: '#section-epa-superfund-npl' })
     // The server encodes the layer comma as %2C; matching on the county

@@ -1,6 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
+import { mapboxStubModule, resetMapboxStub } from '@/testing/mapboxStub'
+
+// MW-2: the pane mounts a real `MapPane`/`MapCanvas` now, which needs a
+// WebGL canvas it cannot have here.
+vi.mock('mapbox-gl', () => mapboxStubModule())
 
 /**
  * /place (P5-58): one address, every source that covers it.
@@ -58,6 +63,11 @@ import { searchCounties } from '@/lib/compare'
 import { fetchWorkingSet, type WorkingSetDetail } from '@/lib/workingSets'
 import PlaceView from '../PlaceView.vue'
 import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
+import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
+import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
+import { stubCountyDataFetch } from '@/testing/countyData'
+import { resetCountyDataCache } from '@/composables/useMapData'
 
 const mockedRun = vi.mocked(runPlaceReport)
 const mockedNote = vi.mocked(saveReportAsNote)
@@ -336,7 +346,10 @@ describe('the report', () => {
     expect(county.text()).toContain('44.5%')
     expect(county.text()).toContain('higher is better')
     expect(county.find('[data-testid="place-compare"]').attributes('href')).toBe('/compare?counties=13121&layers=pct_Black')
-    expect(county.find('[data-testid="place-county-map"]').attributes('href')).toBe('/?fit=13121')
+    // MW-3: the phone fallback now carries a way back to this report.
+    expect(county.find('[data-testid="place-county-map"]').attributes('href')).toBe(
+      '/?fit=13121&from=%2Fplace%3Faddress%3D55%2BTrinity%2BAve%2BSW&fromTitle=Place+report%3A+55+Trinity+Ave+SW',
+    )
   })
 
   it('heads the evidence "Data sources checked" (P5-65)', async () => {
@@ -804,5 +817,89 @@ describe('scoped to a working set (P7-1)', () => {
     const w = await mountPlace('geoid=13121')
     expect(w.find('[data-testid="place-scope"]').exists()).toBe(false)
     expect(mockedSet).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * MW-2: "Show on map" used to be a link to `/?fit=<geoid>` — a frame with no
+ * layer on it, so the public map opened on the default index while the
+ * county card's own numbers sat on this page unrepresented. A desktop opens
+ * a pane that actually draws them instead.
+ */
+describe('Show on map, in place (MW-2)', () => {
+  /** Let `MapPane`'s on-demand canvas land. The `import()` is real I/O the
+   *  first time; that the page defers it at all is the point. */
+  async function settleMap(): Promise<void> {
+    await import('@/components/MapCanvas.vue')
+    for (let i = 0; i < 20; i++) await flushPromises()
+  }
+
+  beforeEach(() => {
+    stubCountyDataFetch()
+    resetMapboxStub()
+  })
+
+  afterEach(() => {
+    restoreViewport()
+    resetCountyDataCache()
+  })
+
+  it('opens the pane from the toolbar button, drawing the index framed on the county', async () => {
+    stubViewportWidth(1280)
+    const w = await mountPlace()
+    expect(w.find('[data-testid="place-map"]').exists()).toBe(false)
+    const button = w.get('[data-testid="place-map-open"]')
+    expect(button.element.tagName).toBe('BUTTON')
+
+    await button.trigger('click')
+    await settleMap()
+
+    const pane = w.findComponent(MapPane)
+    expect(pane.exists()).toBe(true)
+    // The county card's own layer — not the default index, which the old
+    // `/?fit=<geoid>` link opened on instead (that was the whole complaint).
+    expect(pane.props('layers').demographic.value).toEqual(['combined_scores_v2'])
+    // The report's own county is what it is framed on.
+    expect(pane.props('fit')).toEqual({ geoIds: ['13121'] })
+    expect(w.findComponent(PaneLens).exists()).toBe(true)
+  })
+
+  it('is the same pane from the county card’s button — not a second one', async () => {
+    stubViewportWidth(1280)
+    const w = await mountPlace()
+    await w.get('[data-testid="place-county-map-open"]').trigger('click')
+    await settleMap()
+    expect(w.findAllComponents(MapPane)).toHaveLength(1)
+    // Pressing the toolbar's own button toggles the one pane shut.
+    await w.get('[data-testid="place-map-open"]').trigger('click')
+    await flushPromises()
+    expect(w.findAllComponents(MapPane)).toHaveLength(0)
+  })
+
+  it('round-trips ?map=full: expand writes it, minimize clears it', async () => {
+    stubViewportWidth(1280)
+    const w = await mountPlace()
+    await w.get('[data-testid="place-map-open"]').trigger('click')
+    await settleMap()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+
+    await w.get('[data-testid="place-map-pane-expand"]').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(true)
+    expect(router.currentRoute.value.query.map).toBe('full')
+
+    await w.get('[data-testid="place-map-pane-minimize"]').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('expanded')).toBe(false)
+    expect(router.currentRoute.value.query.map).toBeUndefined()
+  })
+
+  it('keeps the deep link below the pane’s breakpoint, with a way back (MW-3)', async () => {
+    const w = await mountPlace()
+    expect(w.find('[data-testid="place-map-open"]').exists()).toBe(false)
+    const link = w.get('[data-testid="place-map"]')
+    expect(link.attributes('href')).toBe(
+      '/?fit=13121&from=%2Fplace%3Faddress%3D55%2BTrinity%2BAve%2BSW&fromTitle=Place+report%3A+55+Trinity+Ave+SW',
+    )
   })
 })

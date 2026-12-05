@@ -292,7 +292,9 @@ router.post(
         canShowMap: req.body?.mapPane !== false,
         // P14-3: resolved against the server's own layer registry, so a
         // client cannot put text of its choosing into the prompt.
-        situation: await renderSituation(req.body?.pane as PaneContext | undefined),
+        // MW-6: `internal: true` — this route is behind `requireInternalUser`,
+        // so internal layer names may be named back to the reader.
+        situation: await renderSituation(req.body?.pane as PaneContext | undefined, { internal: true }),
       })
     } catch (err) {
       // Not the model — our own retrieval or store. Ask calls this a 502 and

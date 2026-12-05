@@ -41,6 +41,7 @@ const router = createRouter({
   routes: [
     { path: '/', component: { template: '<div />' } },
     { path: '/library/:slug', component: { template: '<div />' } },
+    { path: '/sets/:slug', component: { template: '<div />' } },
   ],
 })
 
@@ -81,6 +82,19 @@ async function mountPane() {
   return w
 }
 
+/**
+ * MW-5 moved the "keep this as a working set" form out of this component and
+ * into `SaveAsSetControl` (its own spec), so there is one implementation
+ * instead of two that can drift. The testids below moved with it:
+ * `explore-empty`/`explore-chosen`/`explore-name`/`explore-create`/
+ * `explore-why`/`explore-error`/`explore-made` are gone; `save-as-set`,
+ * `save-as-set-name`, `save-as-set-save`, `save-as-set-error` and
+ * `save-as-set-done` are `SaveAsSetControl`'s own, asserted here only where
+ * this host's OWN behaviour depends on them (what is offered, that none of
+ * it starts on, that the "Open" link goes to the set and the pane stays
+ * put). The control's own states — Cancel, the prefilled name, the exact
+ * framing payload — are `SaveAsSetControl.spec.ts`'s job, not this file's.
+ */
 describe('exploring every layer', () => {
   it('offers the library’s layers and the public map’s, with none of them on', async () => {
     const w = await mountPane()
@@ -90,55 +104,65 @@ describe('exploring every layer', () => {
     expect(rows[0].text()).toContain('Candidate sites')
     // A picker that pre-selects has made the choice the reader came to make.
     expect(w.findAll('[data-testid="set-layer"] input:checked')).toHaveLength(0)
-    expect(w.get('[data-testid="explore-empty"]').text()).toContain('Nothing is switched on')
-    expect(w.find('[data-testid="explore-chosen"]').exists()).toBe(false)
+    // Nothing switched on, so SaveAsSetControl's own button is disabled.
+    expect((w.get('[data-testid="save-as-set"]').element as HTMLButtonElement).disabled).toBe(true)
+    expect(w.find('[data-testid="save-as-set-name"]').exists()).toBe(false)
   })
 
-  it('will not make a set out of nothing, or out of something unnamed', async () => {
+  it('offers nothing to save until a layer is switched on', async () => {
     const w = await mountPane()
-    expect(w.find('[data-testid="explore-create"]').exists()).toBe(false)
-
     await w.findAll('[data-testid="set-layer"] input[type="checkbox"]')[0].setValue(true)
-    expect(w.get('[data-testid="explore-chosen"]').text()).toContain('Candidate sites')
-    // Named is the missing half, and it says so rather than greying in silence.
-    expect((w.get('[data-testid="explore-create"]').element as HTMLButtonElement).disabled).toBe(true)
-    expect(w.get('[data-testid="explore-why"]').text()).toContain('Give it a name')
+    expect((w.get('[data-testid="save-as-set"]').element as HTMLButtonElement).disabled).toBe(false)
+    // SaveAsSetControl prefills the name from what is now switched on.
+    await w.get('[data-testid="save-as-set"]').trigger('click')
+    expect((w.get('[data-testid="save-as-set-name"]').element as HTMLInputElement).value).toBe('Candidate sites')
   })
 
-  it('turns what is switched on into a working set', async () => {
+  it('turns what is switched on into a working set, with a framing that round-trips it', async () => {
     mockedCreate.mockResolvedValue({ slug: 'sites-and-burden', name: 'Sites and burden' })
     const w = await mountPane()
     await w.findAll('[data-testid="set-layer"] input[type="checkbox"]')[0].setValue(true)
-    await w.get('[data-testid="explore-name"]').setValue('Sites and burden')
-    // Submit the form, not the button: a click on a submit button does not
-              // submit in jsdom.
-    await w.get('[data-testid="explore-save"]').trigger('submit')
+    await w.get('[data-testid="save-as-set"]').trigger('click')
+    await w.get('[data-testid="save-as-set-name"]').setValue('Sites and burden')
+    await w.get('[data-testid="save-as-set-form"]').trigger('submit')
     await flushPromises()
 
     expect(mockedCreate).toHaveBeenCalledWith({
       name: 'Sites and burden',
       layers: ['internal-sites'],
+      framing: {
+        layers: [{ layerId: 'internal-sites', weight: 5, direction: 'higher_better' }],
+        filters: [],
+        limit: null,
+        regionStates: [],
+        pointLayers: [],
+        siteLayers: [],
+        viewport: null,
+        focus: null,
+      },
     })
-    // The set is the point, so the way into it is the answer.
-    const made = w.get('[data-testid="explore-made"]')
+    // The set is the point, so the way into it — its own workspace, not its
+    // library entry — is the answer. The pane stays open: no navigation.
+    const made = w.get('[data-testid="save-as-set-done"]')
     expect(made.text()).toContain('Sites and burden')
-    expect(made.get('a').attributes('href')).toBe('/library/sites-and-burden')
+    expect(made.get('a').attributes('href')).toBe('/sets/sites-and-burden')
+    expect(w.find('[data-testid="explore-pane"]').exists()).toBe(true)
   })
 
-  it('keeps the selection when the set cannot be made', async () => {
+  it('keeps the draft when the set cannot be made', async () => {
     mockedCreate.mockRejectedValue(new Error('A set called that already exists.'))
     const w = await mountPane()
     await w.findAll('[data-testid="set-layer"] input[type="checkbox"]')[0].setValue(true)
-    await w.get('[data-testid="explore-name"]').setValue('Taken')
-    // Submit the form, not the button: a click on a submit button does not
-              // submit in jsdom.
-    await w.get('[data-testid="explore-save"]').trigger('submit')
+    await w.get('[data-testid="save-as-set"]').trigger('click')
+    await w.get('[data-testid="save-as-set-name"]').setValue('Taken')
+    await w.get('[data-testid="save-as-set-form"]').trigger('submit')
     await flushPromises()
 
-    expect(w.get('[data-testid="explore-error"]').text()).toContain('already exists')
+    expect(w.get('[data-testid="save-as-set-error"]').text()).toContain('already exists')
     // Losing the layers somebody just picked because the name clashed would
     // make them do the whole job again.
-    expect(w.get('[data-testid="explore-chosen"]').text()).toContain('Candidate sites')
+    expect(w.findAll('[data-testid="set-layer"] input:checked')).toHaveLength(1)
+    expect((w.get('[data-testid="save-as-set-name"]').element as HTMLInputElement).value).toBe('Taken')
   })
 
   it('offers the old link instead when there is no room for a map', async () => {

@@ -66,9 +66,12 @@ import {
   type JoinedColumn,
   type SortDirection,
 } from '@/lib/countyJoin'
-import { mapUrlForLayers, recordUrl } from '@/lib/mapDeepLinks'
+import { mapUrlForLayers, recordUrl, type MapFocus, type MapOrigin } from '@/lib/mapDeepLinks'
 import MapPane from '@/components/MapPane.vue'
+import PaneLens from '@/components/PaneLens.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
+import { useCurrentView } from '@/composables/useCurrentView'
+import { useAuth } from '@/composables/useAuth'
 import {
   fetchView,
   fetchViews,
@@ -82,6 +85,24 @@ import {
 import { chartKindsFor, type ChartKind } from '@/lib/charts'
 import { completeFirstRunStep } from '@/lib/firstRun'
 import { usePhoneLayout, useBodyScrollLock } from '@/composables/usePhoneLayout'
+import type { Ref } from 'vue'
+
+/**
+ * MW-2: a host that already owns the ONE pane this page may have — a working
+ * set's `useShowOnMap`, or a library entry's — handed down instead of `true`.
+ *
+ * `true` (still accepted) means only "do not draw a second pane here"; an
+ * entry that passes this object gets both halves of that sentence: no second
+ * `MapCanvas`, AND a live button that opens the host's own pane, focused on
+ * the row that was clicked. `canOpen` is the same 1024px breakpoint every
+ * pane shares, read from the host's own `useMapPane`/`useShowOnMap` so a
+ * table embedded in a host that is somehow not full-width still agrees with
+ * it about whether there is room.
+ */
+export interface DatasetHostMap {
+  canOpen: Ref<boolean>
+  open: (options?: { focus?: MapFocus | null }) => void
+}
 
 const props = defineProps<{
   /** P5-37: rendered inside the entry hub — no back link / title of its own. */
@@ -120,8 +141,13 @@ const props = defineProps<{
    * `/views/:slug` has a Map interface of its own over the whole working set —
    * every layer in it, not just this one dataset's — and two "Show on map"
    * buttons in one page would be two answers to one question.
+   *
+   * MW-2: `true` suppresses this page's own pane with nothing to replace it
+   * (a host that has not wired a delegate yet); a `DatasetHostMap` suppresses
+   * it AND wires "Show on map" — the toolbar button and the row drawer's — to
+   * open the host's pane instead, focused on the row when there is one.
    */
-  hostMap?: boolean
+  hostMap?: boolean | DatasetHostMap
 }>()
 
 const emit = defineEmits<{
@@ -737,6 +763,40 @@ const shownGeoIds = computed<string[]>(() => {
   return ids
 })
 
+/**
+ * MW-1: the pane's expanded state, in this page's own URL as `?map=full`.
+ *
+ * `replace`, never `push`: expanding is not a place you navigated to, and
+ * Back must leave the table rather than step back through sizes. A reload
+ * does restore it, which is the point — an expanded map is a way of working,
+ * and losing it to a refresh would be losing the work.
+ *
+ * The key is this page's to write, which is why `useMapPane` takes a hook
+ * instead of a router: every host's URL is shaped differently (this one holds
+ * the search, the sort, the filters and the page) and none of them is the
+ * composable's business.
+ */
+const mapRoute = {
+  isFull: () => route.query.map === 'full',
+  setFull: (full: boolean) => {
+    const query: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (key !== 'map' && typeof value === 'string') query[key] = value
+    }
+    if (full) query.map = 'full'
+    void router.replace({ query })
+  },
+}
+
+/** MW-3: where a phone (or an old link) lands coming off this table's "Show
+ *  on map", so the public map's Back strip can say what it is returning to. */
+const pageOrigin = computed<MapOrigin>(() => ({ path: route.fullPath, title: schema.value?.entry.title ?? '' }))
+
+/** MW-4: the pane's own Lens is the library's, so it is for the library's
+ *  readers. (Every route into this page is `requiresInternal`; the check is
+ *  here so a host that is not cannot inherit the overlay by copying this.) */
+const { internalUser } = useAuth()
+
 const map = useShowOnMap({
   layers: () => (schema.value?.layer ? [schema.value.layer.id] : []),
   /**
@@ -747,7 +807,12 @@ const map = useShowOnMap({
    * a point layer draws its whole overlay and the pane's note says so.
    */
   only: () => (schema.value?.layer?.geometry === 'county' ? shownGeoIds.value : null),
-})
+}, { route: mapRoute })
+
+/** MW-6: what the pane is showing, for the Ask box — only while the pane is
+ *  open; shut, the state still holds the last selection and would describe a
+ *  map that is not on screen. */
+const currentView = useCurrentView(map.state, { focus: map.focus })
 
 /**
  * Whether THIS page offers a map at all.
@@ -759,6 +824,29 @@ const map = useShowOnMap({
  * a question already answered better one element up.
  */
 const offersMap = computed(() => !!schema.value?.layer && !props.hostMap)
+
+/** MW-2: the host's pane, when it handed one down instead of a bare `true`. */
+const hostMapDelegate = computed<DatasetHostMap | null>(() =>
+  props.hostMap && typeof props.hostMap === 'object' ? props.hostMap : null,
+)
+
+/**
+ * Whether a "Show on map" of SOME kind belongs on this page — this page's
+ * own (when nobody else offers one), or the host's (when one was handed
+ * down). `hostMap: true` with no delegate means a host that has deliberately
+ * suppressed this page's pane without wiring a replacement — nothing to
+ * click, so nothing is offered.
+ */
+const mapAvailable = computed(() => !!schema.value?.layer && (!props.hostMap || !!hostMapDelegate.value))
+
+/** The breakpoint a "Show on map" control reads, whichever pane answers it. */
+const canOpenMap = computed(() => hostMapDelegate.value?.canOpen.value ?? map.canOpen.value)
+
+/** Open whichever pane is on offer: the host's, or this page's own. */
+function toggleMap(): void {
+  if (hostMapDelegate.value) hostMapDelegate.value.open()
+  else map.toggle()
+}
 
 /**
  * Whether the subset is still arriving.
@@ -796,6 +884,37 @@ watch(
  *  of the scoring query — true of the choropleth under it, and not what this
  *  page means by "show on map". */
 const paneTitle = computed(() => schema.value?.layer?.name ?? '')
+
+/**
+ * MW-2: the one RECORD an open row is, when there is a record to be.
+ *
+ * Only a point layer has records on the map — a county layer's row is a
+ * county, which the whole subset already covers — and only a labelled one can
+ * be found among its features, because the label is what the GeoJSON carries.
+ */
+const rowFocus = computed<MapFocus | null>(() => {
+  const layer = schema.value?.layer
+  const row = openRow.value
+  if (!layer || !row || layer.geometry !== 'point' || !layer.labelKey) return null
+  const label = cellOf(row, layer.labelKey)
+  return label ? { layerId: layer.id, label } : null
+})
+
+/**
+ * MW-2: open the pane ON this row.
+ *
+ * This was a link to `/?layers=…&focus=…`, which answered "show me this
+ * record on a map" by leaving the page the record was on — the search, the
+ * filters, the sort, the row itself. The pane answers it without going
+ * anywhere, and the record is the same record: `focus` is the label, and the
+ * canvas waits for the layer's points before flying to it.
+ */
+function showRowOnMap(): void {
+  const focus = rowFocus.value
+  if (!focus) return
+  if (hostMapDelegate.value) hostMapDelegate.value.open({ focus })
+  else map.open({ focus })
+}
 
 /** What the pane is framed on — the fidelity claim, said out loud, because
  *  for a point layer it is "not narrowed" and the reader should know. */
@@ -1077,16 +1196,16 @@ function recordHref(row: DatasetRow): string | null {
                page you are on (P6-14). Narrower than that, the deep link
                stands — it is still how this view is shared. -->
           <button
-            v-if="offersMap && map.canOpen.value"
+            v-if="mapAvailable && canOpenMap"
             type="button"
             class="map-link map-open"
             data-testid="show-on-map-open"
-            :aria-expanded="map.isOpen.value"
-            @click="map.toggle()"
+            :aria-expanded="hostMapDelegate ? undefined : map.isOpen.value"
+            @click="toggleMap()"
           >Show on map →</button>
           <RouterLink
-            v-else-if="offersMap"
-            :to="mapUrlForLayers([schema!.layer!.id])"
+            v-else-if="mapAvailable"
+            :to="mapUrlForLayers([schema!.layer!.id], null, null, pageOrigin)"
             class="map-link"
             data-testid="show-on-map"
           >
@@ -1095,7 +1214,7 @@ function recordHref(row: DatasetRow): string | null {
         </div>
 
         <!-- P5-41: a plain-English question about THIS dataset. -->
-        <AskBox class="dataset-ask" :dataset="slug" placeholder="Ask about this data…" />
+        <AskBox class="dataset-ask" :dataset="slug" placeholder="Ask about this data…" :view="map.isOpen.value ? currentView.view.value : null" :context-summary="map.isOpen.value ? currentView.summary.value : ''" />
 
         <!-- The one line that says what you are looking at right now. -->
         <p class="overview-strip" data-testid="overview-strip">{{ overviewLine }}</p>
@@ -1440,11 +1559,23 @@ function recordHref(row: DatasetRow): string | null {
         :query="map.state.query"
         :data="map.state.data"
         :fit="map.fit.value"
+        :focus="map.focus.value"
+        :expanded="map.expanded.value"
         :title="paneTitle"
         :note="paneNote"
         label="These rows on the map"
         @close="map.close()"
-      />
+        @expand="map.expand()"
+        @minimize="map.minimize()"
+      >
+        <!-- MW-4: what the map is showing, and what else the library could
+             draw on it. Over the canvas (bottom-left, where the public map
+             puts its Lens) rather than under the table, because a control
+             for the map belongs on the map. -->
+        <template v-if="internalUser" #overlay>
+          <PaneLens :layers="map.state.layers" :query="map.state.query" :focus="map.focus.value" />
+        </template>
+      </MapPane>
     </div>
 
     <!-- One row, in full. A side drawer on a desktop; a bottom sheet on a
@@ -1459,9 +1590,22 @@ function recordHref(row: DatasetRow): string | null {
         </button>
       </div>
       <div class="drawer-actions strip" data-testid="row-drawer-actions">
+        <!-- MW-2: the pane, focused on this record — the page keeps its
+             search, its filters, its sort and this very row. Below the pane's
+             breakpoint the deep link stands, which is still how a row is
+             shared and how a phone sees it on a map. -->
+        <button
+          v-if="rowFocus && canOpenMap"
+          type="button"
+          class="tool-btn touch-target"
+          data-testid="row-show-on-map"
+          @click="showRowOnMap()"
+        >
+          Show on map
+        </button>
         <RouterLink
-          v-if="schema.layer?.geometry === 'point' && schema.layer.labelKey && cellOf(openRow, schema.layer.labelKey)"
-          :to="mapUrlForLayers([schema.layer.id], { layerId: schema.layer.id, label: cellOf(openRow, schema.layer.labelKey) })"
+          v-else-if="rowFocus"
+          :to="mapUrlForLayers([rowFocus.layerId], rowFocus, null, pageOrigin)"
           class="tool-btn touch-target"
           data-testid="row-show-on-map"
         >
