@@ -542,8 +542,11 @@ const addCountyChoroplethLayer = () => {
 
   // P9-1b: the layer is added hidden, and any repaint that arrived while it
   // did not exist was dropped on purpose. This is where that state is applied,
-  // so "do nothing now" is only ever "be correct a moment later".
+  // so "do nothing now" is only ever "be correct a moment later" — the
+  // colours too: a pane whose values landed before the style (Census of
+  // Agriculture, 2026-12-08) showed the layer selected, loaded and invisible.
   updateChoroplethVisibility();
+  updateChoroplethColors();
 };
 
 /** The checkbox on a contamination row. No longer waits for the map: the

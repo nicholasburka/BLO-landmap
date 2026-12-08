@@ -24,7 +24,7 @@ import MapCanvas from '../MapCanvas.vue'
 import { useMapState } from '@/composables/useMapState'
 import { resetCountyDataCache } from '@/composables/useMapData'
 import { executeTool } from '@/lib/mapTools'
-import { clearInternalLayerCache } from '@/lib/internalLayers'
+import { clearInternalLayerCache, registerInternalLayers, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import { clearStateOutlines } from '@/lib/stateGeometry'
 import DATASETS from '@/config/datasetsManifest.generated.json'
 
@@ -774,6 +774,38 @@ describe('MapCanvas — no county layer means no county choropleth (MW-4)', () =
     await flushPromises()
 
     expect(map.getLayer('county-choropleth')!.visibility).toBe('none')
+  })
+
+  it('paints an internal layer that was selected, with values, before the style settled', async () => {
+    // The browser race (2026-12-08): a pane opened on a fresh load applied its
+    // layer and received its values at ~0.8 s; the style loaded at ~1.7 s; the
+    // repaint at 0.8 s returned early (no county layer yet) and the load
+    // handler re-applied only the visibility — selected, loaded, invisible.
+    // jsdom cannot reproduce that ordering exactly (the stub's data load also
+    // repaints after `load`), so this pins the end state the fix guarantees:
+    // whatever arrived before the style, the first frame after it is painted.
+    const state = useMapState()
+    const def: InternalLayerManifestEntry = {
+      id: 'internal-early', slug: 'early', name: 'Early', geometry: 'county', dataType: 'count', unit: '',
+      direction: 'higher_better', range: { min: 0, max: 10 }, description: '', source: '', year: 2026,
+      file: 'early.csv', color: null, popupFields: [], bbox: null, updatedAt: '2026-12-08T00:00:00.000Z',
+    }
+    state.layers.internalDefinitions.value = registerInternalLayers([def], state.instanceId)
+    state.layers.internalValues.value = { 'internal-early': { '01001': 7 } }
+    state.applyQueryState({ layers: [{ layerId: 'internal-early', weight: 5 }], filters: [], regionStates: [], limit: null })
+    mount(MapCanvas, {
+      props: { layers: state.layers, query: state.query, data: state.data },
+      global: { mocks: { $router: { push: vi.fn() } } },
+    })
+    for (let i = 0; i < 8; i++) await flushPromises()
+    const map = lastStubMap()
+    await map.fire('load')
+    await flushPromises()
+    await nextTick()
+
+    const layer = map.getLayer('county-choropleth')!
+    expect(layer.visibility).toBe('visible')
+    expect(JSON.stringify(layer.paint['fill-color'])).not.toBe(JSON.stringify(['rgba', 0, 0, 0, 0]))
   })
 
   it('draws it again the moment something scored comes back', async () => {
