@@ -106,6 +106,19 @@ Staging tree `library-staging/wave2`: `soil-productivity-nccpi-county`,
   bills, projected homes) is technically a scrape of a think tank's table;
   it needs AEI's permission or stays internal-only with attribution.
 
+## Wave 3 (start) — pushed 2026-12-08 (3 files; production 121 entries)
+
+| Dataset | Source | Layer | Rows | Notes |
+|---|---|---|---|---|
+| `housing-supply-legislation-aei-state` | (no source entry; `lineage.from` = the tracker) | state (popup-only: projected homes per year from enacted laws, enacted, aligned, KISS, tracked, pending, failed) + `bills.csv` (328 bills) | 44 states | Nick: internal-only with clear attribution; licence line says so; organization `aei` added to the vocabulary (65f3ec9). Read from the tracker's embedded table (one escape defect fixed on 222 strings). Six states have no tracked bill and are absent |
+
+Pipeline limitation surfaced: `state` geometry layers carry no `valueKey`
+(`StateLayerBlock` has no value/dataType/direction; `parseMeasures` rejects
+non-county bases), so a state layer draws dissolved outlines with the numbers
+in the popup rather than a shaded map. A shaded state choropleth would be a
+small feature (server: value fields on the state block; client: fill the
+dissolved state polygons the way counties are filled).
+
 ## Not yet, and why
 
 - Hundreds of thousands of points (ECHO 2.3 M, UST 738 k, ATTAINS 534 k,
