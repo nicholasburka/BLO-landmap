@@ -99,8 +99,25 @@ Staging tree `library-staging/wave2`: `soil-productivity-nccpi-county`,
 | `health-shortage-areas-county` | (HRSA, daily files) | county, primary-care HPSA score + dental, mental health, count | 3,087 with a designation | max score of designations touching the county; dental runs 0–26 |
 | `regulated-sites-county` | epa-brownfields-acres | county, sites per 10,000 residents + Superfund, brownfields, USTs, ECHO facilities and significant violations, power plants, data centers | 3,220 | eight grouped requests nationally; ECHO carries a derived county FIPS; UST from EPA's own county roll-up (no Puerto Rico); zero vs blank decided per column |
 
-Publisher vocabulary gained `fcc`, `hrsa`, `hifld` (b48fd07). `ag-census-land-county`
-follows when its bulk-file scan finishes.
+| `ag-census-land-county` | usda-census-of-agriculture (`also`) | county, farmland value per acre (currency, log ramp) + 11 measures: total value, share of county land in farms, land in farms, farms, mean and median farm size, farmland owned by its operators, farms of 500 acres or more, cropland, pastureland, woodland | 3,078 | economics bulk file (12.5 M rows) streamed and cached; vocabulary read off the file (`AG LAND - ACRES` has no TOTAL county row; size-class roll-ups overlap); owned + rented = land in farms exactly; share of land in farms tops out at 110 (NASS's own base) |
+
+Pushed 2026-12-08 as the eighth dataset (3 files; production 129 entries).
+Publisher vocabulary gained `fcc`, `hrsa`, `hifld` (b48fd07).
+
+## Shaded state maps (2026-12-08, fa50739)
+
+A state block may carry `valueKey`/`dataType`/`unit`/`direction`/`range`; the
+route then returns `{ geometry: 'state', values, count, skipped, range }` keyed
+by state FIPS and the client paints a `state-choropleth` fill under the county
+fill from the dissolved county polygons it already holds, same ramp as a county
+layer. Shaded state layers stay out of the county index, weights and the
+working-set composite; measures publish as `internal-<slug>~<column>`. A shaded
+state layer trades its popup for the shade (popupFields stay declared, so it can
+come back as its own ticket). The AEI tracker's primary is now `enacted` (shades
+all 44 states); AEI's projected homes per year, blank in 37 states, is a
+measure. Source manifests also now keep `replication.also` and
+`replication.replicatedAt` (677abd6) instead of dropping them with a warning on
+every reindex. Server half live after the next `railway up`.
 
 ## Checked 2026-12-08: the two policy datasets
 
