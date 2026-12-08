@@ -114,7 +114,8 @@ router.post('/api/chat', async (req, res) => {
       durationMs: Date.now() - start,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
-      tier,
+      // A logged-in user's turn on the public map is the team's spend.
+      tier: res.locals.internalUser ? 'internal' : tier,
       themes,
       ipHash: hashIp(clientIp),
       model: result.served.servedModel,
@@ -136,7 +137,8 @@ router.post('/api/chat', async (req, res) => {
       durationMs: Date.now() - start,
       inputTokens: 0,
       outputTokens: 0,
-      tier,
+      // A logged-in user's turn on the public map is the team's spend.
+      tier: res.locals.internalUser ? 'internal' : tier,
       themes,
       ipHash: hashIp(clientIp),
     })

@@ -1,4 +1,6 @@
 import type { Request, Response, NextFunction } from 'express'
+import { sumInternalCostUsdSince } from '../services/usageStore.js'
+import { getTeamBudgetUsd, seedTeamSpend, teamBudgetMessage, teamSpendTodayUsd } from '../services/teamSpend.js'
 import { resolveRoute, ROUTE_NAMES } from '../services/modelConfig.js'
 
 /**
@@ -155,6 +157,8 @@ export function getUsageSnapshot() {
     perIpBudget: getPerIpBudget(),
     uniqueIps: perIp.size,
     bypassEnabled: isBypassEnabled(),
+    teamSpendUsd: Math.round(teamSpendTodayUsd() * 10_000) / 10_000,
+    teamBudgetUsd: getTeamBudgetUsd(),
   }
 }
 
@@ -168,8 +172,22 @@ export function getUsageSnapshot() {
  *       when the user authenticated with STAGING_PASSWORD. Lets PM
  *       testing run uncapped on a shared staging site without
  *       opening the global bypass to anonymous traffic.
- *    3. res.locals.internalUser — a logged-in library user (2026-12-08).
+ *    3. res.locals.internalUser — a logged-in library user (2026-12-08),
+ *       who answers to the team's DOLLAR ceiling instead (gateTeamSpend).
  *  Usage is still recorded in all three cases for observability. */
+/** The team ceiling: refuse once today's recorded team spend has reached
+ *  `DAILY_TEAM_BUDGET_USD`. Seeds the counter from the ledger on the first
+ *  call of the day (fails open), so a restart does not reset the day. */
+async function gateTeamSpend(res: Response, next: NextFunction): Promise<void> {
+  await seedTeamSpend(sumInternalCostUsdSince)
+  const budget = getTeamBudgetUsd()
+  if (teamSpendTodayUsd() >= budget) {
+    res.status(503).json({ error: teamBudgetMessage(budget), code: 'team_budget_exceeded' })
+    return
+  }
+  next()
+}
+
 export function dailyBudgetMiddleware(req: Request, res: Response, next: NextFunction): void {
   rolloverIfNeeded()
 
@@ -191,16 +209,17 @@ export function dailyBudgetMiddleware(req: Request, res: Response, next: NextFun
     return
   }
 
-  // A logged-in library user bypasses both caps too (Nick, 2026-12-08:
+  // A logged-in library user bypasses both token caps (Nick, 2026-12-08:
   // "logged in users should never see this message"). The per-IP cap exists
   // to stop one anonymous visitor spending the public budget; a team member
   // with a session is not that visitor, and the 15,000-token default is two
   // library chat turns. `requireInternalUser` stamps res.locals.internalUser
   // on the library routes and `attachInternalUser` on the public ones, both
-  // upstream of this gate. Usage is still settled into the day's totals, so
-  // the snapshot shows what the team spent.
+  // upstream of this gate. What applies to the team instead is a DOLLAR
+  // ceiling on the day (services/teamSpend.ts); usage is still settled into
+  // the token totals, so the snapshot shows what the team spent.
   if (res.locals.internalUser) {
-    next()
+    void gateTeamSpend(res, next)
     return
   }
 

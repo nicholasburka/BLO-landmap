@@ -398,6 +398,29 @@ describe('POST /api/chats/:id/messages', () => {
    *  from both (Nick, 2026-12-08: "logged in users should never see this
    *  message") — the per-device default of 15,000 tokens was two library
    *  chat turns, and the gate used to refuse a member on the third. */
+  it('is 503 with Nick’s sentence once the team has spent the day’s dollars, and never calls the model', async () => {
+    const team = await import('../services/teamSpend.js')
+    team._resetTeamSpend()
+    process.env.DAILY_TEAM_BUDGET_USD = '5'
+    team.addTeamSpend(5)
+    try {
+      const auth = await login()
+      const id = await newChat(auth)
+      mockComplete.mockClear()
+      const res = await send(auth, id, 'what causes land loss?')
+      expect(res.status).toBe(503)
+      expect(res.body).toEqual({
+        error: 'The team has hit $5 in daily spend. Please contact Nick to increase the budget.',
+        code: 'team_budget_exceeded',
+      })
+      expect(mockComplete).not.toHaveBeenCalled()
+      expect(await listMessages(id)).toEqual([])
+    } finally {
+      delete process.env.DAILY_TEAM_BUDGET_USD
+      team._resetTeamSpend()
+    }
+  })
+
   it('answers a logged-in user even when the day’s token budget is gone', async () => {
     const auth = await login()
     const id = await newChat(auth)

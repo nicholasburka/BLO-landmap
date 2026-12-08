@@ -220,7 +220,9 @@ export function useChat(toolCtx: ToolContext, options: ChatOptions = {}) {
         // Show it verbatim — retrying won't help until tomorrow.
         if (
           res.status === 503 &&
-          (data.code === 'daily_budget_exceeded' || data.code === 'daily_budget_exceeded_per_ip')
+          (data.code === 'daily_budget_exceeded' ||
+            data.code === 'daily_budget_exceeded_per_ip' ||
+            data.code === 'team_budget_exceeded')
         ) {
           pushError(data.error || "We've hit today's usage cap. Please come back tomorrow.")
           return null

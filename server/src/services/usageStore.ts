@@ -1,4 +1,5 @@
 import { createHash } from 'crypto'
+import { addTeamSpend } from './teamSpend.js'
 import type { Pool as PgPool } from 'pg'
 import { pgSslConfig } from './pgSsl.js'
 
@@ -179,6 +180,10 @@ export async function initUsageStore(injectedPool?: PgPool): Promise<void> {
 /** Fire-and-forget record of one billable request. Never throws into the
  *  request path — a logging failure must not fail a user's query. */
 export function recordUsage(entry: UsageEntry): void {
+  // The team's daily dollar ceiling counts every priced internal request
+  // (services/teamSpend.ts) — fed here so no route can forget to.
+  if (entry.tier === 'internal' && entry.costUsd != null) addTeamSpend(entry.costUsd)
+
   // Structured line to stdout regardless of persistence backend.
   console.log(
     JSON.stringify({
@@ -231,6 +236,29 @@ export function recordUsage(entry: UsageEntry): void {
 
   memory.push(entry)
   if (memory.length > MEMORY_CAP) memory = memory.slice(-MEMORY_CAP)
+}
+
+/**
+ * Dollars the ledger holds for `tier: 'internal'` rows since `sinceMs` — the
+ * team ceiling's seed after a restart (services/teamSpend.ts). Unpriced rows
+ * contribute nothing, as in `DailyAggregate.costUsd`.
+ */
+export async function sumInternalCostUsdSince(sinceMs: number): Promise<number> {
+  if (pool) {
+    const { rows } = await pool.query<{ usd: string | number | null }>(
+      `SELECT COALESCE(SUM(cost_usd), 0) AS usd
+         FROM usage_events
+        WHERE tier = 'internal' AND ts >= to_timestamp($1 / 1000.0)`,
+      [sinceMs],
+    )
+    const usd = Number(rows[0]?.usd ?? 0)
+    return Number.isFinite(usd) ? usd : 0
+  }
+  let usd = 0
+  for (const e of memory) {
+    if (e.tier === 'internal' && e.ts >= sinceMs && e.costUsd != null) usd += e.costUsd
+  }
+  return usd
 }
 
 function dayKey(ts: number): string {

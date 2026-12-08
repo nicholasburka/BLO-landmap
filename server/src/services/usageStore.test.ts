@@ -50,6 +50,43 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
 })
 
+describe('the team\'s daily spend (services/teamSpend.ts)', () => {
+  it('is fed by every priced internal record, and by nothing else', async () => {
+    const team = await import('./teamSpend.js')
+    team._resetTeamSpend()
+    store.recordUsage(entry({ ts: Date.now(), tier: 'internal', model: 'claude-sonnet-5', costUsd: 0.04 }))
+    store.recordUsage(entry({ ts: Date.now(), tier: 'internal', costUsd: null }))
+    store.recordUsage(entry({ ts: Date.now(), tier: 'normal', model: 'claude-haiku-4-5', costUsd: 0.5 }))
+    expect(team.teamSpendTodayUsd()).toBeCloseTo(0.04, 6)
+    team._resetTeamSpend()
+  })
+
+  it('sums the day\'s priced internal rows for the seed — memory and Postgres alike', async () => {
+    const team = await import('./teamSpend.js')
+    const since = team.dayStartMs()
+    const now = Math.max(Date.now(), since + 1000)
+    store.recordUsage(entry({ ts: now, tier: 'internal', costUsd: 0.04 }))
+    store.recordUsage(entry({ ts: now, tier: 'internal', costUsd: 0.06 }))
+    store.recordUsage(entry({ ts: now, tier: 'internal', costUsd: null }))
+    store.recordUsage(entry({ ts: now, tier: 'normal', costUsd: 1 }))
+    store.recordUsage(entry({ ts: since - 60_000, tier: 'internal', costUsd: 9 }))
+    expect(await store.sumInternalCostUsdSince(since)).toBeCloseTo(0.1, 6)
+
+    await store.initUsageStore(memPool())
+    try {
+      store.recordUsage(entry({ ts: now, tier: 'internal', costUsd: 0.25 }))
+      store.recordUsage(entry({ ts: now, tier: 'normal', costUsd: 1 }))
+      store.recordUsage(entry({ ts: since - 60_000, tier: 'internal', costUsd: 9 }))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(await store.sumInternalCostUsdSince(since)).toBeCloseTo(0.25, 6)
+    } finally {
+      await store.closeUsageStore()
+      store._resetMemory()
+      team._resetTeamSpend()
+    }
+  })
+})
+
 describe('persistence mode', () => {
   it('is memory without DATABASE_URL', () => {
     expect(store.persistenceMode()).toBe('memory')

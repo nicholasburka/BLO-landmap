@@ -122,16 +122,57 @@ describe('dailyBudgetMiddleware', () => {
     expect(res.locals.budgetReservation).toBe(0)
   })
 
-  it('a logged-in library user bypasses both caps with no reservation', async () => {
+  /** The logged-in path is async: it seeds the team counter from the ledger
+   *  before deciding, so these settle it before asserting. */
+  const settled = () => new Promise(resolve => setImmediate(resolve))
+
+  it('a logged-in library user bypasses both token caps with no reservation', async () => {
     process.env.DAILY_BUDGET_TOKENS = '1'
     process.env.DAILY_BUDGET_TOKENS_PER_IP = '1'
     const { dailyBudgetMiddleware } = await freshBudget()
     const { req, res, next } = mockReqRes({ q: 'hello' })
     res.locals.internalUser = { id: 'u1', username: 'maria', role: 'member' }
     dailyBudgetMiddleware(req, res, next)
+    await settled()
     expect(next).toHaveBeenCalled()
     expect(res.statusCode).toBe(0)
     expect(res.locals.budgetReservation).toBe(0)
+  })
+
+  it('refuses a logged-in user with Nick\'s sentence once the team has spent the day\'s dollars', async () => {
+    process.env.DAILY_TEAM_BUDGET_USD = '5'
+    const { dailyBudgetMiddleware } = await freshBudget()
+    const { addTeamSpend } = await import('../services/teamSpend.js')
+    addTeamSpend(4.99)
+    const under = mockReqRes({ q: 'hello' })
+    under.res.locals.internalUser = { id: 'u1', username: 'maria', role: 'member' }
+    dailyBudgetMiddleware(under.req, under.res, under.next)
+    await settled()
+    expect(under.next).toHaveBeenCalled()
+
+    addTeamSpend(0.01)
+    const over = mockReqRes({ q: 'hello' })
+    over.res.locals.internalUser = { id: 'u1', username: 'maria', role: 'member' }
+    dailyBudgetMiddleware(over.req, over.res, over.next)
+    await settled()
+    expect(over.next).not.toHaveBeenCalled()
+    expect(over.res.statusCode).toBe(503)
+    expect(over.res.payload).toEqual({
+      error: 'The team has hit $5 in daily spend. Please contact Nick to increase the budget.',
+      code: 'team_budget_exceeded',
+    })
+    // The team ceiling never touches an anonymous visitor.
+    const anon = mockReqRes({ q: 'hello' })
+    dailyBudgetMiddleware(anon.req, anon.res, anon.next)
+    expect(anon.next).toHaveBeenCalled()
+    delete process.env.DAILY_TEAM_BUDGET_USD
+  })
+
+  it('reports the team\'s spend and ceiling in the usage snapshot', async () => {
+    const { getUsageSnapshot } = await freshBudget()
+    const { addTeamSpend } = await import('../services/teamSpend.js')
+    addTeamSpend(1.23456)
+    expect(getUsageSnapshot()).toMatchObject({ teamSpendUsd: 1.2346, teamBudgetUsd: 5 })
   })
 
   it('BUDGET_BYPASS works outside production', async () => {
