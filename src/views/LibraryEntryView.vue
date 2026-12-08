@@ -4,7 +4,7 @@
  * "File this entry" form for incoming uploads (P5-11, Example 5).
  * File download links arrive with the file-serving API (Step 3).
  */
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, type Ref } from 'vue'
 import { isSiteLayerId, siteLayerName } from '@/config/siteLayers'
 import { friendlyError } from '@/lib/errors'
 import { annotateAgain } from '@/lib/bulkDrop'
@@ -75,6 +75,9 @@ import { mapUrlForLayers, type MapFocus, type MapOrigin } from '@/lib/mapDeepLin
 import { mapHrefForInternalLayerId } from '@/lib/internalLayers'
 import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
+import EntityRail from '@/components/EntityRail.vue'
+import { type EntityRailLayer, type EntityRef } from '@/lib/entityRail'
+import type { ToolContext } from '@/lib/mapTools'
 import { useShowOnMap } from '@/composables/useShowOnMap'
 import { isManifestFile, isViewable, loadDocumentText, primaryViewableFile } from '@/lib/documentView'
 import { completeFirstRunStep } from '@/lib/firstRun'
@@ -180,8 +183,25 @@ function tabCount(t: Tab): number | null {
   return null
 }
 
+/**
+ * Switch tabs, keeping everything the tabs are not about.
+ *
+ * DW-2: this wrote `{ tab: t }` and dropped the rest, so the Data tab's
+ * search, sort and filters — and `?row=`, the one row the whole page is now
+ * agreed on — died on the way to the map and back. `view` (the Files tab's
+ * open document) and `map` (the Map tab's size) are the two keys that ARE
+ * about a panel, so they do not travel: the pane's own `close()` clears
+ * `map=full` anyway, and a document left open on a tab nobody is on is not a
+ * state worth carrying.
+ */
 function setTab(t: Tab): void {
-  void router.replace({ query: t === 'overview' ? {} : { tab: t } })
+  const query: Record<string, string> = {}
+  for (const [key, value] of Object.entries(route.query)) {
+    if (key === 'tab' || key === 'view' || key === 'map') continue
+    if (typeof value === 'string') query[key] = value
+  }
+  if (t !== 'overview') query.tab = t
+  void router.replace({ query })
 }
 
 // In-app document viewing (P5-44): `?view=<filename>` opens the viewer in the
@@ -327,11 +347,126 @@ function showOnMap(focus?: MapFocus | null): void {
 
 /** MW-2: handed to the Data tab's `DatasetView` so its own "Show on map" —
  *  the toolbar button and the row drawer's — drives this one pane instead of
- *  a second one hidden behind a tab nobody is on. */
+ *  a second one hidden behind a tab nobody is on.
+ *
+ *  DW-2 adds the two halves that close the loop: `isOpen`, so the table only
+ *  moves the map's popup while there is a map on screen, and `layers`, whose
+ *  `activeEntity` is what a marker click (or a pick in the navigator below)
+ *  writes — the table turns that into its own `?row=`. */
 const datasetHostMap: DatasetHostMap = {
   canOpen: map.canOpen,
+  isOpen: map.isOpen,
+  layers: map.state.layers,
   open: options => showOnMap(options?.focus ?? null),
 }
+
+// --- DW-5: the table survives the tab switch --------------------------------
+//
+// Switching Data → Map unmounted the embedded `DatasetView`, so coming back
+// re-fetched the rows and landed at the top of the table. The panel is now
+// rendered once and then KEPT (`v-show`), which is only a change of hiding
+// mechanism — the pane in the Map panel keeps its own `v-if` on `isOpen`, so
+// nothing about the WebGL context or the county download moves.
+//
+// Lazily, though: `v-show` from the start would mount the table — and ask for
+// its schema and its first page of rows — for every reader who opens an entry
+// page and reads only the Overview. So the panel comes into existence the
+// first time the Data tab is actually chosen, and from then on it stays.
+const dataPanelLive = ref(false)
+watch(tab, t => { if (t === 'data') dataPanelLive.value = true }, { immediate: true })
+
+// --- DW-3: the record navigator in the pane ---------------------------------
+//
+// `EntityRail` has been the generic record navigator since P5-28 — search,
+// a cap of 500, an active row, two-way with the map — and mounted nowhere but
+// the public map. The Map tab IS the pane and has no table beside it, so the
+// rail is the row list there.
+
+/** The canvas's tool context, kept so a row click in the rail can reach the
+ *  map. `focusEntity` is on it as of DW-3; the canvas is an async component
+ *  inside `MapPane`, so a template ref is not available to this host.
+ *
+ *  Cast rather than `ref<ToolContext | null>`: the context holds a
+ *  `mapboxgl.Map`, and letting Vue compute `UnwrapRef` over the mapbox-gl v3
+ *  class blows TS's instantiation depth (the same cast `MapPane` carries). */
+const paneTools = ref(null) as Ref<ToolContext | null>
+
+function onPaneReady(ctx: ToolContext): void {
+  paneTools.value = ctx
+}
+
+/** The reader pressed the rail's × — gone until the pane is opened again. */
+const navigatorDismissed = ref(false)
+watch(() => map.isOpen.value, open => { if (!open) navigatorDismissed.value = false })
+
+/**
+ * The drawn layers the rail lists, built the way `Map.vue` builds them.
+ *
+ * Point and line layers only: a county layer has no records (its rows are
+ * counties, which the choropleth already is), and the pane would be covering
+ * the map with a list of nothing.
+ */
+const navigatorLayers = computed<EntityRailLayer[]>(() => {
+  const rails: EntityRailLayer[] = []
+  for (const id of map.state.layers.points.value) {
+    const layer = map.state.layers.pointDefinitions.value.find(l => l.id === id)
+    if (!layer || (layer.geometry !== 'point' && layer.geometry !== 'line')) continue
+    rails.push({
+      id,
+      slug: layer.slug,
+      geometry: layer.geometry,
+      name: layer.name,
+      color: layer.color,
+      popupFields: layer.popupFields,
+      features: map.state.layers.pointData.value[id]?.features ?? [],
+    })
+  }
+  return rails
+})
+
+const navigatorLoading = computed(() =>
+  map.state.layers.points.value.some(id => !map.state.layers.pointData.value[id]),
+)
+
+/** A row in the rail: the map goes to that record, which also writes
+ *  `activeEntity` — and the watcher below turns that into `?row=`. */
+function focusRecord(target: EntityRef): void {
+  paneTools.value?.focusEntity?.(target)
+}
+
+/**
+ * DW-2: the pane's focused record → `?row=`, from this side.
+ *
+ * The full matching rule lives in `DatasetView`, which has the rows and the
+ * schema; this covers the half that needs neither — so a reader who went
+ * straight to the Map tab and picked a record in the navigator still has
+ * that row named in the URL before the table has ever been mounted. Two
+ * rules, not the table's label rule (it has no rows to match a label
+ * against yet):
+ *
+ *  1. `_key`, which the server now sets from the dataset's declared
+ *     `rows.keyColumn` on every feature (DW-2 follow-up, P16-24) — carried
+ *     whether or not the manifest also lists that column in `popupFields`.
+ *  2. Otherwise the declared key column, when the layer's `popupFields`
+ *     happen to carry it.
+ */
+watch(
+  () => map.state.layers.activeEntity.value,
+  entity => {
+    if (!entity) return
+    const properties = map.state.layers.pointData.value[entity.layerId]?.features[entity.index]?.properties
+    if (!properties) return
+    const carriedKey = String(properties._key ?? '').trim()
+    const key = carriedKey || (rowKeyColumn.value ? String(properties[rowKeyColumn.value] ?? '').trim() : '')
+    if (!key || key === rowKey.value) return
+    const query: Record<string, string> = {}
+    for (const [k, v] of Object.entries(route.query)) {
+      if (k !== 'row' && typeof v === 'string') query[k] = v
+    }
+    query.row = key
+    void router.replace({ query })
+  },
+)
 
 // Views that use this entry's layer — loaded once per entry (Map + Mentions tabs).
 watch(
@@ -1053,7 +1188,10 @@ async function reloadEntry(): Promise<void> {
 
 <template>
   <div class="entry-view">
-    <div class="entry-panel">
+    <!-- DW-5: the Data panel is kept mounted once it has been opened, so the
+         width can no longer be read off which panels EXIST (`:has()`) — it is
+         read off which tab is active, which is what it always meant. -->
+    <div class="entry-panel" :class="{ 'entry-panel--wide': tab === 'data' || tab === 'map' }">
       <!-- P9-16: the global nav belongs here too. An entry page is where a
            researcher spends their time, and it was one of only two surfaces
            in the app you could not navigate FROM — the back link is one step
@@ -1645,7 +1783,25 @@ async function reloadEntry(): Promise<void> {
 
         </section>
 
-        <section v-else-if="tab === 'data'" class="tab-panel tab-panel--data" data-testid="tab-data">
+        <!-- DW-5: mounted the first time the Data tab is chosen and KEPT
+             from then on, so the scroll position, the loaded rows and the
+             open row drawer all come back when the reader returns from the
+             map. `v-show` rather than `KeepAlive` because what has to
+             survive is a SCROLL — a deactivated component is detached from
+             the document and has no scroll to restore — and because
+             `KeepAlive` caches COMPONENTS, so this wrapper section would
+             have had to stay mounted either way. The pane in the Map panel
+             below keeps its own `v-if` on `isOpen`, so the rule that one
+             host is one WebGL context and one county download is
+             untouched. Lazy on purpose: `v-show` from the start would ask
+             for the schema and the first page of rows for every reader who
+             opens an entry and reads only the Overview. -->
+        <section
+          v-if="dataPanelLive"
+          v-show="tab === 'data'"
+          class="tab-panel tab-panel--data"
+          data-testid="tab-data"
+        >
           <DatasetView embedded :host-map="datasetHostMap" :row-key-column="rowKeyColumn" />
         </section>
 
@@ -1654,7 +1810,7 @@ async function reloadEntry(): Promise<void> {
              button and the Data tab's own just have to switch here. Below
              the pane's breakpoint there is no pane to open, so the deep link
              stands, same as the entry-actions strip. -->
-        <section v-else-if="tab === 'map'" class="tab-panel tab-panel--map" data-testid="tab-map">
+        <section v-if="tab === 'map'" class="tab-panel tab-panel--map" data-testid="tab-map">
           <h2>{{ layerSummary?.name }}</h2>
           <p class="tab-lede">
             <!-- P7-3 added `line` to LAYER_GEOMETRIES and this read
@@ -1675,13 +1831,31 @@ async function reloadEntry(): Promise<void> {
             :focus="map.focus.value"
             :expanded="map.expanded.value"
             :title="layerSummary?.name ?? ''"
+            :address-search="!!internalUser"
             label="This layer on the map"
             @close="setTab('overview')"
             @expand="map.expand()"
             @minimize="map.minimize()"
+            @ready="onPaneReady"
           >
             <template v-if="internalUser" #overlay>
               <PaneLens :layers="map.state.layers" :query="map.state.query" :focus="map.focus.value" />
+            </template>
+            <!-- DW-3: this tab has no table beside it, so the rail IS the row
+                 list — search, the first 500, the active record — and it is
+                 the same component the public map has used since P5-28. The
+                 slot is only rendered when there is something to list, so a
+                 county layer's pane is the map and nothing else. -->
+            <template v-if="navigatorLayers.length" #navigator>
+              <EntityRail
+                embedded
+                :visible="!navigatorDismissed"
+                :layers="navigatorLayers"
+                :active="map.state.layers.activeEntity.value"
+                :loading="navigatorLoading"
+                @select="focusRecord"
+                @dismiss="navigatorDismissed = true"
+              />
             </template>
           </MapPane>
           <RouterLink v-else-if="layerId" :to="mapHref" class="blo-act blo-act--lg map-btn" data-testid="map-open">Show on map →</RouterLink>
@@ -1816,8 +1990,9 @@ async function reloadEntry(): Promise<void> {
   max-width: 680px;
 }
 
-.entry-panel:has(.tab-panel--data),
-.entry-panel:has(.tab-panel--map) {
+/* DW-5: the Data panel stays mounted once opened, so this is driven by the
+   ACTIVE tab rather than by which panels exist. */
+.entry-panel--wide {
   max-width: 1400px;
 }
 
@@ -2800,8 +2975,7 @@ h2 {
      the page rather than set the page's width. */
   .entry-view,
   .entry-panel,
-  .entry-panel:has(.tab-panel--data),
-  .entry-panel:has(.tab-panel--map) {
+  .entry-panel--wide {
     min-width: 0;
     max-width: 100%;
   }

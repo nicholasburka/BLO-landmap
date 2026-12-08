@@ -85,6 +85,21 @@ describe('toLayerDefinition', () => {
     expect(def.gradient.css).toContain('31, 122, 46')
   })
 
+  // DW-1: `parent`/`origin` ride along into the registry definition, which is
+  // the one thing `SetLayerList`'s grouped mode reads to tell a measure or a
+  // composite from a dataset's own row.
+  it('carries parent and origin through to the registry definition (DW-1)', () => {
+    const measure = toLayerDefinition({ ...entry, id: 'internal-target-index~label', slug: 'target-index~label', parent: 'internal-target-index', origin: 'dataset' })
+    expect(measure).toMatchObject({ parent: 'internal-target-index', origin: 'dataset' })
+    const composite = toLayerDefinition({ ...entry, id: 'internal-efficacy~efficacy', slug: 'efficacy~efficacy', origin: 'working-set' })
+    expect(composite.origin).toBe('working-set')
+    expect(composite.parent).toBeUndefined()
+    // A manifest entry that predates this field carries neither — the
+    // dataset's own primary layer, same as always.
+    expect(toLayerDefinition(entry).parent).toBeUndefined()
+    expect(toLayerDefinition(entry).origin).toBeUndefined()
+  })
+
   it('formats values by dataType', () => {
     expect(toLayerDefinition({ ...entry, dataType: 'percentage' }).formatValue(12.345)).toBe('12.3%')
     expect(toLayerDefinition({ ...entry, dataType: 'currency' }).formatValue('1234.6')).toBe('$1,235')
@@ -291,10 +306,14 @@ describe('overlay layers — points (P5-24), lines (P7-3) and states (P7-9)', ()
   const state: InternalLayerManifestEntry = { ...entry, id: 'internal-permits', slug: 'permits', geometry: 'state', name: 'Permitting by state', color: '#2f855a', popupFields: ['Authority'], detailFields: ['Process'] }
 
   it('featureLayersFrom picks every non-county geometry, carrying it; registerInternalLayers ignores them all', () => {
+    // DW-8: `year`/`dates` travel too. A county layer's dates reach the UI
+    // through `toLayerDefinition` and the registry; an overlay never enters
+    // the registry, so a row could name a point layer and not say when its
+    // points were from.
     expect(featureLayersFrom([entry, point, line, state])).toEqual([
-      { id: 'internal-orgs-hq', slug: 'orgs-hq', geometry: 'point', name: 'Organizations (HQ)', description: 'Where to look first.', source: '', color: '#ff6b1c', popupFields: ['Tier'], detailFields: [], width: null },
-      { id: 'internal-transmission', slug: 'transmission', geometry: 'line', name: 'Transmission lines', description: 'Where to look first.', source: '', color: '#2b6cb0', popupFields: ['OWNER'], detailFields: [], width: 3 },
-      { id: 'internal-permits', slug: 'permits', geometry: 'state', name: 'Permitting by state', description: 'Where to look first.', source: '', color: '#2f855a', popupFields: ['Authority'], detailFields: ['Process'], width: null },
+      { id: 'internal-orgs-hq', slug: 'orgs-hq', geometry: 'point', name: 'Organizations (HQ)', description: 'Where to look first.', source: '', color: '#ff6b1c', popupFields: ['Tier'], detailFields: [], width: null, year: entry.year, dates: entry.dates },
+      { id: 'internal-transmission', slug: 'transmission', geometry: 'line', name: 'Transmission lines', description: 'Where to look first.', source: '', color: '#2b6cb0', popupFields: ['OWNER'], detailFields: [], width: 3, year: entry.year, dates: entry.dates },
+      { id: 'internal-permits', slug: 'permits', geometry: 'state', name: 'Permitting by state', description: 'Where to look first.', source: '', color: '#2f855a', popupFields: ['Authority'], detailFields: ['Process'], width: null, year: entry.year, dates: entry.dates },
     ])
     // An overlay never scores, whichever geometry it is.
     expect(registerInternalLayers([point, line, state]).map(d => d.id)).toEqual([])

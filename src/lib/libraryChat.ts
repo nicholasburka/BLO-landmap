@@ -254,6 +254,31 @@ export class ChatStreamError extends AskRequestError {
   }
 }
 
+/**
+ * A stream that stopped carrying bytes before a terminal event arrived — no
+ * `done`, no `error`, nothing. This is NOT the same failure as `error`: the
+ * turn is not necessarily dead. Netlify's `/api/*` proxy rewrite buffers and
+ * gives up on a long chat turn at roughly the same ~28s mark documented for
+ * reindex (`docs/DATA-AND-DEPLOY.md`, "Reindex after a push"), while the
+ * server keeps writing and finishes regardless — `appendMessage` runs before
+ * the server's own `done` line goes out, so the answer this is thrown for may
+ * already be sitting in the thread. `useLibraryChat` catches this one
+ * specifically and polls for it (`pollForAnswer`, below) instead of
+ * surfacing a dead end.
+ *
+ * Thrown at both places a stream can end without a terminal event: no body
+ * at all, and a body that read to completion without one. A network error
+ * while reading — the connection itself dropping mid-stream — is the same
+ * failure by the same reasoning, so `sendMessage` folds it into the second
+ * site rather than letting the raw error escape.
+ */
+export class StreamCutError extends AskRequestError {
+  constructor(message: string = STREAM_CUT_TEXT) {
+    super(502, message)
+    this.name = 'StreamCutError'
+  }
+}
+
 async function refusalOf(res: Response): Promise<AskRequestError> {
   let message = ''
   let reason: AskFailureReason | undefined
@@ -415,7 +440,7 @@ export async function sendMessage(
     throw new AskRequestError(0, 'offline')
   }
   if (!res.ok) throw await refusalOf(res)
-  if (!res.body) throw new AskRequestError(502, STREAM_CUT_TEXT)
+  if (!res.body) throw new StreamCutError()
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -451,6 +476,15 @@ export async function sendMessage(
       buffer = lines.pop() ?? ''
       for (const line of lines) done = handle(line) ?? done
     }
+  } catch (err) {
+    // An abort rejects as itself (today's behaviour), and a real `error`
+    // event is `ChatStreamError`, already thrown by `handle` — neither is a
+    // cut. Anything else here is `reader.read()` or the decoder failing
+    // mid-stream: the connection dropped before any terminal event arrived,
+    // which `done` being unset below already means for a stream that just
+    // stopped. Fold the two into one ending rather than letting the raw
+    // network error escape.
+    if (isAbortError(err) || err instanceof ChatStreamError) throw err
   } finally {
     // Nothing more will be read from this body, whether we finished, threw or
     // were aborted; releasing the lock lets the connection be reclaimed.
@@ -461,8 +495,122 @@ export async function sendMessage(
     }
   }
 
-  if (!done) throw new AskRequestError(502, STREAM_CUT_TEXT)
+  if (!done) throw new StreamCutError()
   return done
+}
+
+// --- Recovering a cut stream -------------------------------------------------
+// `StreamCutError` means the stream died, not the turn — the server may have
+// already finished and saved it. Rather than tell the reader to ask again,
+// `useLibraryChat` polls the thread itself for the answer that got cut off.
+
+/** The bubble shown while a cut stream is being recovered from the thread. */
+export const STREAM_RECOVERING_TEXT =
+  'Still answering — the connection dropped, but the answer is being finished.'
+
+/** Shown when nothing turned up before the deadline (or the poll itself kept
+ *  failing) — a different sentence from `STREAM_CUT_TEXT`, because by this
+ *  point "ask again" risks a duplicate of a question the server may still
+ *  hold. */
+export const STREAM_RECOVERY_FAILED_TEXT =
+  'The answer stopped before it finished, and the saved copy did not arrive. Reload the thread or ask again.'
+
+/** A poll every three seconds, for up to 150 — long enough for the turn Nick
+ *  hit on 2026-12-08 (40.9s) several times over, short enough that a reader
+ *  is never left wondering past 2-3 minutes. */
+export const CHAT_RECOVERY_POLL_MS = 3_000
+export const CHAT_RECOVERY_DEADLINE_MS = 150_000
+
+/**
+ * The server's own "the turn could not be finished" sentences — `chatLoop.ts`'s
+ * `MODEL_UNAVAILABLE` and `MODEL_BUDGET_SPENT`, repeated here rather than
+ * imported for the same reason the server repeats Ask's: a client never
+ * depends on a server module. Used only so a recovered turn that turns out to
+ * be the server's own honesty line can also put that sentence in the banner —
+ * exactly what a live stream's `error` event (with a `messageId`) already
+ * does (docs/CHAT.md §3). The pair is kept either way; this only decides
+ * whether the banner says why.
+ */
+const SERVER_HONESTY_LINES = new Set([
+  'The answering service is unavailable right now. Please try again in a minute.',
+  'The assistant’s monthly allowance with its provider is used up. Nothing was lost — your question is still in the box.',
+])
+
+/** Whether a stored assistant message IS one of the server's own honesty
+ *  lines, rather than an answer the model actually produced. */
+export function isServerHonestyLine(text: string): boolean {
+  return SERVER_HONESTY_LINES.has(text)
+}
+
+export interface ChatRecoveryOptions {
+  intervalMs?: number
+  deadlineMs?: number
+  signal?: AbortSignal
+  /** Overridable so a spec resolves at once rather than racing a real timer
+   *  (docs/TESTING.md: no timers in specs). */
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>
+}
+
+/** `setTimeout`, cut short by an abort rather than rejecting on one — the
+ *  caller re-checks `signal.aborted` after every await and throws there, so
+ *  there is exactly one place that happens. */
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      { once: true },
+    )
+  })
+}
+
+export interface RecoveredTurn {
+  /** The stored question, when it could be found at the expected position —
+   *  absent only means the id could not be confirmed; the thread fetch still
+   *  found an assistant message after it. */
+  user: ChatMessage | null
+  assistant: ChatMessage
+}
+
+/**
+ * Poll a thread for the answer a cut stream was going to deliver.
+ *
+ * `afterCount` is how many messages the thread held before this turn's
+ * question was sent — the recovered pair is the first user/assistant
+ * messages at or past that point, same test `docs/CHAT.md` describes for a
+ * live turn's `done`. Resolves with it, or `null` once `deadlineMs` passes
+ * with nothing new. Rejects only when `signal` fires — a second send, or
+ * leaving the thread (`useLibraryChat.stop`) — and `isAbortError` reads that
+ * rejection the same way it reads a stopped stream's.
+ */
+export async function pollForAnswer(
+  chatId: number,
+  afterCount: number,
+  options: ChatRecoveryOptions = {},
+): Promise<RecoveredTurn | null> {
+  const interval = options.intervalMs ?? CHAT_RECOVERY_POLL_MS
+  const deadline = options.deadlineMs ?? CHAT_RECOVERY_DEADLINE_MS
+  const sleep = options.wait ?? wait
+  const signal = options.signal
+  const startedAt = Date.now()
+
+  while (Date.now() - startedAt < deadline) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    await sleep(interval, signal)
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+
+    const { messages } = await getChat(chatId)
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+
+    const tail = messages.slice(afterCount)
+    const assistant = tail.find(message => message.role === 'assistant')
+    if (assistant) return { user: tail.find(message => message.role === 'user') ?? null, assistant }
+  }
+  return null
 }
 
 // --- "Open" (spec E.17) -----------------------------------------------------

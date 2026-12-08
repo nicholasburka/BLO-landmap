@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { nextTick } from 'vue'
+import { flushPromises } from '@vue/test-utils'
 
 vi.mock('@/composables/useAuth', () => ({
   useAuth: () => ({ internalUser: { value: { username: 'dev', role: 'admin' } } }),
@@ -17,6 +18,10 @@ vi.mock('@/lib/libraryChat', async importOriginal => {
     archiveChat: vi.fn(),
     confirmAction: vi.fn(),
     sendMessage: vi.fn(),
+    // The real implementation is its own spec (`lib/__tests__/libraryChat.spec.ts`
+    // — interval/deadline/abort). Mocked here so a turn's reaction to what it
+    // resolves with can be tested without driving its timing at all.
+    pollForAnswer: vi.fn(),
   }
 })
 
@@ -28,12 +33,17 @@ import {
   archiveChat,
   confirmAction,
   sendMessage,
+  pollForAnswer,
   ChatStreamError,
+  StreamCutError,
+  STREAM_RECOVERING_TEXT,
+  STREAM_RECOVERY_FAILED_TEXT,
   type Chat,
   type ChatDoneEvent,
   type ChatEvent,
   type ChatMessage,
   type ChatToolCall,
+  type RecoveredTurn,
 } from '@/lib/libraryChat'
 import { AskRequestError } from '@/lib/ask'
 import { useLibraryChat, actionStateOf } from '../useLibraryChat'
@@ -45,6 +55,7 @@ const mockedRename = vi.mocked(renameChat)
 const mockedArchive = vi.mocked(archiveChat)
 const mockedConfirm = vi.mocked(confirmAction)
 const mockedSend = vi.mocked(sendMessage)
+const mockedPoll = vi.mocked(pollForAnswer)
 
 const THREAD: Chat = { id: 1, title: 'Shelby follow-up', createdAt: '2026-09-20T10:00:00Z', updatedAt: '2026-09-20T10:00:00Z' }
 const OTHER: Chat = { id: 2, title: 'Flood risk', createdAt: '2026-09-19T10:00:00Z', updatedAt: '2026-09-19T10:00:00Z' }
@@ -77,7 +88,7 @@ async function openThread(chat = THREAD, messages: ChatMessage[] = []) {
 }
 
 beforeEach(() => {
-  for (const mock of [mockedList, mockedCreate, mockedGet, mockedRename, mockedArchive, mockedConfirm, mockedSend]) mock.mockReset()
+  for (const mock of [mockedList, mockedCreate, mockedGet, mockedRename, mockedArchive, mockedConfirm, mockedSend, mockedPoll]) mock.mockReset()
   mockedList.mockResolvedValue([])
 })
 
@@ -372,6 +383,126 @@ describe('a turn', () => {
     expect(chat$.streaming.value).toBe(false)
     expect(chat$.messages.value[1]).toMatchObject({ text: 'Three parcels', pending: false, stopped: true })
     expect(chat$.error.value).toBe('')
+  })
+})
+
+/**
+ * P16-? — Netlify's `/api/*` proxy buffers a long chat turn and gives up
+ * around 28s while the server keeps writing and finishes anyway
+ * (docs/DATA-AND-DEPLOY.md). `sendMessage` reports that as `StreamCutError`,
+ * and the turn recovers from the thread instead of surfacing it as a dead
+ * end. `pollForAnswer` is mocked (see the module mock above) — its own
+ * interval/deadline/abort behaviour is `lib/__tests__/libraryChat.spec.ts`'s
+ * job; this only pins how a turn REACTS to what it resolves with.
+ */
+describe('recovering from a cut stream', () => {
+  it('shows the "still answering" bubble, then renders the recovered answer exactly as a done event would', async () => {
+    const chat$ = await openThread()
+    mockedSend.mockRejectedValueOnce(new StreamCutError())
+    const recoveredUser: ChatMessage = { id: 50, role: 'user', text: 'what is in Shelby?', toolCalls: [], citations: [], createdAt: 'a' }
+    const recoveredAnswer: ChatMessage = {
+      id: 51,
+      role: 'assistant',
+      text: 'Three parcels are in Shelby [1].',
+      toolCalls: [],
+      citations: [{ n: 1, slug: 'parcels', kind: 'dataset', title: 'Parcels', href: '/library/parcels', snippet: 'One row per parcel.', cited: true }],
+      createdAt: 'b',
+    }
+    let sawRecovering = false
+    mockedPoll.mockImplementationOnce(async (_chatId, _afterCount) => {
+      // By the time the poll is under way, the bubble already reads the
+      // recovering line and the composer is usable again (`streaming` false).
+      sawRecovering = chat$.recovering.value && !chat$.streaming.value && chat$.messages.value[1].text === STREAM_RECOVERING_TEXT
+      return { user: recoveredUser, assistant: recoveredAnswer }
+    })
+
+    await chat$.send('what is in Shelby?')
+
+    expect(sawRecovering).toBe(true)
+    expect(mockedPoll).toHaveBeenCalledWith(1, 0, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(chat$.recovering.value).toBe(false)
+    expect(chat$.streaming.value).toBe(false)
+    expect(chat$.error.value).toBe('')
+    const [question, answer] = chat$.messages.value
+    expect(question).toMatchObject({ id: 50 })
+    expect(answer).toMatchObject({ id: 51, text: 'Three parcels are in Shelby [1].', pending: false })
+    expect(answer.citations).toHaveLength(1)
+  })
+
+  it('tells the reader the saved copy did not arrive once the poll gives up', async () => {
+    const chat$ = await openThread()
+    mockedSend.mockRejectedValueOnce(new StreamCutError())
+    mockedPoll.mockResolvedValueOnce(null)
+
+    await chat$.send('what is in Shelby?')
+
+    expect(chat$.messages.value).toHaveLength(2)
+    expect(chat$.messages.value[1]).toMatchObject({ text: STREAM_RECOVERY_FAILED_TEXT, pending: false })
+    expect(chat$.error.value).toBe(STREAM_RECOVERY_FAILED_TEXT)
+    expect(chat$.recovering.value).toBe(false)
+    expect(chat$.streaming.value).toBe(false)
+  })
+
+  it('puts the server’s own honesty line in the banner when that is the recovered message', async () => {
+    const chat$ = await openThread()
+    mockedSend.mockRejectedValueOnce(new StreamCutError())
+    const honesty = 'The answering service is unavailable right now. Please try again in a minute.'
+    mockedPoll.mockResolvedValueOnce({
+      user: null,
+      assistant: { id: 60, role: 'assistant', text: honesty, toolCalls: [], citations: [], createdAt: 'z' },
+    })
+
+    await chat$.send('what is in Shelby?')
+
+    expect(chat$.messages.value[1]).toMatchObject({ id: 60, text: honesty, pending: false })
+    expect(chat$.error.value).toBe(honesty)
+  })
+
+  it('still surfaces a real error event rather than recovering from it', async () => {
+    const chat$ = await openThread()
+    mockedSend.mockRejectedValueOnce(new ChatStreamError('That answer could not be put together. Try again.'))
+
+    await chat$.send('what is in Shelby?')
+
+    expect(mockedPoll).not.toHaveBeenCalled()
+    expect(chat$.recovering.value).toBe(false)
+    expect(chat$.messages.value).toEqual([])
+    expect(chat$.unsentText.value).toBe('what is in Shelby?')
+    expect(chat$.error.value).toContain('could not be put together')
+  })
+
+  it('lets a second send cancel a recovery poll rather than queueing behind it', async () => {
+    const chat$ = await openThread()
+    mockedSend.mockRejectedValueOnce(new StreamCutError())
+    const deferred: { resolve?: (value: RecoveredTurn | null) => void } = {}
+    mockedPoll.mockImplementationOnce(() => new Promise<RecoveredTurn | null>(resolve => (deferred.resolve = resolve)))
+
+    const first = chat$.send('what is in Shelby?')
+    await flushPromises()
+    expect(chat$.streaming.value).toBe(false)
+    expect(chat$.recovering.value).toBe(true)
+    expect(chat$.messages.value[1].text).toBe(STREAM_RECOVERING_TEXT)
+    const firstSignal = mockedPoll.mock.calls[0][2]?.signal
+    expect(firstSignal?.aborted).toBe(false)
+
+    // A second question, asked while the first is still being recovered.
+    streams([{ type: 'text', text: 'Two organizations [1].' }])
+    await chat$.send('how many organizations are in Georgia?')
+
+    expect(firstSignal?.aborted).toBe(true)
+    expect(mockedSend).toHaveBeenCalledTimes(2)
+    expect(chat$.recovering.value).toBe(false)
+    expect(chat$.streaming.value).toBe(false)
+    expect(chat$.messages.value).toHaveLength(4)
+    expect(chat$.messages.value[3]).toMatchObject({ text: 'Two organizations [1].', pending: false })
+
+    // The abandoned poll settling late must not touch the new turn's state —
+    // nothing is left running after this, either (docs/TESTING.md).
+    deferred.resolve?.({ user: null, assistant: { id: 99, role: 'assistant', text: 'late', toolCalls: [], citations: [], createdAt: 'z' } })
+    await first
+    await nextTick()
+    expect(chat$.messages.value).toHaveLength(4)
+    expect(chat$.messages.value[3].text).toBe('Two organizations [1].')
   })
 })
 

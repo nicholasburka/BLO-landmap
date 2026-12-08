@@ -4,12 +4,26 @@
     data-testid="pane-lens"
     aria-label="What this map is showing"
   >
-    <p class="blo-type-section">On this map</p>
-    <p class="blo-type-item pane-lens-headline" data-testid="pane-lens-headline">{{ headline }}</p>
+    <!-- DW-5: the public map's own header, fed from this pane's state. The
+         pane had its own headline, which is how it came to say something
+         different from the Lens about the same map; what it keeps is WHAT it
+         feeds in — the drawn layers, then the scored ones, and never a
+         default the canvas is not painting (MW-4). -->
+    <LensHeader
+      class="pane-lens-header"
+      data-testid="pane-lens-headline"
+      :scoring-chips="scoringChips"
+      :active-filters="query.filters.value"
+      :limit="query.limit.value"
+      :default-layer-name="scoredHeadline"
+      :point-layer-names="drawnNames"
+      :can-clear="false"
+      :can-what-is-this="false"
+    />
 
     <!-- The legend for what is DRAWN. A point, line or state layer is its own
          colour and its own count — there is no gradient to read — so it gets
-         a swatch and the number of things on the map. -->
+         a swatch, when its data is from, and the number of things on the map. -->
     <ul v-if="drawnRows.length" class="pane-lens-drawn" data-testid="pane-lens-drawn">
       <li
         v-for="row in drawnRows"
@@ -23,6 +37,13 @@
           :style="{ background: row.color }"
         />
         <span class="pane-lens-drawn-name">{{ row.name }}</span>
+        <!-- DW-8: a drawn layer's vintage, in the one place the pane names it
+             with room for the sentence. -->
+        <span
+          v-if="row.when"
+          class="blo-type-meta pane-lens-when"
+          data-testid="pane-lens-when"
+        >{{ row.when }}</span>
         <span v-if="row.count" class="blo-type-meta" data-testid="pane-lens-count">{{ row.count }}</span>
       </li>
     </ul>
@@ -76,6 +97,7 @@
         :layers="layers"
         :ids="libraryIds"
         heading="The library"
+        grouped
       />
 
       <button
@@ -114,7 +136,9 @@
  *  - **what is drawn, named.** The Lens decided that from scored county
  *    layers alone, which is why a pane full of data centers announced
  *    "SHOWING BLO LIVABILITY INDEX": the thing the reader asked for was not
- *    a kind of layer the headline could see. Here the drawn layers come
+ *    a kind of layer the headline could see. DW-5 mounts that same
+ *    `LensHeader` here rather than a second headline beside it — the fix was
+ *    never in the markup, it was in WHAT IS FED IN: the drawn layers come
  *    first, and the index is named only when the index is actually on.
  *  - **the library's other layers**, so the view can become an exploration
  *    rather than one answer. That is the direction Nick decided this leads:
@@ -129,11 +153,14 @@
  * list of names in a component would be stale the day a dataset is added.
  */
 import { computed, ref } from 'vue'
+import LensHeader from '@/components/LensHeader.vue'
 import LensLegend from '@/components/LensLegend.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
 import SaveAsSetControl from '@/components/SaveAsSetControl.vue'
 import type { MapLayerState, MapQueryState } from '@/composables/useMapState'
 import type { MapFocus } from '@/lib/mapDeepLinks'
+import { scoringChipsOf } from '@/lib/lensHeader'
+import { rowDatesOf } from '@/lib/layerRow'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import {
   DEMOGRAPHIC_LAYERS,
@@ -191,6 +218,9 @@ interface DrawnRow {
   color: string
   /** "128 points", once the features have landed. */
   count: string
+  /** DW-8: "Data from 2022" / "As of November 2026". '' when the layer's
+   *  manifest says nothing about its dates, which 12 of 14 currently do. */
+  when: string
 }
 
 /** The default swatch for a layer whose manifest declares no colour — the
@@ -208,6 +238,7 @@ const drawnRows = computed<DrawnRow[]>(() =>
       name: definition?.name ?? id,
       color: definition?.color ?? FALLBACK,
       count: total == null ? '' : `${total.toLocaleString()} ${noun}${total === 1 ? '' : 's'}`,
+      when: definition ? rowDatesOf(definition).when : '',
     }
   }),
 )
@@ -235,19 +266,34 @@ function scoredName(id: string): string {
   )
 }
 
+/** The drawn layers by name, in the order they were switched on — what
+ *  `LensHeader` calls `pointLayerNames` and names first. */
+const drawnNames = computed(() => drawnRows.value.map(row => row.name))
+
 /**
- * One line naming what is on the map: the drawn layers, then the scored ones.
+ * What is SCORED, named — the half `LensHeader` takes as its
+ * `defaultLayerName`.
  *
- * The index can only appear through `scoredIds`, which holds it only while it
- * is selected — so "BLO Livability Index" is in this line exactly when the
- * index is drawn, and there is no default to fall back to. A map with nothing
- * on it says so instead of naming the thing it would have drawn.
+ * The public map passes a default there ("BLO Livability Index") because its
+ * index is always under whatever else is on. A pane's is not: the index can
+ * only appear through `scoredIds`, which holds it exactly while it is
+ * selected, so a pane that is drawing nothing says "nothing yet" rather than
+ * naming the layer it would have drawn. That is MW-4's defect, and feeding
+ * the shared header is what keeps it fixed.
  */
-const headline = computed(() => {
-  const names = [...drawnRows.value.map(row => row.name), ...scoredIds.value.map(scoredName)]
+const scoredHeadline = computed(() => {
+  const names = scoredIds.value.map(scoredName)
   if (props.layers.contaminationChoropleth.value) names.push('Contamination')
-  return names.length ? names.join(' · ') : 'Nothing drawn yet'
+  if (names.length) return names.join(' · ')
+  return drawnNames.value.length ? '' : 'nothing yet'
 })
+
+/** The pane's scoring query as chips, by the same reading the public map
+ *  uses — with this map's own manifest as the name source, because a pane
+ *  may be naming a layer the shared registry has not been handed (P6-10). */
+const scoringChips = computed(() =>
+  scoringChipsOf(props.layers.all.value, props.query.directions.value, scoredName),
+)
 
 /** The library's drawable layers, from the manifest this map already
  *  fetched: county layers that can be scored, then the drawn geometries. */
@@ -282,13 +328,11 @@ const publicIds = [
   font-feature-settings: "tnum";
 }
 
-.pane-lens-headline {
-  /* `.blo-type-item` is 17px, which is the size for a row in a page. Over a
-     map, in a 288px panel, the headline is the one line that must not wrap
-     three times — so it keeps the weight and the colour and comes down to
-     the size the map's own chrome reads at. */
-  font-size: 14px;
-  overflow-wrap: anywhere;
+/* DW-5: `LensHeader` brings its own type — the display face at 14px, which
+   is the size the map's own chrome reads at — so the pane only says where it
+   sits. Its own `gap` would double this panel's; it has one. */
+.pane-lens-header {
+  gap: 4px;
 }
 
 .pane-lens-drawn {
@@ -308,6 +352,11 @@ const publicIds = [
 
 .pane-lens-drawn-name {
   overflow-wrap: anywhere;
+}
+
+/* True, and never the point: the size and colour are `.blo-type-meta`'s. */
+.pane-lens-when {
+  white-space: nowrap;
 }
 
 .pane-lens-swatch {

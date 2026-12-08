@@ -169,3 +169,30 @@ describe('EntityRail — bottom sheet (P5-60)', () => {
     expect(ruleFor(RAIL_SFC, '.rail-row-text')).toContain('min-width: 0')
   })
 })
+
+/**
+ * DW-3: the same rail inside a map pane's `navigator` slot. The public map
+ * pins it to the window because it floats over a full-screen canvas; a pane's
+ * canvas is a few hundred pixels inside a page, and the slot owns the
+ * placement — so `embedded` is the rail giving its own up.
+ */
+describe('EntityRail — inside a pane (DW-3)', () => {
+  it('keeps its own box by default and gives it up when embedded', () => {
+    const plain = mount(EntityRail, { ...mountOpts, props: { visible: true, layers: [orgs], active: null } })
+    expect(plain.get('[data-testid="entity-rail"]').classes()).not.toContain('entity-rail--embedded')
+    const embedded = mount(EntityRail, { ...mountOpts, props: { visible: true, layers: [orgs], active: null, embedded: true } })
+    expect(embedded.get('[data-testid="entity-rail"]').classes()).toContain('entity-rail--embedded')
+    // Everything else is the same rail: search, the count, the rows.
+    expect(embedded.get('[data-testid="entity-count"]').text()).toBe('3 entities')
+    expect(embedded.findAll('.rail-row')).toHaveLength(3)
+  })
+
+  it('is no longer fixed to the window, and does not slide in', () => {
+    const css = readStyles('src/components/EntityRail.vue')
+    expect(ruleFor(css, '.entity-rail')).toMatch(/position:\s*fixed/)
+    const rule = ruleFor(css, '.entity-rail--embedded')
+    expect(rule).toMatch(/position:\s*static/)
+    expect(rule).toMatch(/max-height:\s*100%/)
+    expect(rule).toMatch(/animation:\s*none/)
+  })
+})

@@ -77,6 +77,17 @@ export interface LayerDefinition {
   formatValue: (value: number | string | null | undefined) => string
   /** Hex color for single-layer UI elements */
   color?: string
+  /** DW-1: the primary layer id of the dataset this definition is a MEASURE
+   *  of. Absent on every public registry layer (none of these is a measure)
+   *  and on an internal dataset's own primary entry — set only on one of its
+   *  measures, by `toLayerDefinition`, off the manifest entry's own field. */
+  parent?: string
+  /** DW-1: `'working-set'` for a composite column, `'dataset'` for an
+   *  internal dataset's primary layer or one of its measures, and absent on
+   *  every public registry layer — grouping treats an absent `origin` the
+   *  same as `'dataset'`, which is what every layer was before this field
+   *  existed. */
+  origin?: 'dataset' | 'working-set'
 }
 
 // ============= Formatters =============

@@ -61,4 +61,21 @@ if (typeof globalThis.ResizeObserver !== 'function') {
   } as unknown as typeof ResizeObserver
 }
 
+/**
+ * jsdom lays nothing out, so it ships no `scrollIntoView` — and four
+ * components legitimately call one to keep the selected row on screen
+ * (`CountyRail`, `EntityRail`, `WorkingSetWorkspace`, `PlaceView`). DW-3
+ * mounted `EntityRail` outside the public map for the first time and the
+ * missing method surfaced as an unhandled rejection inside its `active`
+ * watcher.
+ *
+ * Same rule as the object URLs and the ResizeObserver above: the gap is in the
+ * environment, so it is filled here rather than guarded around in a component.
+ * A spec that wants to WATCH the call still assigns its own
+ * (`DocumentViewer.spec` does).
+ */
+if (typeof Element.prototype.scrollIntoView !== 'function') {
+  Element.prototype.scrollIntoView = function scrollIntoView(): void {}
+}
+
 enableAutoUnmount(afterEach)

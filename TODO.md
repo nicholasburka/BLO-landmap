@@ -1,6 +1,15 @@
 # TODO — as of 2026-11-28 (branch `main` at `a7e109e`, phase 16 committed and deployed)
 
 ## Current Task
+- [x] **Dataset workbench passes 1–3 (DW-1..9) built 2026-12-08** (`specs/dataset-workbench-2026-12-08.md`
+      Done): grouped pane list + measure counts; one selection via `?row=` with Previous/Next, the
+      record navigator in the pane and `_key` on features; address search in every pane; one
+      `LayerRow` for the public map and the pane, PaneLens on LensHeader/LensLegend; dates on
+      rows, "Data from" facet, newest-data-first; `dates` CLI applied and pushed (31 manifests).
+      Chat: a cut stream recovers from the saved thread. Gates: client 2,999 / server 3,485.
+      Deploy: push → Netlify; API needs `railway up` (manifest `parent`/`origin`, `measureCount`,
+      `_key`). Open: `api.blacklandownership.com` certificate (CNAME + TXT verified at GoDaddy,
+      Railway verification lagging) → then Netlify `VITE_API_URL` + `TRUST_PROXY_HOPS=1`.
 - [x] **Map workspace (MW-1..6, 2026-12-05, Nick: "start on it and take care of all of this").**
       `specs/map-workspace-2026-12-05.md`. Public map `/` = the front page; inside the library the
       map pane expands/minimizes in place under the header + KbNav strip; every library "Show on map"

@@ -1807,6 +1807,10 @@ const toolContext: ToolContext = {
   triggerHousingSearch: (county) => { zoomToGeoId(county.geoId); },
   zoomToGeoId: (geoId) => { zoomToGeoId(geoId); },
   showLayer,
+  // DW-3: the record navigator is in the HOST's pane overlay, so a row click
+  // there reaches the map through this rather than through a template ref the
+  // host does not have (the canvas is an async component inside `MapPane`).
+  focusEntity: (target) => { focusEntity(target); },
   getTopRankedCounties: async (limit) => {
     // The scoring pipeline is a chain of synchronous lazy computeds
     // (selected-layer refs → all → scoringQuery → scores → ranked), so a read

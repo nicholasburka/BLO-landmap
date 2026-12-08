@@ -1,42 +1,287 @@
 <template>
-  <!--
-    P9-2b: one layer's row in a picker — checkbox, label, optional tooltip,
-    and whatever the host puts beside it.
+  <div class="layer-row" :class="[`layer-row--${density}`, `layer-row--${layer.kind}`]">
+    <div class="layer-row-main">
+      <label class="layer-row-label" :class="{ fixed }">
+        <input
+          v-if="!fixed"
+          type="checkbox"
+          :id="layer.id"
+          :checked="checked"
+          :disabled="disabled"
+          @change="$emit('toggle', layer.id)"
+        />
+        <!-- The swatch is drawn as the SHAPE the layer draws — a dot, a
+             stroke, an area — because that is the only thing in the row that
+             says whether the overlay arrives as points, a corridor or a
+             region (P5-24, P7-3, P7-9). A scored layer carries no colour at
+             all: it is a gradient, and the legend reads it. -->
+        <span
+          v-if="layer.color"
+          class="layer-row-swatch"
+          :class="{
+            'layer-row-swatch--line': layer.kind === 'line',
+            'layer-row-swatch--state': layer.kind === 'state',
+          }"
+          data-testid="layer-row-swatch"
+          :style="{ background: layer.color }"
+          aria-hidden="true"
+        />
+        <span class="layer-row-name">{{ layer.name }}</span>
+        <!-- DW-8: when this layer's data is from, everywhere the layer is
+             named. The full sentence where there is room for it, the fewest
+             words in a pane, the sentence on hover either way — `LensLegend`'s
+             own split since P7-10. -->
+        <span
+          v-if="whenText"
+          class="blo-type-meta layer-row-when"
+          data-testid="layer-row-when"
+          :title="layer.when ?? undefined"
+        >{{ whenText }}</span>
+        <span v-if="layer.geometry" class="layer-row-shape">{{ layer.geometry }}</span>
+      </label>
 
-    `LayerControls` hand-wrote this block twelve times; six of those were
-    byte-identical once the array, the selection and the emit name were
-    normalised away. The scoring controls were already their own component
-    (`LayerScoringControls`); the shell around them was not.
-
-    DELIBERATELY UNSTYLED. The root element is `.layer-item`, and Vue applies
-    a parent's scoped styles to a child's ROOT node — so the host's existing
-    `.layer-item` rules keep reaching this without anything being copied or
-    kept in sync. Inner nodes (the label, the tooltip) need `:deep()` in the
-    host, which is the one cost of the move and is marked there.
-  -->
-  <div class="layer-item">
-    <input type="checkbox" :id="layer.id" :checked="checked" @change="$emit('toggle', layer.id)" />
-    <label :for="layer.id">{{ layer.name }}</label>
-    <span v-if="layer.tooltip" class="tooltip-wrapper">
+      <!-- The tooltip, as a disclosure. An `ⓘ` that revealed the description
+           on hover was unreachable by touch, positioned by a `setTimeout` over
+           the whole document, and said nothing about the source or the year;
+           this is the same words in the vocabulary the rest of the panel
+           speaks (P9-13's Show). Outside the label on purpose: a button
+           inside one is two controls for one press. -->
       <button
+        v-if="hasDetails"
         type="button"
-        class="tooltip-icon"
-        :aria-label="'Info about ' + layer.name"
-        :aria-describedby="'tooltip-' + layer.id"
-      >ⓘ</button>
-      <span class="tooltip-popup" :id="'tooltip-' + layer.id" role="tooltip" v-html="layer.tooltip"></span>
-    </span>
-    <!-- weights, filters, load state, links — whatever this picker adds. -->
-    <slot />
+        class="blo-act layer-row-details"
+        data-testid="layer-row-details"
+        :aria-expanded="open"
+        :aria-label="`Details about ${layer.name}`"
+        @click.stop="open = !open"
+      >Details</button>
+
+      <!-- Whatever this picker adds to a row: a load state, a measures
+           disclosure, a count. -->
+      <slot />
+    </div>
+
+    <div v-if="open" class="layer-row-detail" data-testid="layer-row-detail">
+      <p v-if="layer.description" class="layer-row-description">{{ layer.description }}</p>
+      <p v-if="layer.source" class="blo-type-meta layer-row-source" data-testid="layer-row-source">{{ layer.source }}</p>
+      <span v-if="layer.aboutHref || layer.dataHref" class="layer-row-links" data-testid="layer-row-links">
+        <RouterLink v-if="layer.aboutHref" class="blo-type-action" :to="layer.aboutHref">About</RouterLink>
+        <RouterLink v-if="layer.dataHref" class="blo-type-action" :to="layer.dataHref">Data</RouterLink>
+      </span>
+    </div>
+
+    <!-- Scoring is the one thing only the wide density has room for, and only
+         for a layer that is actually in the score. The host decides when
+         (`showScoring`); the controls themselves have been their own
+         component since P9-2b. -->
+    <LayerScoringControls
+      v-if="showScoring"
+      :layer-id="layer.id"
+      :layer-name="layer.name"
+      :weight="weight ?? 5"
+      :direction="direction ?? 'neutral'"
+      :filter="filter ?? null"
+      :range="range ?? { min: 0, max: 100 }"
+      :unit="unit ?? ''"
+      @update-weight="(id: string, w: number) => $emit('update-weight', id, w)"
+      @update-direction="(id: string, d: string) => $emit('update-direction', id, d)"
+      @update-filter="(id: string, f: ScoringFilter | null) => $emit('update-filter', id, f)"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-defineProps<{
-  /** Enough of a layer to draw a row: everything else comes through the slot. */
-  layer: { id: string; name: string; tooltip?: string }
-  checked: boolean
+/**
+ * One layer's row, in two densities (DW-5).
+ *
+ * `LayerControls` hand-wrote this block twelve times and `SetLayerList` four
+ * more, and the two had drifted into different rows for the same layer: the
+ * public map's carried a description, a source and About/Data links behind an
+ * `ⓘ`, the pane's carried a swatch and a geometry word, and **neither carried
+ * the year**. One component, two densities, so a row gains a field once.
+ *
+ *  - **`compact`** — a 288px pane over a canvas. The date in the fewest
+ *    words, the sentence on hover.
+ *  - **`full`** — the public map's Lens, which has the width for the sentence
+ *    and for a weight slider under it.
+ *
+ * Both densities are the same ROW: the same order, the same disclosure, the
+ * same words. What changes is how much of each one is spelled out — never
+ * which facts a reader can reach, because "the pane shows less about a layer
+ * than the main map does" is the defect this ticket opens with.
+ *
+ * The row owns its own styles in both densities, which is the one thing the
+ * old shell did not: it was deliberately unstyled and leaned on each host's
+ * `.layer-item` rules, so the two lists could not help but look different.
+ */
+import { computed, ref } from 'vue'
+import type { ScoringFilter } from '@/types/mapTypes'
+import type { RowLayer } from '@/lib/layerRow'
+import LayerScoringControls from '@/components/LayerScoringControls.vue'
+
+const props = withDefaults(
+  defineProps<{
+    /** The layer, flattened by `src/lib/layerRow.ts` — never a registry
+     *  entry, a manifest entry or a config row, so one template draws all
+     *  four. */
+    layer: RowLayer
+    checked: boolean
+    /** Held while the layer's own data is on the way (P5-74). */
+    disabled?: boolean
+    /** Real, named, and nothing here can switch it: no checkbox at all,
+     *  rather than one that does nothing (P9-6a). */
+    fixed?: boolean
+    density: 'full' | 'compact'
+    /** Render the weight slider and direction toggle. The host decides —
+     *  `LayerControls` asks "is scoring on AND is this layer in the score",
+     *  which is a question about every selection array at once. */
+    showScoring?: boolean
+    direction?: string
+    weight?: number
+    /** The remaining three `LayerScoringControls` inputs, forwarded
+     *  unchanged: the row owns the control, not its policy. */
+    filter?: ScoringFilter | null
+    range?: { min: number; max: number }
+    unit?: string
+  }>(),
+  { disabled: false, fixed: false, showScoring: false },
+)
+
+defineEmits<{
+  toggle: [layerId: string]
+  'update-weight': [layerId: string, weight: number]
+  'update-direction': [layerId: string, direction: string]
+  'update-filter': [layerId: string, filter: ScoringFilter | null]
 }>()
 
-defineEmits<{ toggle: [layerId: string] }>()
+const open = ref(false)
+
+/** Nothing to disclose is nothing to press: a layer with no description, no
+ *  source and no page of its own gets no Details control rather than one
+ *  that opens an empty box. */
+const hasDetails = computed(
+  () => !!(props.layer.description || props.layer.source || props.layer.aboutHref || props.layer.dataHref),
+)
+
+/** The date as this density prints it. '' renders no element — an untagged
+ *  layer is not a defect, and 12 of 14 manifests are untagged today. */
+const whenText = computed(() =>
+  props.density === 'compact' ? (props.layer.whenShort ?? '') : (props.layer.when ?? ''),
+)
 </script>
+
+<style scoped>
+.layer-row {
+  color: var(--blo-ink, #111);
+}
+
+.layer-row-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.layer-row-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  min-width: 0;
+}
+
+/* Nothing to press, so nothing that looks pressable. */
+.layer-row-label.fixed {
+  cursor: default;
+}
+
+.layer-row-name {
+  overflow-wrap: anywhere;
+}
+
+/* The pane is a 288px panel over a canvas; the Lens is a column in a page. */
+.layer-row--compact {
+  font-size: var(--blo-text-meta);
+}
+
+.layer-row--full {
+  margin: 10px 0;
+}
+
+.layer-row-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: none;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+/* P5-24: a point layer's swatch is a dot. */
+.layer-row--point .layer-row-swatch,
+.layer-row--site .layer-row-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+/* P7-3: a line layer's swatch is a stroke, not a dot — the one visual cue
+   that says which of two overlays will draw as a corridor. */
+.layer-row-swatch--line {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  border: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+/* P7-9: a state layer's swatch is an AREA — a filled rectangle at the wash's
+   own opacity inside a solid border, which is exactly the two paint layers
+   the map draws for it. */
+.layer-row-swatch--state {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  border: none;
+  opacity: 0.55;
+  box-shadow: 0 0 0 1.5px currentColor;
+}
+
+/* True, and never the point: the size and colour come from
+   `.blo-type-meta`, so only the numerals are set here. */
+.layer-row-when {
+  white-space: nowrap;
+  font-feature-settings: "tnum";
+}
+
+.layer-row-shape {
+  font-size: var(--blo-text-eyebrow);
+  color: #6b7280;
+}
+
+/* The disclosure's own contents, indented under the row they belong to. */
+.layer-row-detail {
+  margin: 2px 0 6px 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.layer-row-description {
+  margin: 0;
+  font-size: var(--blo-text-caption);
+  line-height: 1.45;
+  color: var(--blo-ink-soft, #2a2a2a);
+  overflow-wrap: anywhere;
+}
+
+.layer-row-source {
+  margin: 0;
+}
+
+.layer-row-links {
+  display: inline-flex;
+  gap: 10px;
+}
+</style>

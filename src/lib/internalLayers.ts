@@ -68,6 +68,14 @@ export interface InternalLayerManifestEntry {
    *  layer, and for a feature layer whose rows carry no drawable geometry. */
   bbox: MapBounds | null
   updatedAt: string | null
+  /** DW-1: the primary layer id of the dataset a MEASURE belongs to — absent
+   *  on a dataset's own primary entry and on a working-set composite. Mirrors
+   *  the server type; optional here for the same reason `width` is. */
+  parent?: string
+  /** DW-1: `'working-set'` for a composite column, `'dataset'` for a
+   *  dataset's primary layer or one of its measures. Optional here for the
+   *  same reason `width` is — an older manifest still reads as a dataset. */
+  origin?: 'dataset' | 'working-set'
 }
 
 /**
@@ -88,6 +96,19 @@ export interface InternalFeatureLayer {
   detailFields: string[]
   /** Lines only; null takes `LINE_DEFAULT_WIDTH`. */
   width: number | null
+  /**
+   * DW-8: the layer's declared vintage and its `dates` block, carried
+   * straight off the manifest entry.
+   *
+   * A county layer's dates reach the UI through `toLayerDefinition` and the
+   * registry; a drawn layer never enters the registry (an overlay does not
+   * score), so until now the pane could name a point layer but not say when
+   * its points are from. Both optional for the same reason the manifest's own
+   * are: a browser holding a manifest from before the field existed is still
+   * holding a manifest this reads.
+   */
+  year?: number | string
+  dates?: DataDates
 }
 
 export interface PointFeature {
@@ -166,6 +187,11 @@ export function featureLayersFrom(manifest: InternalLayerManifestEntry[]): Inter
       popupFields: e.popupFields ?? [],
       detailFields: e.detailFields ?? [],
       width: e.width ?? null,
+      // DW-8: so a row can say WHEN a drawn layer's features are from. The
+      // county path gets this through `toLayerDefinition`; an overlay never
+      // enters the registry, so it has to travel on the layer itself.
+      year: e.year,
+      dates: e.dates,
     }))
 }
 
@@ -411,6 +437,11 @@ export function toLayerDefinition(entry: InternalLayerManifestEntry): LayerDefin
     gradient: gradientFor(entry.direction),
     formatValue: formatterFor(entry.dataType, entry.unit),
     color: '#37b34a',
+    // DW-1: so the pane can group its library list without the registry
+    // losing the one thing that says a definition is a measure or a
+    // composite — see `InternalLayerManifestEntry.parent`/`.origin`.
+    parent: entry.parent,
+    origin: entry.origin,
   }
 }
 

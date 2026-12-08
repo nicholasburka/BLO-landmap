@@ -2,14 +2,18 @@
   <!-- P9-11: find a place, and say what THIS SET holds there. A map search
        that only moves the map is a map search; the readout under it is what
        makes it a search "within the context of the data". -->
-  <section class="addr blo-panel blo-panel--reference" data-testid="map-address-search">
-    <label class="addr-label" for="map-address-input">Find an address</label>
+  <section
+    class="addr blo-panel blo-panel--reference"
+    :class="{ 'addr--compact': compact }"
+    data-testid="map-address-search"
+  >
+    <label class="addr-label" :class="{ 'addr-label--hidden': compact }" for="map-address-input">Find an address</label>
     <input
       id="map-address-input"
       ref="box"
       type="search"
       class="addr-input"
-      placeholder="Street, city or ZIP"
+      :placeholder="placeholder"
       autocomplete="off"
       :value="query"
       data-testid="address-input"
@@ -77,15 +81,31 @@ import { ref } from 'vue'
 import { readable } from '@/lib/layerStats'
 import { DEBOUNCE_MS, MIN_QUERY, cachedAddresses, suggestAddresses, type AddressHit } from '@/lib/addressSearch'
 
-const props = defineProps<{
-  /** Where a point lands and what is known there. Null county means the
-   *  point is outside everything this map draws. */
-  resolve: (center: [number, number]) => {
-    geoId: string | null
-    countyLabel: string
-    values: { id: string; name: string; value: number | null }[]
-  }
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** Where a point lands and what is known there. Null county means the
+     *  point is outside everything this map draws. */
+    resolve: (center: [number, number]) => {
+      geoId: string | null
+      countyLabel: string
+      values: { id: string; name: string; value: number | null }[]
+    }
+    /**
+     * DW-4: the pane header mounts this between the title and its
+     * Expand/Close controls, where the full `blo-panel` treatment (its own
+     * label, its own margin) is a reference panel pretending to be a toolbar
+     * control. Compact drops the visible label (the input keeps it for
+     * assistive tech) and turns the hit list and the found readout into a
+     * dropdown instead of pushing the header taller.
+     */
+    compact?: boolean
+    placeholder?: string
+  }>(),
+  {
+    compact: false,
+    placeholder: 'Street, city or ZIP',
+  },
+)
 
 const emit = defineEmits<{
   /** Go here. `[lng, lat]`, plus the county if there is one. */
@@ -186,6 +206,50 @@ const box = ref<HTMLInputElement | null>(null)
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--blo-stone, #6b6560);
+}
+/* Kept for the input's accessible name; not for sighted readers of a pane
+   header that already says "map" — the input's placeholder says the rest. */
+.addr-label--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  margin: 0;
+}
+/* DW-4: beside Expand/Minimize/Close in the pane header, not under a set's
+   layer list — no top margin (the header already spaces its children) and
+   narrow enough that four controls still fit one row. */
+.addr--compact {
+  position: relative;
+  margin-top: 0;
+  padding: 0;
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 16rem;
+}
+/* The hit list and the found readout float BELOW the input instead of
+   growing it: the header's height must not jump every time a reader types,
+   the way a `blo-panel` stacking its children would make it. */
+.addr--compact .addr-hits,
+.addr--compact .addr-found {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  margin-top: 4px;
+  padding: 6px 8px;
+  background: var(--blo-cream, #f7f4ee);
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.addr--compact .addr-note {
+  position: absolute;
+  top: 100%;
+  margin-top: 4px;
 }
 .addr-input {
   width: 100%;

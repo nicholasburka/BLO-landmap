@@ -67,6 +67,7 @@ import MapPane from '@/components/MapPane.vue'
 import {
   sharedManifest,
   clearInternalLayerCache,
+  type InternalFeatureCollection,
   type InternalLayerManifestEntry,
 } from '@/lib/internalLayers'
 import { resetBodyScrollLock } from '@/lib/scrollLock'
@@ -141,7 +142,7 @@ const HOME_VALUES: CountyValueRow[] = [
 ]
 
 let router: Router
-async function mountAt(path = '/library/orgs/data') {
+async function mountAt(path = '/library/orgs/data', props: Record<string, unknown> = {}) {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -153,7 +154,7 @@ async function mountAt(path = '/library/orgs/data') {
   })
   await router.push(path)
   await router.isReady()
-  const wrapper = mount(DatasetView, { global: { plugins: [router] } })
+  const wrapper = mount(DatasetView, { props, global: { plugins: [router] } })
   await flushPromises()
   return wrapper
 }
@@ -321,6 +322,7 @@ describe('DatasetView', () => {
   it('opens a row drawer with every field; http URLs become links', async () => {
     const w = await mountAt()
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
     const drawer = w.get('[data-testid="row-drawer"]')
     expect(drawer.text()).toContain('Row 2')
     expect(drawer.text()).toContain('Southwest Georgia Project')
@@ -329,6 +331,7 @@ describe('DatasetView', () => {
     expect(link.attributes('href')).toBe('https://swgaproject.com')
     expect(link.attributes('rel')).toBe('noopener noreferrer')
     await drawer.get('[data-testid="row-drawer-close"]').trigger('click')
+    await flushPromises()
     expect(w.find('[data-testid="row-drawer"]').exists()).toBe(false)
   })
 
@@ -341,6 +344,7 @@ describe('DatasetView', () => {
     expect(JSON.parse(localStorage.getItem('blo.dataset.hidden.orgs.organizations.csv')!)).toEqual(['Website'])
     // the drawer still shows hidden columns
     await w.findAll('tbody tr')[0].trigger('click')
+    await flushPromises()
     expect(w.get('[data-testid="row-drawer"]').text()).toContain('Website')
   })
 
@@ -351,8 +355,10 @@ describe('DatasetView', () => {
       '/?layers=internal-orgs&from=%2Flibrary%2Forgs%2Fdata&fromTitle=Organizations',
     )
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
+    // DW-2: the open row IS `?row=`, so the way back carries the row too.
     expect(w.get('[data-testid="row-show-on-map"]').attributes('href')).toBe(
-      '/?layers=internal-orgs&focus=internal-orgs%3ASouthwest+Georgia+Project&from=%2Flibrary%2Forgs%2Fdata&fromTitle=Organizations',
+      '/?layers=internal-orgs&focus=internal-orgs%3ASouthwest+Georgia+Project&from=%2Flibrary%2Forgs%2Fdata%3Frow%3D1&fromTitle=Organizations',
     )
     mockedSchema.mockResolvedValue(SCHEMA)
     const plain = await mountAt('/library/plain/data')
@@ -785,6 +791,7 @@ describe('DatasetView — county context (P5-48)', () => {
     const w = await mountAt('/library/geo/data?layers=median_home_value')
     await flushPromises()
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
     const drawer = w.get('[data-testid="row-drawer"]')
     expect(drawer.get('[data-testid="drawer-context"]').text()).toBe('Median Home Value')
     expect(drawer.text()).toContain('$84,500')
@@ -1342,6 +1349,7 @@ describe('DatasetView — a row on the map (MW-2)', () => {
   /** Open the drawer on the second row. */
   async function openRow(w: VueWrapper): Promise<void> {
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
   }
 
   it('opens the pane on that record, and does not navigate', async () => {
@@ -1399,7 +1407,7 @@ describe('DatasetView — a row on the map (MW-2)', () => {
     const link = w.get('[data-testid="row-show-on-map"]')
     expect(link.element.tagName).toBe('A')
     expect(link.attributes('href')).toBe(
-      '/?layers=internal-geo&focus=internal-geo%3ASouthwest+Georgia+Project&from=%2Flibrary%2Forgs%2Fdata&fromTitle=Organizations',
+      '/?layers=internal-geo&focus=internal-geo%3ASouthwest+Georgia+Project&from=%2Flibrary%2Forgs%2Fdata%3Frow%3D1&fromTitle=Organizations',
     )
   })
 
@@ -1505,6 +1513,7 @@ describe('DatasetView — phone layout (P5-60)', () => {
   it('opens the row as a bottom sheet with a handle, a close and an action row', async () => {
     const w = await mountAt()
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
     const drawer = w.get('[data-testid="row-drawer"]')
     expect(drawer.classes()).toContain('sheet')
     expect(drawer.find('.sheet-handle').exists()).toBe(true)
@@ -1526,8 +1535,10 @@ describe('DatasetView — phone layout (P5-60)', () => {
     const w = await mountAt()
     expect(document.body.style.overflow).toBe('')
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
     expect(document.body.style.overflow).toBe('hidden')
     await w.get('[data-testid="row-drawer-close"]').trigger('click')
+    await flushPromises()
     expect(document.body.style.overflow).toBe('')
   })
 
@@ -1535,6 +1546,7 @@ describe('DatasetView — phone layout (P5-60)', () => {
     fakeMatchMedia(false)
     const w = await mountAt()
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
     expect(document.body.style.overflow).toBe('')
   })
 
@@ -1777,6 +1789,7 @@ describe('the explorer over a working set (P7-2)', () => {
     const hostOpen = vi.fn()
     const w = await mountOverSet({ hostMap: { canOpen: ref(true), open: hostOpen } })
     await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
     const button = w.get('[data-testid="row-show-on-map"]')
     expect(button.element.tagName).toBe('BUTTON')
     await button.trigger('click')
@@ -1921,5 +1934,317 @@ describe('DatasetView — the row a link named (P16-24)', () => {
     const rule = ruleFor(readStyles('src/views/DatasetView.vue'), '.data-row--linked > td')
     expect(rule).toBeTruthy()
     expect(rule).toContain('background')
+  })
+})
+
+/**
+ * DW-2. The page held two answers to "which row are we on": a local
+ * `openRow` ref behind the drawer, and `?row=` behind the highlight. So a
+ * marker click on the pane reached neither, Previous/Next had nothing to step
+ * through, and a tab switch dropped the drawer while keeping the link. There
+ * is one answer now and it is in the URL.
+ */
+describe('DatasetView — one selection (DW-2)', () => {
+  it('opens the drawer on the row a link names, with nothing else asked for', async () => {
+    const w = await mountAt('/library/orgs/data?row=1')
+    const drawer = w.get('[data-testid="row-drawer"]')
+    expect(drawer.text()).toContain('Row 2')
+    expect(drawer.text()).toContain('Southwest Georgia Project')
+    // The highlight and the drawer are the same fact, read off the same key.
+    expect(w.get('[data-testid="row-selected"]').text()).toContain('Southwest Georgia Project')
+    expect(mockedRows).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes ?row= when a row is clicked, with replace rather than push', async () => {
+    const w = await mountAt()
+    const before = router.currentRoute.value.query
+    expect(before.row).toBeUndefined()
+    const entries = window.history.length
+    await w.findAll('tbody tr')[2].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('2')
+    // Replace, not push: Back must leave the table rather than step through
+    // every row the reader looked at.
+    expect(window.history.length).toBe(entries)
+  })
+
+  it('clears ?row= when the drawer is closed, and keeps the rest of the query', async () => {
+    const w = await mountAt('/library/orgs/data?q=georgia&row=1')
+    expect(w.find('[data-testid="row-drawer"]').exists()).toBe(true)
+    await w.get('[data-testid="row-drawer-close"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBeUndefined()
+    expect(router.currentRoute.value.query.q).toBe('georgia')
+    expect(w.find('[data-testid="row-drawer"]').exists()).toBe(false)
+    expect(w.find('[data-testid="row-selected"]').exists()).toBe(false)
+  })
+
+  it('Escape clears ?row= too', async () => {
+    const w = await mountAt('/library/orgs/data?row=1')
+    expect(w.find('[data-testid="row-drawer"]').exists()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBeUndefined()
+  })
+
+  it('steps through the rows in table order with Previous / Next, disabled at the ends', async () => {
+    const w = await mountAt('/library/orgs/data?row=0')
+    const prev = () => w.get('[data-testid="row-prev"]')
+    const next = () => w.get('[data-testid="row-next"]')
+    expect(prev().classes()).toContain('blo-act')
+    expect(prev().attributes('disabled')).toBeDefined()
+    expect(next().attributes('disabled')).toBeUndefined()
+
+    await next().trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('1')
+    expect(w.get('[data-testid="row-drawer"]').text()).toContain('Southwest Georgia Project')
+    expect(prev().attributes('disabled')).toBeUndefined()
+
+    await next().trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('2')
+    expect(next().attributes('disabled')).toBeDefined()
+
+    await prev().trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('1')
+  })
+
+  /** `scrollToSelectedRow` finds the row through `document`, so this is the
+   *  one case that has to be attached — a detached mount would make the
+   *  assertion pass or fail on where the wrapper lives. */
+  it('scrolls the stepped-to row into view', async () => {
+    const real = Element.prototype.scrollIntoView
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/library/:slug/data', component: DatasetView },
+          { path: '/library/:slug', component: { template: '<div />' } },
+          { path: '/ask', component: { template: '<div />' } },
+        ],
+      })
+      await router.push('/library/orgs/data?row=0')
+      await router.isReady()
+      const w = mount(DatasetView, { attachTo: document.body, global: { plugins: [router] } })
+      await flushPromises()
+      scrollIntoView.mockClear()
+
+      await w.get('[data-testid="row-next"]').trigger('click')
+      await flushPromises()
+      expect(scrollIntoView).toHaveBeenCalled()
+      // The highlight moved with it, which is what was scrolled to.
+      expect(w.get('[data-testid="row-selected"]').text()).toContain('Southwest Georgia Project')
+    } finally {
+      Element.prototype.scrollIntoView = real
+    }
+  })
+
+  it('ArrowDown and ArrowUp do the same while the drawer is open', async () => {
+    const w = await mountAt('/library/orgs/data?row=0')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('1')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('2')
+    // The end is the end: nothing wraps.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('2')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('1')
+  })
+
+  it('leaves the arrow keys alone with no drawer open, and while typing in an input', async () => {
+    const w = await mountAt()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBeUndefined()
+
+    await w.findAll('tbody tr')[0].trigger('click')
+    await flushPromises()
+    const search = w.get('input[type="search"]').element
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('0')
+  })
+
+  /** DW-5 keeps this table mounted behind an open pane, so the listener is
+   *  live while a reader is driving the canvas — and mapbox-gl pans on the
+   *  arrows. */
+  it('leaves a key pressed on the map to the map', async () => {
+    const w = await mountAt('/library/orgs/data?row=0')
+    const pane = document.createElement('div')
+    pane.className = 'map-pane'
+    const canvas = document.createElement('canvas')
+    pane.appendChild(canvas)
+    document.body.appendChild(pane)
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('0')
+    expect(w.get('[data-testid="row-drawer"]').text()).toContain('Black Farmer Fund')
+    pane.remove()
+  })
+
+  it('reads the key off the declared key column, and writes the same key back', async () => {
+    const KEYED: DatasetSchema = { ...SCHEMA, columns: [{ name: '#', type: 'string', filled: 3, distinct: 3 }, ...SCHEMA.columns] }
+    const KEYS = ['1', '69', '2']
+    mockedSchema.mockResolvedValue(KEYED)
+    mockedRows.mockResolvedValue({ ...PAGE, rows: PAGE.rows.map((row, i) => ({ ...row, '#': KEYS[i] })) })
+    const w = await mountAt('/library/orgs/data', { rowKeyColumn: '#' })
+    await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('69')
+    await w.get('[data-testid="row-next"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('2')
+  })
+})
+
+/**
+ * DW-2, the other direction. A marker click wrote `activeEntity`, which only
+ * the public map's `EntityRail` ever read — so the pane could be shown a row
+ * and had no way to show the table one back.
+ */
+describe('DatasetView — the drawer and the pane are one selection (DW-2)', () => {
+  /** The layer's own features, as `/api/layers/internal/<slug>` serves them:
+   *  the label column plus `popupFields`, which is all the projection carries. */
+  function siteFeatures(extra: Record<string, string>[] = [{}, {}]): InternalFeatureCollection {
+    return {
+      id: 'internal-geo',
+      slug: 'geo',
+      geometry: 'point',
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [-74, 40.7] }, properties: { _label: 'Black Farmer Fund', ...extra[0] } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [-84.2, 31.5] }, properties: { _label: 'Southwest Georgia Project', ...extra[1] } },
+      ],
+      count: 2,
+      skipped: 0,
+      bbox: [-84.2, 31.5, -74, 40.7],
+    }
+  }
+
+  /**
+   * What a marker click leaves behind, and nothing else: the layer's features
+   * on the pane's state, and the record the click landed on.
+   *
+   * The features are planted rather than fetched because loading them is the
+   * canvas's job and it needs a logged-in session to do it — not what these
+   * cases are about, which is the matching rule between a focused record and
+   * a row of this table.
+   */
+  function clickMarker(w: VueWrapper, index: number, features = siteFeatures()): void {
+    const layers = w.findComponent(MapPane).props('layers')
+    layers.pointData.value = { 'internal-geo': features }
+    layers.activeEntity.value = { layerId: 'internal-geo', index }
+  }
+
+  beforeEach(() => {
+    stubCountyDataFetch()
+    clearInternalLayerCache()
+    mockedSharedManifest.mockReset()
+    mockedSharedManifest.mockResolvedValue([manifestEntry('point')])
+    mockedSchema.mockResolvedValue({ ...SCHEMA, layer: POINT_LAYER })
+    mockedRows.mockResolvedValue(PAGE)
+    stubViewportWidth(1280)
+  })
+
+  afterEach(clearInternalLayerCache)
+
+  it('opens no map of its own when a row is opened, and follows the drawer once one is open', async () => {
+    const w = await mountAt()
+    // Shut: a row drawer is not a reason to download a county file.
+    await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="dataset-map-pane"]').exists()).toBe(false)
+
+    await openMapPane(w)
+    // The header's own button means "show me the layer".
+    expect(w.findComponent(MapPane).props('focus')).toBeNull()
+
+    await w.findAll('tbody tr')[0].trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('focus')).toEqual({
+      layerId: 'internal-geo',
+      label: 'Black Farmer Fund',
+    })
+
+    // And Next moves it again, without a second press of anything.
+    await w.get('[data-testid="row-next"]').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(MapPane).props('focus')).toEqual({
+      layerId: 'internal-geo',
+      label: 'Southwest Georgia Project',
+    })
+  })
+
+  it('sets ?row= from the pane’s focused record, by the label the GeoJSON carries', async () => {
+    const w = await mountAt()
+    await openMapPane(w)
+    clickMarker(w, 1)
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.row).toBe('1')
+    expect(w.get('[data-testid="row-drawer"]').text()).toContain('Southwest Georgia Project')
+    expect(w.get('[data-testid="row-selected"]').text()).toContain('Southwest Georgia Project')
+    // The map is already on that record: the focus must not bounce back.
+    expect(w.findComponent(MapPane).props('focus')).toBeNull()
+  })
+
+  it('prefers the declared key column when the drawn feature carries it', async () => {
+    const KEYED: DatasetSchema = { ...SCHEMA, columns: [{ name: '#', type: 'string', filled: 3, distinct: 3 }, ...SCHEMA.columns] }
+    mockedSchema.mockResolvedValue({ ...KEYED, layer: POINT_LAYER })
+    mockedRows.mockResolvedValue({ ...PAGE, rows: PAGE.rows.map((row, i) => ({ ...row, '#': ['1', '69', '2'][i] })) })
+    const w = await mountAt('/library/orgs/data', { rowKeyColumn: '#' })
+    await openMapPane(w)
+    // `#` is one of the layer's popupFields, so it rides on every feature —
+    // and then the key needs no row lookup at all.
+    clickMarker(w, 1, siteFeatures([{ '#': '1' }, { '#': '69' }]))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('69')
+  })
+
+  /** DW-2 follow-up: the server now carries the dataset's declared row key
+   *  as `_key` on every feature (independent of `popupFields`), fixing the
+   *  live bug where a key column left off `popupFields` meant rule 1 never
+   *  applied and the drawer was stuck on the previous record. */
+  it('sets ?row= from `_key`, even when the key column is not one of the layer’s popupFields', async () => {
+    const KEYED: DatasetSchema = { ...SCHEMA, columns: [{ name: '#', type: 'string', filled: 3, distinct: 3 }, ...SCHEMA.columns] }
+    mockedSchema.mockResolvedValue({ ...KEYED, layer: POINT_LAYER })
+    mockedRows.mockResolvedValue({ ...PAGE, rows: PAGE.rows.map((row, i) => ({ ...row, '#': ['1', '69', '2'][i] })) })
+    const w = await mountAt('/library/orgs/data', { rowKeyColumn: '#' })
+    await openMapPane(w)
+    // `#` is the declared key column but is NOT a popup field, so rule 1
+    // (`properties['#']`) has nothing to read; `_key` does not need it.
+    clickMarker(w, 1, siteFeatures([{ _key: '1' }, { _key: '69' }]))
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBe('69')
+  })
+
+  /** DW-3: the pane here has a table beside it, so the table is the row list
+   *  and the pane shows only its Lens. The navigator is the Map tab's, where
+   *  there is no table. */
+  it('mounts no record navigator beside the table', async () => {
+    const w = await mountAt()
+    await openMapPane(w)
+    expect(w.find('[data-testid="dataset-map-pane"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pane-navigator"]').exists()).toBe(false)
+  })
+
+  it('says nothing about a record that is not one of these rows', async () => {
+    // A filter that matches nothing: the marker is still on the map, and this
+    // table has no row to name.
+    mockedRows.mockResolvedValue({ rows: [], total: 0, page: 1, limit: 50 })
+    const w = await mountAt('/library/orgs/data?q=zzz')
+    await openMapPane(w)
+    clickMarker(w, 0)
+    await flushPromises()
+    expect(router.currentRoute.value.query.row).toBeUndefined()
   })
 })

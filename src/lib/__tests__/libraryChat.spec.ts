@@ -17,9 +17,12 @@ import {
   sendMessage,
   chatErrorMessage,
   isAbortError,
+  isServerHonestyLine,
   openTargetFor,
+  pollForAnswer,
   toAppPath,
   ChatStreamError,
+  StreamCutError,
   LIBRARY_DOWN_TEXT,
   CHAT_NOT_FOUND_TEXT,
   STREAM_CUT_TEXT,
@@ -259,7 +262,47 @@ describe('sendMessage', () => {
   it('rejects a stream that ends with neither done nor error', async () => {
     const { res } = streamResponse(['{"type":"text","text":"half an ans"}\n'])
     mockedFetch.mockResolvedValue(res)
-    await expect(sendMessage(1, 'hi', () => {})).rejects.toMatchObject({ status: 502, message: STREAM_CUT_TEXT })
+    await expect(sendMessage(1, 'hi', () => {})).rejects.toMatchObject({
+      name: 'StreamCutError',
+      status: 502,
+      message: STREAM_CUT_TEXT,
+    })
+  })
+
+  it('throws a StreamCutError when the response has no body at all', async () => {
+    mockedFetch.mockResolvedValue({ ok: true, status: 200, body: null } as unknown as Response)
+    await expect(sendMessage(1, 'hi', () => {})).rejects.toBeInstanceOf(StreamCutError)
+  })
+
+  it('folds a network drop mid-read into the same StreamCutError as a silently ended stream', async () => {
+    // The body started arriving — unlike the two cases above, this is a
+    // connection that was carrying bytes and then stopped carrying them,
+    // which `reader.read()` reports by rejecting rather than by reporting
+    // `done`. Netlify's proxy cutting a long chat turn can look like either.
+    const encoder = new TextEncoder()
+    let call = 0
+    const reader = {
+      read: async () => {
+        call += 1
+        if (call === 1) return { value: encoder.encode('{"type":"text","text":"Three pa'), done: false }
+        throw new TypeError('network error')
+      },
+      releaseLock: () => {},
+    }
+    mockedFetch.mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } } as unknown as Response)
+    await expect(sendMessage(1, 'hi', () => {})).rejects.toBeInstanceOf(StreamCutError)
+  })
+
+  it('still rejects an abort as itself when it happens mid-read, rather than folding it into a StreamCutError', async () => {
+    const abort = new DOMException('The user aborted a request.', 'AbortError')
+    const reader = {
+      read: async () => {
+        throw abort
+      },
+      releaseLock: () => {},
+    }
+    mockedFetch.mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } } as unknown as Response)
+    await expect(sendMessage(1, 'hi', () => {})).rejects.toBe(abort)
   })
 
   it('passes the abort signal through and lets an abort reject as itself', async () => {
@@ -270,6 +313,94 @@ describe('sendMessage', () => {
     expect(mockedFetch.mock.calls[0][1]?.signal).toBe(controller.signal)
     expect(isAbortError(abort)).toBe(true)
     expect(isAbortError(new Error('nope'))).toBe(false)
+  })
+})
+
+/**
+ * What `useLibraryChat` calls when `sendMessage` throws `StreamCutError` —
+ * the server may already have saved the turn the stream failed to deliver,
+ * so this polls `GET /api/chats/:id` (real `getChat`, only `internalFetch` is
+ * mocked here) instead of giving up. `Date.now()` is stubbed rather than
+ * faking timers wholesale: the injected `wait` is what a spec controls, and
+ * stubbing `Date.now` lets it also drive the deadline check deterministically
+ * (docs/TESTING.md — no real timers in a spec).
+ */
+describe('pollForAnswer', () => {
+  const USER: ChatMessage = { id: 1, role: 'user', text: 'what is in Shelby?', toolCalls: [], citations: [], createdAt: 'a' }
+
+  it('resolves with the recovered pair once an assistant message appears after the turn', async () => {
+    const question: ChatMessage = { id: 2, role: 'user', text: 'what counties are strongest?', toolCalls: [], citations: [], createdAt: 'b' }
+    const answer: ChatMessage = { id: 3, role: 'assistant', text: 'Shelby and Fulton [1].', toolCalls: [], citations: [], createdAt: 'c' }
+    mockedFetch
+      .mockResolvedValueOnce(jsonResponse(200, { chat: { id: 1 }, messages: [USER] })) // first poll: nothing new yet
+      .mockResolvedValueOnce(jsonResponse(200, { chat: { id: 1 }, messages: [USER, question, answer] }))
+
+    let clock = 0
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    try {
+      const wait = vi.fn(async (ms: number) => {
+        clock += ms
+      })
+      await expect(pollForAnswer(1, 1, { intervalMs: 1_000, deadlineMs: 10_000, wait })).resolves.toEqual({
+        user: question,
+        assistant: answer,
+      })
+      expect(wait).toHaveBeenCalledTimes(2)
+      expect(mockedFetch).toHaveBeenCalledTimes(2)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('gives up once the deadline passes with nothing new, rather than polling forever', async () => {
+    mockedFetch.mockResolvedValue(jsonResponse(200, { chat: { id: 1 }, messages: [USER] }))
+
+    let clock = 0
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    try {
+      const wait = vi.fn(async (ms: number) => {
+        clock += ms
+      })
+      await expect(pollForAnswer(1, 1, { intervalMs: 1_000, deadlineMs: 3_000, wait })).resolves.toBeNull()
+      // deadline / interval — three attempts, each one a wait then a poll.
+      expect(wait).toHaveBeenCalledTimes(3)
+      expect(mockedFetch).toHaveBeenCalledTimes(3)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('stops polling and rejects as an abort once the signal fires, without ever reading the thread', async () => {
+    const controller = new AbortController()
+    // Never resolves on its own — only an abort moves this forward, so the
+    // test can be sure the abort is what ended it rather than a lucky race.
+    const wait = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          controller.signal.addEventListener('abort', () => resolve(), { once: true })
+        }),
+    )
+    const promise = pollForAnswer(1, 1, { intervalMs: 1_000, deadlineMs: 50_000, wait, signal: controller.signal })
+    controller.abort()
+
+    let caught: unknown
+    await promise.catch(err => {
+      caught = err
+    })
+    expect(isAbortError(caught)).toBe(true)
+    expect(mockedFetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('isServerHonestyLine', () => {
+  it('recognizes the server’s own "turn could not be finished" sentences and nothing else', () => {
+    expect(isServerHonestyLine('The answering service is unavailable right now. Please try again in a minute.')).toBe(true)
+    expect(
+      isServerHonestyLine(
+        'The assistant’s monthly allowance with its provider is used up. Nothing was lost — your question is still in the box.',
+      ),
+    ).toBe(true)
+    expect(isServerHonestyLine('Shelby County holds three parcels [1].')).toBe(false)
   })
 })
 

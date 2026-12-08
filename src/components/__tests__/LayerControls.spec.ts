@@ -41,18 +41,54 @@ describe('LayerControls — internal section (P5-18)', () => {
     }
   })
 
-  it('lists internal layers with their description tooltip and emits toggle-internal', async () => {
+  /**
+   * DW-5: the `ⓘ` tooltip is a Details disclosure now, in `LayerRow`, and it
+   * carries three things the hover popup did not — the source on its own
+   * line, the About/Data links that used to sit beside the name, and the
+   * year. Same facts, one control, reachable by touch.
+   */
+  it('lists internal layers with their details behind a disclosure and emits toggle-internal', async () => {
     const w = mount(LayerControls, {
       props: { ...baseProps, internalLayers: [internalDef], selectedInternalLayers: [] },
       ...mountOpts,
     })
-    expect([...w.get('[data-testid="internal-layer-links"]').findAll('a')].map(a => a.attributes('href'))).toEqual(['/library/target-index', '/library/target-index?tab=data'])
     expect(w.get('[data-testid="internal-layers-header"]').text()).toContain('Internal')
     const box = w.get('#internal-target-index')
     expect((box.element as HTMLInputElement).checked).toBe(false)
-    expect(w.get('#tooltip-internal-target-index').text()).toContain('Where to look first. (BLO internal)')
+
+    // DW-8: the year, on the row, without opening anything.
+    expect(w.get('[data-testid="layer-row-when"]').text()).toBe('Data from 2026')
+
+    expect(w.find('[data-testid="layer-row-detail"]').exists()).toBe(false)
+    await w.get('[data-testid="layer-row-details"]').trigger('click')
+    const detail = w.get('[data-testid="layer-row-detail"]')
+    expect(detail.text()).toContain('Where to look first.')
+    expect(w.get('[data-testid="layer-row-source"]').text()).toBe('BLO internal')
+    expect(w.findAll('[data-testid="layer-row-links"] a').map(a => a.attributes('href'))).toEqual([
+      '/library/target-index',
+      '/library/target-index?tab=data',
+    ])
+
     await box.trigger('change')
     expect(w.emitted('toggle-internal')).toEqual([['internal-target-index']])
+  })
+
+  /** The `ⓘ` is gone from every row, along with the `setTimeout` that used to
+   *  position its popup over the whole document. */
+  it('wears no tooltip glyph anywhere in the panel', () => {
+    const w = mount(LayerControls, {
+      props: {
+        ...baseProps,
+        demographicLayers: [{ id: 'pct_Black', name: 'Percent Black', category: 'Demographics', visible: false }],
+        internalLayers: [internalDef],
+        contaminationLayers: [],
+        selectedInternalLayers: [],
+      },
+      ...mountOpts,
+    })
+    expect(w.text()).not.toContain('\u24d8')
+    expect(w.find('.tooltip-icon').exists()).toBe(false)
+    expect(w.find('.tooltip-popup').exists()).toBe(false)
   })
 
   it('reflects selection and shows scoring controls for a selected internal layer', () => {
@@ -82,9 +118,10 @@ describe('LayerControls — internal section (P5-18)', () => {
     })
     expect(w.get('[data-testid="internal-layers-header"]').text()).toContain('Internal')
     const item = w.get('[data-testid="internal-point-layer"]')
-    expect(item.findAll('[data-testid="internal-layer-links"] a').map(a => a.attributes('href'))).toEqual(['/library/orgs-hq', '/library/orgs-hq?tab=data'])
     expect(item.text()).toContain('Organizations (HQ)')
-    expect(item.get('.point-swatch').attributes('style')).toContain('rgb(18, 52, 86)')
+    await item.get('[data-testid="layer-row-details"]').trigger('click')
+    expect(item.findAll('[data-testid="layer-row-links"] a').map(a => a.attributes('href'))).toEqual(['/library/orgs-hq', '/library/orgs-hq?tab=data'])
+    expect(item.get('[data-testid="layer-row-swatch"]').attributes('style')).toContain('rgb(18, 52, 86)')
     expect(item.find('input[type="range"]').exists()).toBe(false) // overlays don't score
     await item.get('input[type="checkbox"]').trigger('change')
     expect(w.emitted('toggle-internal-point')).toEqual([['internal-orgs-hq']])
@@ -104,9 +141,9 @@ describe('LayerControls — internal section (P5-18)', () => {
       },
       ...mountOpts,
     })
-    const swatch = w.get('[data-testid="internal-point-layer"] .point-swatch')
-    expect(swatch.classes()).toContain('state-swatch')
-    expect(swatch.classes()).not.toContain('line-swatch')
+    const swatch = w.get('[data-testid="internal-point-layer"] [data-testid="layer-row-swatch"]')
+    expect(swatch.classes()).toContain('layer-row-swatch--state')
+    expect(swatch.classes()).not.toContain('layer-row-swatch--line')
     expect(swatch.attributes('style')).toContain('rgb(47, 133, 90)')
     // Still an overlay: no weight slider.
     expect(w.find('[data-testid="internal-point-layer"] input[type="range"]').exists()).toBe(false)
@@ -128,8 +165,8 @@ describe('LayerControls — internal section (P5-18)', () => {
     })
     const items = w.findAll('[data-testid="internal-point-layer"]')
     expect(items).toHaveLength(2)
-    expect(items[0].get('.point-swatch').classes()).not.toContain('line-swatch')
-    expect(items[1].get('.point-swatch').classes()).toContain('line-swatch')
+    expect(items[0].get('[data-testid="layer-row-swatch"]').classes()).not.toContain('layer-row-swatch--line')
+    expect(items[1].get('[data-testid="layer-row-swatch"]').classes()).toContain('layer-row-swatch--line')
     expect(items[1].text()).toContain('Transmission lines')
     // An overlay is an overlay: a line gets no weight slider either.
     expect(items[1].find('input[type="range"]').exists()).toBe(false)

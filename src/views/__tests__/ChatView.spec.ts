@@ -1207,7 +1207,10 @@ describe('ChatView — the pane names what it is showing (MW-4)', () => {
     await settleMap()
 
     // What the assistant drew, named — rather than the index it replaced.
-    expect(wrapper.get('[data-testid="pane-lens-headline"]').text()).toBe('Percent Black')
+    // DW-5: the headline is the public map's own `LensHeader` now, so the
+    // line carries its eyebrow ("ACTIVE QUERY", a scored layer being a query)
+    // around the name.
+    expect(wrapper.get('[data-testid="pane-lens-headline"]').text()).toContain('Percent Black')
     wrapper.unmount()
   })
 })

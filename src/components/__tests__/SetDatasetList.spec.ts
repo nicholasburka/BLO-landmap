@@ -184,6 +184,9 @@ describe('handing the host’s pane to the dataset it opens (MW-2)', () => {
     const hostOpen = vi.fn()
     const w = await openDataset({ canOpen: ref(true), open: hostOpen })
     await w.findAll('tbody tr')[0].trigger('click')
+    // DW-2: opening a row writes `?row=`, so the drawer arrives with the
+    // navigation rather than with the click.
+    await flushPromises()
     const button = w.get('[data-testid="row-show-on-map"]')
     expect(button.element.tagName).toBe('BUTTON')
     await button.trigger('click')

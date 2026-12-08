@@ -643,6 +643,7 @@ function pick(county: CompareCounty): void {
       :expanded="map.expanded.value"
       :title="paneTitle"
       :note="paneNote"
+      :address-search="!!internalUser"
       label="These counties on the map"
       @close="map.close()"
       @expand="map.expand()"

@@ -1,8 +1,8 @@
 # The dataset workbench: rows, context and the map as one surface
 
 Written 2026-12-08 from Nick's review of the map workspace (shipped 2026-12-05,
-`specs/map-workspace-2026-12-05.md`). Status: **proposed — pass 1 fixes
-shipped the same day; passes 2–3 waiting for Nick's go.**
+`specs/map-workspace-2026-12-05.md`). Status: **approved 2026-12-08** (Nick: group the pane list; all three passes in
+order). Pass 1 fixes shipped the same day.
 
 ## What Nick asked for
 
@@ -168,6 +168,91 @@ Pass 1: DW-0 shipped; DW-0c + DW-1 ≈ half a day (Sonnet). Pass 2 ≈ 3–4 day
 push + production reindex).
 
 ## Done
+
+### DW-1 (2026-12-08)
+Manifest entries carry `parent` (measures) and `origin: 'working-set'`
+(composites); catalog rows carry `measureCount`. `SetLayerList` `grouped`
+mode: dataset rows with nested, collapsed measures ("10 measures" disclosure),
+a "Working sets" heading for composites; `PaneLens` uses it for the library
+list; Datasets rows read "… · +9 measures · …". Client 2,846 → 2,858.
+
+### DW-2, DW-3 and the kept table (2026-12-08)
+The open row IS `?row=`: drawer, `row-selected` highlight, scroll and the
+phone deep link's origin all follow it; `setTab` now preserves the query (it
+used to drop everything, which is why rows and filters died on the way to the
+map). Previous / Next and ArrowUp/ArrowDown in the drawer (ignored inside the
+pane, where mapbox pans). Focus follows the drawer for point AND line layers
+when the pane is open; a marker click writes `?row=` by the declared key column
+when the feature carries it, else by the label (`_label`) against the rows on
+screen; one `focusedRowKey` guards the loop. `MapPane` gains a `navigator`
+slot (top-right, clear of the zoom controls, hidden below 1024px) and
+`EntityRail` an `embedded` prop; the Map tab mounts the rail for point/line
+layers, `@select` → `ToolContext.focusEntity` (new, optional). The Data panel
+is lazily mounted once and then `v-show`n, so scroll and the drawer survive a
+tab switch without downloading county data for readers who never open the
+table; `MapPane` keeps its `v-if`. Client 2,858 → 2,887. Follow-up: the
+server's point projection could carry the key column as `_key` so rule 1
+applies without listing it in `popupFields`.
+
+### DW-4 (2026-12-08)
+`useAddressSearch(state)` (point in county over `countiesData`, fit `{ center,
+zoom: 9 }`, `found`/`label`) lifted out of `WorkingSetWorkspace`, whose own
+wiring is deleted; `MapPane` gains `addressSearch` (the search sits in the
+header between the title and Expand, placeholder "Find a place") and emits
+`address-found`; every host passes `:address-search="!!internalUser"`.
+Verified live: "Memphis, TN" → hits → "Shelby Drive, Memphis…" readout and
+the pane frames the county. Client +19 tests.
+
+### DW-5 and the year on rows (2026-12-08)
+`LayerRow.vue` is the one row for both lists (`density: 'full' | 'compact'`;
+checkbox · swatch · name · year · geometry · Details disclosure with
+description, source, About/Data; scoring controls when `showScoring`), fed by
+`src/lib/layerRow.ts` normalisers (`toRowLayer`, `toFeatureRowLayer`,
+`toRegistryRowLayer`, `toSiteRowLayer`, `rowDatesOf`). `LayerControls` shrank
+780 → 525 lines (the ⓘ popup and its positioner are gone); `SetLayerList`
+renders through it with `grouped` intact; `PaneLens` adopts `LensHeader`
+(two new optional props hide Clear and "What is this?") and keeps
+`LensLegend`; `scoringChipsOf`/`pointLayerNamesOf` lifted from `Map.vue` into
+`src/lib/lensHeader.ts`; `InternalFeatureLayer` carries `year`/`dates` so drawn
+layers can be dated. Live: "Disadvantaged population share (CEJST) · 2022 ·
+county · Details", measures nested with their year, "Power plants · 2024 ·
+point". Client 2,951 → 2,999.
+
+### DW-8 (browser half) and DW-9 (2026-12-08)
+`DatasetRow` gains `when`/`coversYear` (`coversEndYear` helper); rows read
+"Data from 2022" / "Data from 2023–2025" after Geography; a "Data from" row in
+More filters (today: 2026 · 2025 · 2024 · 2020–2023 · Older; Unknown only when
+chosen; `covers=`); "Ordered by" select beside Group by with "Newest data
+first" (`order=newest`, stable within a group, unknown last). Live on the local
+library: 4 · 5 · 11 · 16 · 1 across the buckets, 37 rows dated. +31 tests.
+
+### Chat: a cut stream recovers (2026-12-08)
+Found while Nick's "strongest infrastructure, combined measure" question ran
+40.9 s on claude-sonnet-5 (79k in, 3.5k out, status 200): the Netlify `/api/*`
+proxy cut the stream at ~28 s after the server had already saved the answer.
+`StreamCutError` → "Still answering — the connection dropped, but the answer is
+being finished." → poll the saved thread (3 s, 150 s) → render as a streamed
+turn; deadline copy "The answer stopped before it finished, and the saved copy
+did not arrive. Reload the thread or ask again." +12 tests. Real fix in
+progress the same day: `api.blacklandownership.com` CNAME added at GoDaddy;
+Netlify `VITE_API_URL` switch + `TRUST_PROXY_HOPS=1` once the certificate is
+issued (runbook § 6).
+
+### DW-7 (2026-12-08) — shipped and applied
+`npm run library -- dates --dir <tree> [--apply]` (`server/src/cli/dates.ts`):
+report never writes; `--apply` writes `covers` from `layer.year`, `fetched`
+from replication slices, `published` only from an unambiguous date in the
+manifest's own text (a trailing word such as "data" means a vintage, not a
+release), plus a hand-checked federal table (CEJST 2022 / 2022-11-22; QCEW
+2024; FracTracker 2026 / 2026-11-16 / fetched 2026-12-05). Report on the real
+mirror: 58 shaped manifests, 7 ok, 1 will write, 50 need a human for
+`published`. Applied to a staged tree of exactly the 31 manifests it touches
+(29 written by the CLI + two hand edits: `msha-mines` covers `1970` →
+`1970/2026`, `regrid-parcels` published `2026-10` removed as a cadence),
+`status` showed Changed = those 31 and nothing else, pushed; the push
+reindexed production itself through the token (`remote catalog reindexed (111
+entries, 18.7s)`) — the first real use of the 2026-12-05 push→reindex path.
+Runbook section "Filling in missing dates before you push".
 
 ### DW-0a, DW-0b, DW-0c (2026-12-08)
 Both regressions fixed and verified live: a fresh load of

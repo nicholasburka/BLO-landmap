@@ -9,10 +9,11 @@ vi.mock('@/lib/apiBase', () => ({
 }))
 
 import PaneLens from '../PaneLens.vue'
+import LensHeader from '../LensHeader.vue'
 import SetLayerList from '../SetLayerList.vue'
 import SaveAsSetControl from '../SaveAsSetControl.vue'
 import { useMapState, type MapState } from '@/composables/useMapState'
-import { featureLayersFrom, type InternalLayerManifestEntry } from '@/lib/internalLayers'
+import { featureLayersFrom, toLayerDefinition, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 
 /**
  * MW-4. The pane's own Lens: what this map is showing, and what else the
@@ -78,22 +79,28 @@ beforeEach(() => {
 
 /** Put a manifest into this map's state, the way `loadInternalLayers` does. */
 function withManifest(entries: InternalLayerManifestEntry[]): void {
+  // Both converters `loadInternalLayers` uses, so every field a row reads —
+  // the dates, the slug behind About/Data, DW-1's `parent`/`origin` — is the
+  // one the app would have. A hand-rolled definition is how this spec came to
+  // cover a list that showed no dates at all.
   state.layers.pointDefinitions.value = featureLayersFrom(entries)
   state.layers.internalDefinitions.value = entries
     .filter(e => e.geometry === 'county')
-    .map(e => ({
-      id: e.id,
-      name: e.name,
-      category: 'internal',
-      dataType: 'index',
-      direction: e.direction,
-      description: e.description,
-      gradient: { css: '', lowLabel: 'Low', highLabel: 'High' },
-    })) as MapState['layers']['internalDefinitions']['value']
+    .map(toLayerDefinition)
 }
 
 function lens(extra: Record<string, unknown> = {}) {
   return mount(PaneLens, { props: { layers: state.layers, query: state.query, ...extra } })
+}
+
+/**
+ * DW-5: the headline is `LensHeader` — the public map's own — fed from this
+ * pane's state, so these read its two states rather than a `<p>` of the
+ * pane's own: `showing` is the resting line, `descriptor` the running query's
+ * short label with the drawn layers under it.
+ */
+function showing(w: ReturnType<typeof lens>): string {
+  return w.get('[data-testid="pane-lens-headline"] .lens-hd-default').text()
 }
 
 describe('PaneLens — what is on this map (MW-4)', () => {
@@ -103,7 +110,7 @@ describe('PaneLens — what is on this map (MW-4)', () => {
     const w = lens()
     await nextTick()
 
-    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe('Redevelopment sites')
+    expect(showing(w)).toBe('Redevelopment sites')
     // The whole point: no index in the line, because no index on the map.
     expect(w.get('[data-testid="pane-lens-headline"]').text()).not.toContain('BLO Livability Index')
   })
@@ -117,12 +124,17 @@ describe('PaneLens — what is on this map (MW-4)', () => {
 
     state.toggleDemographicLayer('combined_scores_v2')
     await nextTick()
-    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe(
-      'Redevelopment sites · BLO Livability Index',
-    )
+    expect(showing(w)).toBe('Redevelopment sites · BLO Livability Index')
   })
 
-  it('names drawn layers first, then the scored ones', async () => {
+  /**
+   * DW-5: a scored county layer IS a query, so the shared header swaps to its
+   * two-row layout — the query's short label, the drawn layers named under it
+   * (MW-4's `lens-drawn`, which exists because a drawn layer takes part in no
+   * query and was the one thing the header never mentioned). The pane reads
+   * like the public map because it is the public map's header.
+   */
+  it('names the running query, with the drawn layers under it', async () => {
     withManifest([ENTRY, LINES, COUNTY])
     state.query.applyBare({ points: ['internal-sites', 'internal-transmission'] })
     state.toggleInternalLayer('internal-target')
@@ -130,8 +142,12 @@ describe('PaneLens — what is on this map (MW-4)', () => {
     const w = lens()
     await nextTick()
 
-    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe(
-      'Redevelopment sites · Transmission lines · Target index',
+    const header = w.get('[data-testid="pane-lens-headline"]')
+    // The library's own name for the layer, from the manifest this map holds
+    // — the shared registry has not been handed it (P6-10).
+    expect(header.get('.lens-hd-descriptor').attributes('title')).toBe('Target index')
+    expect(header.get('[data-testid="lens-drawn"]').text()).toBe(
+      'Redevelopment sites · Transmission lines',
     )
   })
 
@@ -140,7 +156,11 @@ describe('PaneLens — what is on this map (MW-4)', () => {
     state.query.applyBare({ points: [] })
     const w = lens()
     await nextTick()
-    expect(w.get('[data-testid="pane-lens-headline"]').text()).toBe('Nothing drawn yet')
+    // "SHOWING nothing yet" — never the layer it WOULD have drawn, which is
+    // the whole of MW-4 and the reason the pane passes its own
+    // `defaultLayerName` rather than the public map's constant.
+    expect(showing(w)).toBe('nothing yet')
+    expect(w.get('[data-testid="pane-lens-headline"]').text()).toContain('Showing')
   })
 
   it('gives a drawn layer its own colour and its own count', async () => {
@@ -187,6 +207,41 @@ describe('PaneLens — what is on this map (MW-4)', () => {
     expect(w.find('[data-testid="pane-lens-count"]').exists()).toBe(false)
   })
 
+  /**
+   * DW-8: "Data from 2026" beside the layer's name and its count. The drawn
+   * rows are the pane's legend for a point layer — there is no gradient to
+   * read — so they are where a drawn layer's vintage belongs, in the full
+   * sentence this row has room for.
+   */
+  it('says when a drawn layer\'s data is from, beside its count', async () => {
+    withManifest([ENTRY])
+    state.query.applyBare({ points: ['internal-sites'] })
+    state.layers.pointData.value = {
+      'internal-sites': {
+        id: 'internal-sites', slug: 'sites', geometry: 'point', type: 'FeatureCollection',
+        count: 12, skipped: 0, bbox: null, features: [],
+      },
+    }
+    const w = lens()
+    await nextTick()
+
+    const row = w.get('[data-testid="pane-lens-drawn-row"]')
+    expect(w.get('[data-testid="pane-lens-when"]').text()).toBe('Data from 2026')
+    expect(row.text()).toContain('Redevelopment sites')
+    expect(row.text()).toContain('12 points')
+  })
+
+  /** 12 of 14 layer-bearing manifests carry no date signal at all today, and
+   *  an untagged layer is not a defect (P6-19) — it is a row with no date. */
+  it('leaves the date off a drawn layer whose manifest declares none', async () => {
+    withManifest([{ ...ENTRY, year: '' }])
+    state.query.applyBare({ points: ['internal-sites'] })
+    const w = lens()
+    await nextTick()
+    expect(w.find('[data-testid="pane-lens-when"]').exists()).toBe(false)
+    expect(w.get('[data-testid="pane-lens-drawn-row"]').text()).toContain('Redevelopment sites')
+  })
+
   it('reads the gradient through the map\'s own legend when something is scored', async () => {
     const w = lens()
     await nextTick()
@@ -226,6 +281,45 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
       'internal-sites',
       'internal-transmission',
     ])
+  })
+
+  // DW-1: the pane's library list is grouped — one row per dataset, its
+  // measures nested and collapsed; the public categories below it keep the
+  // flat list they always had.
+  it('groups the library list only — the public categories stay flat', async () => {
+    withManifest([ENTRY, LINES, COUNTY])
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    await w.get('[data-testid="pane-lens-public-toggle"]').trigger('click')
+
+    const lists = w.findAllComponents(SetLayerList)
+    expect(lists[0].props('heading')).toBe('The library')
+    expect(lists[0].props('grouped')).toBe(true)
+    expect(lists[1].props('heading')).toBe('Public layers')
+    expect(lists[1].props('grouped')).toBeFalsy()
+  })
+
+  it('nests a dataset\'s measure in the library list, collapsed until its disclosure is pressed', async () => {
+    const MEASURE: InternalLayerManifestEntry = {
+      ...COUNTY,
+      id: 'internal-target~label',
+      slug: 'target~label',
+      name: 'Label measure',
+      parent: 'internal-target',
+      origin: 'dataset',
+    }
+    withManifest([COUNTY, MEASURE])
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+
+    const lists = w.findAllComponents(SetLayerList)
+    expect(lists[0].findAll('[data-testid="set-layer"]')).toHaveLength(1)
+    expect(lists[0].find('[data-testid="set-layer-measure-row"]').exists()).toBe(false)
+    const toggle = lists[0].get('[data-testid="set-layer-measures-toggle"]')
+    expect(toggle.text()).toBe('1 measure')
+
+    await toggle.trigger('click')
+    expect(lists[0].get('[data-testid="set-layer-measure-row"]').text()).toContain('Label measure')
   })
 
   it('offers no library list at all to a session with no manifest', async () => {
@@ -309,6 +403,28 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
     expect(w.text()).not.toContain('Save view')
     expect(w.text()).not.toContain('What is this?')
     expect(w.find('[data-testid="lens-what-is-this"]').exists()).toBe(false)
+  })
+
+  /**
+   * DW-5: the headline is the public map's `LensHeader`, mounted rather than
+   * re-written — with the two controls a pane has no referent for turned off.
+   * `Clear ×` is `Map.vue`'s nuclear reset (map, conversation and listings
+   * at once) and the welcome overlay belongs to `/`.
+   */
+  it('borrows the public map\'s header, minus the two controls a pane cannot honour', async () => {
+    withManifest([COUNTY])
+    state.toggleInternalLayer('internal-target')
+    const w = lens()
+    await nextTick()
+
+    const header = w.findComponent(LensHeader)
+    expect(header.exists()).toBe(true)
+    expect(header.props('canClear')).toBe(false)
+    expect(header.props('canWhatIsThis')).toBe(false)
+    // A query IS running, so this is the state that would have drawn them.
+    expect(header.find('.lens-hd-descriptor').exists()).toBe(true)
+    expect(w.find('.lens-hd-clear').exists()).toBe(false)
+    expect(w.text()).not.toContain('Clear')
   })
 })
 

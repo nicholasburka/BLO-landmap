@@ -126,6 +126,13 @@ export interface CatalogEntry {
    * 2019 file would make it read as 2026 data.
    */
   dates?: DataDates
+  /**
+   * DW-1: how many other county measures this dataset's layer block draws —
+   * the Datasets browser's "+N measures" and the pane's nested disclosure
+   * read the same number off this field. ABSENT (never 0) for a row with no
+   * layer block, no county geometry, or no extra measures.
+   */
+  measureCount?: number
   /** ISO timestamp of the last (re)index — recently-updated lists. */
   updatedAt?: string
   /** P5-35 (detail responses only): the current entry this archived one points at. */

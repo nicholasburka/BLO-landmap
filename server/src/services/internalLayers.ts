@@ -208,6 +208,25 @@ export interface InternalLayerManifestEntry {
    *  country — so the frame it would carry is the frame it already opens on. */
   bbox: LayerBounds | null
   updatedAt: string | null
+  /**
+   * DW-1: the primary layer id of the dataset a MEASURE belongs to.
+   *
+   * Absent on a dataset's own primary entry (it belongs to no dataset but
+   * itself) and on a working-set composite (it answers to the set, which
+   * `origin` already says) — set only on one of `parseMeasures`' extra
+   * columns, to the primary entry's `id`. Lets the pane group its library
+   * list — one row per dataset, its measures nested underneath — without
+   * guessing a relationship from the `~` in an id.
+   */
+  parent?: string
+  /**
+   * DW-1: what kind of thing published this entry — a dataset (its primary
+   * layer or one of its measures) or a working-set composite. Optional so a
+   * manifest a client fetched before this field existed still reads as a
+   * dataset, which is what every entry was until composites got their own
+   * "Working sets" heading.
+   */
+  origin?: 'dataset' | 'working-set'
 }
 
 // --- Derived layers: a composite index IS a layer (P7-8) ---------------------
@@ -429,6 +448,10 @@ function derivedLayersOf(
       width: null,
       bbox: null,
       updatedAt,
+      // DW-1: a composite answers to the working set, not to any dataset —
+      // the pane's "Working sets" heading groups on exactly this, instead of
+      // nesting it under a `parent` it does not have.
+      origin: 'working-set',
     })
   }
   return out
@@ -753,12 +776,23 @@ export function projectCountyValues(
 /** Project a parsed table to a GeoJSON FeatureCollection. Properties are the
  *  label + popupFields: a payload limit (a 50-column table would bloat every
  *  feature), not a redaction — the internal rows and download routes serve
- *  the full file to the same user. */
-export function projectPointFeatures(ds: ParsedDataset, block: PointLayerBlock): Omit<InternalLayerPoints, 'id' | 'slug' | 'geometry'> {
+ *  the full file to the same user.
+ *
+ *  `keyColumn` is the dataset's declared `rows.keyColumn` (P16-24), carried
+ *  onto each feature as `_key` so the client's row-matching rule (DW-2) does
+ *  not depend on that column also being listed in `popupFields`. Same
+ *  fail-open rule as `kbSearch`'s row key: a column the file does not have,
+ *  or a blank cell, means no `_key` rather than a thrown error. */
+export function projectPointFeatures(
+  ds: ParsedDataset,
+  block: PointLayerBlock,
+  keyColumn?: string | null,
+): Omit<InternalLayerPoints, 'id' | 'slug' | 'geometry'> {
   const names = new Set(ds.columns.map(c => c.name))
   for (const key of [block.latKey, block.lngKey, block.labelKey, ...block.popupFields]) {
     if (!names.has(key)) throw new TabularError(415, `layer column "${key}" is not in the file (columns: ${[...names].join(', ')})`)
   }
+  const key = keyColumn && names.has(keyColumn) ? keyColumn : null
   const features: PointFeature[] = []
   let skipped = 0
   for (const row of ds.rows) {
@@ -769,6 +803,10 @@ export function projectPointFeatures(ds: ParsedDataset, block: PointLayerBlock):
     }
     const properties: Record<string, string> = { _label: (row[block.labelKey] ?? '').trim() }
     for (const f of block.popupFields) properties[f] = row[f] ?? ''
+    if (key) {
+      const value = (row[key] ?? '').trim()
+      if (value) properties._key = value
+    }
     features.push({ type: 'Feature', geometry: { type: 'Point', coordinates }, properties })
     if (features.length > LAYER_MAX_FEATURES) {
       throw new TabularError(413, `layer has more than ${LAYER_MAX_FEATURES.toLocaleString()} points — over the cap for a point layer`)
@@ -909,12 +947,18 @@ export function featureGeometryOf(
 
 /** Project a parsed table to a GeoJSON FeatureCollection of lines. The same
  *  property allowlist the point projection applies — label + popupFields and
- *  nothing else — and the same reason for it. */
-export function projectLineFeatures(ds: ParsedDataset, block: LineLayerBlock): Omit<InternalLayerLines, 'id' | 'slug' | 'geometry'> {
+ *  nothing else — plus the same `_key` from `rows.keyColumn` (see
+ *  `projectPointFeatures`), and the same reason for all of it. */
+export function projectLineFeatures(
+  ds: ParsedDataset,
+  block: LineLayerBlock,
+  keyColumn?: string | null,
+): Omit<InternalLayerLines, 'id' | 'slug' | 'geometry'> {
   const names = new Set(ds.columns.map(c => c.name))
   for (const key of [block.pathKey, block.labelKey, ...block.popupFields]) {
     if (!names.has(key)) throw new TabularError(415, `layer column "${key}" is not in the file (columns: ${[...names].join(', ')})`)
   }
+  const key = keyColumn && names.has(keyColumn) ? keyColumn : null
   const features: LineFeature[] = []
   const vertices: [number, number][] = []
   let skipped = 0
@@ -937,6 +981,10 @@ export function projectLineFeatures(ds: ParsedDataset, block: LineLayerBlock): O
     }
     const properties: Record<string, string> = { _label: (row[block.labelKey] ?? '').trim() }
     for (const f of block.popupFields) properties[f] = row[f] ?? ''
+    if (key) {
+      const value = (row[key] ?? '').trim()
+      if (value) properties._key = value
+    }
     // One part is a LineString and several are a MultiLineString, so the
     // payload says what it is rather than wrapping every line in a Multi.
     const geometry: LineFeature['geometry'] =
@@ -972,12 +1020,19 @@ export function projectLineFeatures(ds: ParsedDataset, block: LineLayerBlock): O
  * lists them. File order is the point and line rule because their order is
  * the author's; fifty states have one obvious order and it is not the CSV's.
  */
-export function projectStateRows(ds: ParsedDataset, block: StateLayerBlock): Omit<InternalLayerStates, 'id' | 'slug' | 'geometry'> {
+export function projectStateRows(
+  ds: ParsedDataset,
+  block: StateLayerBlock,
+  keyColumn?: string | null,
+): Omit<InternalLayerStates, 'id' | 'slug' | 'geometry'> {
   const names = new Set(ds.columns.map(c => c.name))
   const needed = [block.stateKey, ...(block.labelKey ? [block.labelKey] : []), ...block.popupFields, ...block.detailFields]
   for (const key of needed) {
     if (!names.has(key)) throw new TabularError(415, `layer column "${key}" is not in the file (columns: ${[...names].join(', ')})`)
   }
+  // Same `_key` from `rows.keyColumn` as the point/line projections — see
+  // `projectPointFeatures` — fail-open when the column is not in this file.
+  const rowKey = keyColumn && names.has(keyColumn) ? keyColumn : null
   const byFips = new Map<string, StateFeature>()
   let skipped = 0
   let chars = 0
@@ -990,6 +1045,10 @@ export function projectStateRows(ds: ParsedDataset, block: StateLayerBlock): Omi
     const properties: Record<string, string> = {
       _state: fips,
       _label: (block.labelKey ? row[block.labelKey] ?? '' : '').trim() || stateNameForCode(stateCodeForFips(fips)),
+    }
+    if (rowKey) {
+      const value = (row[rowKey] ?? '').trim()
+      if (value) properties._key = value
     }
     let said = false
     for (const field of [...block.popupFields, ...block.detailFields]) {
@@ -1215,6 +1274,11 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
           popupFields: [],
           detailFields: [],
           width: null,
+          // DW-1: this measure's dataset, by the primary entry's own id — the
+          // pane groups its library list on exactly this, rather than
+          // parsing `~` out of the id a second time on the client.
+          parent: entry.id,
+          origin: 'dataset',
         })
       }
     }
@@ -1275,18 +1339,24 @@ export async function readInternalLayerValues(
   }
   const entry = await getCatalogEntry(slug)
   if (!entry || entry.status !== 'published') throw new TabularError(404, 'not found')
-  const parsed = parseLayerBlock(isPlainObject(entry.meta) ? entry.meta : {})
+  const meta = isPlainObject(entry.meta) ? entry.meta : {}
+  const parsed = parseLayerBlock(meta)
   if ('error' in parsed) throw new TabularError(404, 'not found')
   const { parsed: ds } = await readDataset(slug, parsed.block.file)
   const id = `${INTERNAL_LAYER_ID_PREFIX}${slug}`
+  // DW-2 follow-up: the dataset's declared row key (P16-24), carried onto
+  // every feature as `_key` so the client's row-matching rule does not
+  // depend on that column also being listed in `popupFields`.
+  const declaredRows = parseRowSearch(meta)
+  const keyColumn = 'rows' in declaredRows ? declaredRows.rows?.keyColumn ?? null : null
   if (parsed.block.geometry === 'point') {
-    return { id, slug, geometry: 'point', ...projectPointFeatures(ds, parsed.block) }
+    return { id, slug, geometry: 'point', ...projectPointFeatures(ds, parsed.block, keyColumn) }
   }
   if (parsed.block.geometry === 'line') {
-    return { id, slug, geometry: 'line', ...projectLineFeatures(ds, parsed.block) }
+    return { id, slug, geometry: 'line', ...projectLineFeatures(ds, parsed.block, keyColumn) }
   }
   if (parsed.block.geometry === 'state') {
-    return { id, slug, geometry: 'state', ...projectStateRows(ds, parsed.block) }
+    return { id, slug, geometry: 'state', ...projectStateRows(ds, parsed.block, keyColumn) }
   }
   const { values, count, range } = projectCountyValues(ds, parsed.block)
   return { id, slug, geometry: 'county', values, count, range }

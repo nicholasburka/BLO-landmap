@@ -67,6 +67,8 @@ import {
   type SortDirection,
 } from '@/lib/countyJoin'
 import { mapUrlForLayers, recordUrl, type MapFocus, type MapOrigin } from '@/lib/mapDeepLinks'
+import type { EntityRef } from '@/lib/entityRail'
+import type { MapLayerState } from '@/composables/useMapState'
 import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
@@ -102,6 +104,24 @@ import type { Ref } from 'vue'
 export interface DatasetHostMap {
   canOpen: Ref<boolean>
   open: (options?: { focus?: MapFocus | null }) => void
+  /**
+   * DW-2: whether the host's pane is on screen right now.
+   *
+   * "Focus follows the drawer" is only true while there IS a map to move:
+   * stepping through rows must never *open* a map, and on a host whose pane
+   * lives behind a tab the drawer is often read with the pane shut. A host
+   * that does not pass this gets the old one-way behaviour — its "Show on
+   * map" still works, because that is a press rather than a consequence.
+   */
+  isOpen?: Ref<boolean>
+  /**
+   * DW-2: the host pane's layer state, so the OTHER direction closes: a
+   * marker click (or a pick in the pane's record navigator) writes
+   * `activeEntity`, and this table turns that into its own `?row=`. The
+   * matching rule needs the rows and the schema, both of which live here, so
+   * the host hands over the state rather than the answer.
+   */
+  layers?: MapLayerState
 }
 
 const props = defineProps<{
@@ -286,11 +306,26 @@ async function loadRows(): Promise<void> {
  */
 const rowKey = computed(() => (typeof route.query.row === 'string' ? route.query.row.trim() : ''))
 
+/**
+ * How this table names a row in `?row=`: the declared key column's value, or
+ * the row's position in the file when there is no key column — the same two
+ * rules the search index followed when it built the link.
+ *
+ * DW-2 made this a function rather than a comparison, because the drawer now
+ * WRITES `?row=` as well as reading it: a row click, a Previous, a marker on
+ * the pane all have to produce the key the link form would have produced. A
+ * row whose key cell is empty falls back to its position, so every row has
+ * one — a drawer that could not be opened on some rows would be worse than a
+ * key that is occasionally a position.
+ */
+function rowKeyOf(row: DatasetRow): string {
+  const declared = props.rowKeyColumn ? cellOf(row, props.rowKeyColumn).trim() : ''
+  return declared || String(row._row)
+}
+
 function isLinkedRow(row: DatasetRow): boolean {
   if (!rowKey.value) return false
-  return props.rowKeyColumn
-    ? cellOf(row, props.rowKeyColumn).trim() === rowKey.value
-    : String(row._row) === rowKey.value
+  return rowKeyOf(row) === rowKey.value
 }
 
 /** The linked row, as found on the page in front of the reader. */
@@ -305,6 +340,14 @@ async function scrollToSelectedRow(): Promise<void> {
     ;(el as HTMLElement).scrollIntoView({ block: 'center' })
   }
 }
+
+/**
+ * The row `?row=` names when the page in front of the reader does not hold it
+ * — page 7 of the table, or a sort the link knew nothing about. Carried with
+ * the key it answers for, so a slow fetch cannot open the drawer on a row the
+ * URL has since stopped naming.
+ */
+const fetchedRow = ref<{ key: string; row: DatasetRow } | null>(null)
 
 let linkedRowRequest = 0
 /** Find the linked row: on the page, or asked for by itself. */
@@ -332,7 +375,7 @@ async function resolveLinkedRow(): Promise<void> {
         })
     if (id !== linkedRowRequest) return
     const found = asked.rows.find(isLinkedRow) ?? null
-    if (found) openRow.value = found
+    if (found) fetchedRow.value = { key: rowKey.value, row: found }
   } catch {
     // A stale key, a renamed column, a table that has moved on: the table
     // itself is still the answer, and nothing is marked.
@@ -600,16 +643,107 @@ const chartKind = ref<ChartKind | null>(null)
 
 // --- Row drawer -------------------------------------------------------------------------------
 
-const openRow = ref<DatasetRow | null>(null)
+/**
+ * DW-2: **the open row IS `?row=`.**
+ *
+ * The drawer used to be a local ref and the `?row=` highlight a separate
+ * thing, so one page held two answers to "which row are we on" — a marker
+ * click on the pane reached neither, Previous/Next had nothing to step
+ * through, and a tab switch dropped the drawer while keeping the link. There
+ * is one answer now, and it is in the URL: the drawer, the `row-selected`
+ * highlight, the scroll, the pane's popup and the pane's record navigator all
+ * read and write this one key.
+ *
+ * `replace`, never `push`: opening a row is not a place you navigated to, and
+ * Back must leave the table rather than walk back through every row the
+ * reader looked at.
+ */
+function setRowKey(key: string): void {
+  if (rowKey.value === key) return
+  const query: Record<string, string> = {}
+  for (const [k, v] of Object.entries(route.query)) {
+    if (k !== 'row' && typeof v === 'string') query[k] = v
+  }
+  if (key) query.row = key
+  void router.replace({ query })
+}
+
+/** The row the drawer is showing: the one `?row=` names, found on the page in
+ *  front of the reader or fetched on its own. */
+const openRow = computed<DatasetRow | null>(() => {
+  if (!rowKey.value) return null
+  if (selectedRow.value) return selectedRow.value
+  return fetchedRow.value?.key === rowKey.value ? fetchedRow.value.row : null
+})
 
 function showRow(row: DatasetRow): void {
-  openRow.value = row
+  setRowKey(rowKeyOf(row))
+}
+
+function closeRow(): void {
+  setRowKey('')
+}
+
+// --- Previous / Next (DW-2) --------------------------------------------------
+// A reader comparing rows was closing the drawer, finding the next row in the
+// table and clicking it again. These step through the table AS DRAWN —
+// `shownRows`, so a joined-column sort is the order you see — which is also
+// what makes the keys below mean "the row under this one".
+
+/** Where the open row sits in the table as drawn, or -1 when it is a row
+ *  fetched on its own and not on this page. */
+const openRowIndex = computed(() => {
+  const row = openRow.value
+  if (!row) return -1
+  return shownRows.value.findIndex(r => r._row === row._row)
+})
+
+const prevRow = computed<DatasetRow | null>(() =>
+  openRowIndex.value > 0 ? shownRows.value[openRowIndex.value - 1] : null,
+)
+
+const nextRow = computed<DatasetRow | null>(() =>
+  openRowIndex.value >= 0 && openRowIndex.value < shownRows.value.length - 1
+    ? shownRows.value[openRowIndex.value + 1]
+    : null,
+)
+
+/** Step to a row, scroll included — the `?row=` watcher does the scrolling,
+ *  because a row named by a link and a row stepped to are the same thing. */
+function stepRow(row: DatasetRow | null): void {
+  if (row) showRow(row)
+}
+
+/**
+ * Whose key is this, if not the drawer's?
+ *
+ * A key pressed into a text box is TEXT — the search box, a filter value and
+ * the save-view name all live on this page — and a key pressed on the map is
+ * the MAP's: mapbox-gl pans on the arrows, and the table stays mounted behind
+ * an open pane (DW-5), so this listener is live while a reader is driving the
+ * canvas.
+ */
+function keyBelongsElsewhere(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el || typeof el.tagName !== 'string') return false
+  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true
+  if (el.isContentEditable === true) return true
+  return typeof el.closest === 'function' && !!el.closest('.map-pane')
 }
 
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
-    openRow.value = null
+    closeRow()
     filterColumn.value = null
+    return
+  }
+  if (!openRow.value || keyBelongsElsewhere(e.target)) return
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    stepRow(nextRow.value)
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    stepRow(prevRow.value)
   }
 }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -886,19 +1020,132 @@ watch(
 const paneTitle = computed(() => schema.value?.layer?.name ?? '')
 
 /**
- * MW-2: the one RECORD an open row is, when there is a record to be.
+ * MW-2: the layer whose records this table's rows ARE.
  *
- * Only a point layer has records on the map — a county layer's row is a
- * county, which the whole subset already covers — and only a labelled one can
- * be found among its features, because the label is what the GeoJSON carries.
+ * A county layer's row is a county, which the whole subset already covers, so
+ * it has no records to focus; a point or a line has one per row, found among
+ * the layer's features by the label the GeoJSON carries. DW-2 added `line`:
+ * `focusEntity` frames a line rather than flying to it, which has been true
+ * since P7-3 — this read `=== 'point'`, so a transmission corridor's row had
+ * no "Show on map" at all even though the pane could show it perfectly well.
  */
-const rowFocus = computed<MapFocus | null>(() => {
+const RECORD_GEOMETRIES: readonly string[] = ['point', 'line']
+
+const recordLayer = computed(() => {
   const layer = schema.value?.layer
+  if (!layer || !layer.labelKey || !RECORD_GEOMETRIES.includes(layer.geometry)) return null
+  return { id: layer.id, labelKey: layer.labelKey }
+})
+
+/** MW-2: the one RECORD an open row is, when there is a record to be. */
+const rowFocus = computed<MapFocus | null>(() => {
+  const layer = recordLayer.value
   const row = openRow.value
-  if (!layer || !row || layer.geometry !== 'point' || !layer.labelKey) return null
+  if (!layer || !row) return null
   const label = cellOf(row, layer.labelKey)
   return label ? { layerId: layer.id, label } : null
 })
+
+// --- One selection: the drawer and the map (DW-2) ----------------------------
+//
+// Before this, a row reached the map and nothing came back: a marker click
+// wrote `activeEntity`, which only the public map's `EntityRail` ever read.
+// The two directions are wired here, around the one key (`?row=`), with one
+// guard between them.
+
+/** Which pane this page's rows are shown on, and whether it is on screen:
+ *  the host's when one was handed down, else this page's own. */
+const paneIsOpen = computed(() =>
+  hostMapDelegate.value ? !!hostMapDelegate.value.isOpen?.value : map.isOpen.value,
+)
+
+const paneLayers = computed<MapLayerState | null>(() =>
+  hostMapDelegate.value ? hostMapDelegate.value.layers ?? null : map.state.layers,
+)
+
+/**
+ * The `?row=` whose record the map has already been sent to.
+ *
+ * The loop guard, and it is one variable because both directions are the same
+ * fact: a focus pushed FROM `?row=` must not come back as a `?row=` write,
+ * and a `?row=` read OFF the map must not fly the map to where it already is.
+ * Whoever moves first records the key; the other side sees it and stops.
+ */
+let focusedRowKey = ''
+
+function openPaneOn(focus: MapFocus): void {
+  if (hostMapDelegate.value) hostMapDelegate.value.open({ focus })
+  else map.open({ focus })
+}
+
+/**
+ * Focus follows the drawer: a change of `?row=` moves the pane's popup.
+ *
+ * Only while there IS a pane on screen — stepping through rows must not open
+ * a map nobody asked for, and on a host whose pane lives behind a tab the
+ * drawer is usually read with the map shut. `rowFocus` is watched as well as
+ * the key so that a URL naming a row on a page whose schema has not landed
+ * yet still focuses once it does.
+ */
+watch([rowKey, rowFocus], () => {
+  if (!paneIsOpen.value || !rowKey.value) return
+  const focus = rowFocus.value
+  if (!focus || rowKey.value === focusedRowKey) return
+  focusedRowKey = rowKey.value
+  openPaneOn(focus)
+})
+
+/**
+ * DW-2: the pane's focused record → `?row=`.
+ *
+ * The matching rule, and it is three rules because the GeoJSON a feature
+ * layer is drawn from is a PROJECTION of the table: the server puts the
+ * label column plus the layer's `popupFields` on each feature and nothing
+ * else (`projectPointFeatures`), so the row key was on the feature only when
+ * the manifest happened to list that column — until the DW-2 follow-up gave
+ * the server its own, unconditional carrier.
+ *
+ *  1. `_key`, which the server now sets from the dataset's declared
+ *     `rows.keyColumn` on every feature (P16-24), independent of
+ *     `popupFields` — exact, and works for a row that is not on the page in
+ *     front of the reader.
+ *  2. Otherwise the declared key column, when the feature carries it because
+ *     the manifest also listed it as a popup field — exact, same reach.
+ *  3. Otherwise the label: `_label` IS the layer's label column, so the row
+ *     that column names is the row — and the ROW is what knows its key (it
+ *     may be a position in the file). Limited to the rows on screen, which is
+ *     what the map is showing anyway.
+ */
+function rowKeyForEntity(entity: EntityRef): string {
+  const layer = recordLayer.value
+  const layers = paneLayers.value
+  if (!layer || !layers || entity.layerId !== layer.id) return ''
+  const properties = layers.pointData.value[entity.layerId]?.features[entity.index]?.properties
+  if (!properties) return ''
+  const carriedKey = String(properties._key ?? '').trim()
+  if (carriedKey) return carriedKey
+  if (props.rowKeyColumn) {
+    const carried = String(properties[props.rowKeyColumn] ?? '').trim()
+    if (carried) return carried
+  }
+  const label = String(properties._label ?? '').trim()
+  if (!label) return ''
+  const row = shownRows.value.find(r => cellOf(r, layer.labelKey).trim() === label)
+  return row ? rowKeyOf(row) : ''
+}
+
+watch(
+  () => paneLayers.value?.activeEntity.value ?? null,
+  entity => {
+    if (!entity) return
+    const key = rowKeyForEntity(entity)
+    if (!key || key === rowKey.value) return
+    // The map is already on this record, so the watcher above must not send
+    // it there a second time.
+    focusedRowKey = key
+    setRowKey(key)
+  },
+)
 
 /**
  * MW-2: open the pane ON this row.
@@ -912,8 +1159,8 @@ const rowFocus = computed<MapFocus | null>(() => {
 function showRowOnMap(): void {
   const focus = rowFocus.value
   if (!focus) return
-  if (hostMapDelegate.value) hostMapDelegate.value.open({ focus })
-  else map.open({ focus })
+  focusedRowKey = rowKey.value
+  openPaneOn(focus)
 }
 
 /** What the pane is framed on — the fidelity claim, said out loud, because
@@ -1563,6 +1810,7 @@ function recordHref(row: DatasetRow): string | null {
         :expanded="map.expanded.value"
         :title="paneTitle"
         :note="paneNote"
+        :address-search="!!internalUser"
         label="These rows on the map"
         @close="map.close()"
         @expand="map.expand()"
@@ -1585,7 +1833,31 @@ function recordHref(row: DatasetRow): string | null {
       <span class="sheet-handle" aria-hidden="true"></span>
       <div class="drawer-head">
         <strong>Row {{ openRow._row + 1 }}</strong>
-        <button type="button" class="tool-btn touch-target" aria-label="Close row details" data-testid="row-drawer-close" @click="openRow = null">
+        <!-- DW-2: through the rows without closing the drawer. Table order,
+             so these mean "the row above / below the one you can see". -->
+        <span class="drawer-steps">
+          <button
+            type="button"
+            class="blo-act touch-target"
+            data-testid="row-prev"
+            :disabled="!prevRow"
+            aria-label="Previous row"
+            @click="stepRow(prevRow)"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            class="blo-act touch-target"
+            data-testid="row-next"
+            :disabled="!nextRow"
+            aria-label="Next row"
+            @click="stepRow(nextRow)"
+          >
+            Next
+          </button>
+        </span>
+        <button type="button" class="tool-btn touch-target" aria-label="Close row details" data-testid="row-drawer-close" @click="closeRow()">
           Close
         </button>
       </div>
@@ -2365,7 +2637,16 @@ td.type-number {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
+}
+
+/* DW-2: Previous / Next sit between the row number and the Close, so the
+   three controls read left to right as "which row · move · leave". */
+.drawer-steps {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .drawer-fields {

@@ -355,6 +355,54 @@ proxy gives up at ~28 s with a **504 while the server finishes anyway**
 (`running` → `done` with `indexed`, or `failed` with `error`). A start while a
 run is in flight joins it rather than doubling the work.
 
+The same limit cuts long **chat** streams: a 40 s turn finishes on the server
+and is saved to the thread, but the browser's stream ends before the final
+event and the page said "The answer stopped before it finished" (2026-12-08).
+The client now recovers — "Still answering…" and a poll of the saved thread —
+but the real fix is to stop proxying: `api.blacklandownership.com` (CNAME at
+GoDaddy → the Railway target shown under the service's Custom Domains; added
+2026-12-08) is the same site as `map.`, so the SameSite=Lax session cookie
+rides along with no cookie-domain setting. Then set Netlify `VITE_API_URL` to
+`https://api.blacklandownership.com` with "Clear cache and deploy site", and
+`TRUST_PROXY_HOPS=1` on Railway (one hop without Netlify). `OAUTH_ISSUER`
+stays on the railway.app host — MCP clients were registered against it.
+
+### Filling in missing dates before you push (DW-7)
+
+`npm run library -- dates --dir <tree> [--apply]` reads every shaped manifest
+(`datasets` and `sources`) and reports, per entry: the stated `dates.covers` /
+`published` / `fetched`, `layer.year`, any date-shaped text found in
+`lineage`/`description`/`source.replication.slices[].fetchedAt`, and what
+`--apply` would write. It never overwrites a stated value.
+
+```bash
+cd server
+npm run library -- dates --dir <tree>            # report only — read it first
+npm run library -- dates --dir <tree> --apply     # writes, then prints what it wrote
+npm run library -- status --dir <tree>            # "Changed" must be EXACTLY the manifests just written
+npm run library -- push --dir <tree>              # reindexes production when the two §RI-1..4 variables are set
+```
+
+`--apply` writes only three things, and only into an ABSENT field:
+
+- `dates.covers` from `layer.year`, when there is a layer block;
+- `dates.fetched` from the newest `source.replication.slices[].fetchedAt`;
+- `dates.published`, ONLY from a single unambiguous publish/release/as-of/
+  archived date in the text — never a guess. A recognised federal slug
+  (the `FEDERAL_DATES` table in `server/src/cli/dates.ts`) fills in a
+  hand-checked date instead wherever the generic rule cannot derive one.
+
+`published` is the field this pass barely moves — as of 2026-12-08 it filled
+on exactly 1 of 58 shaped manifests (the one with a federal `published`
+entry). That is expected, not a bug: a release date is never IN the bytes
+(§0's rule, restated for this field specifically), so most rows stay in the
+report's "Needs a human" list for `published` even after `--apply` has run.
+`covers` and `fetched` do much better, because both are facts the manifest
+can already prove to itself.
+
+Run `status` right after `--apply` and read it the §1 way: "Changed" must be
+exactly the manifests the table said it wrote, nothing else.
+
 ### Railway
 
 `railway run` executes **locally** with prod env injected, so

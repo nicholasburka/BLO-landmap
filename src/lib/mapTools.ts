@@ -8,6 +8,7 @@
 
 import type mapboxgl from 'mapbox-gl'
 import { findCounty, type CountyLookup } from './countyLookup'
+import type { EntityRef } from './entityRail'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 
 export interface LayerSelection {
@@ -78,6 +79,18 @@ export interface ToolContext {
    *  point). Resolves to a short status line, or null when the id is unknown
    *  in this session. */
   showLayer?: (layerId: string, on: boolean) => Promise<string | null>
+  /**
+   * DW-3: go to one RECORD of a drawn layer — fly to it (or frame it, for a
+   * line or a state) and open its popup.
+   *
+   * The record navigator lives in a host's pane overlay, not inside the
+   * canvas, so the row it was clicked on has to reach the map through the
+   * context the canvas already emits. `Map.vue` still calls the canvas's own
+   * `focusEntity` through its template ref — it has one — and optional here
+   * for the same reason `showLayer` is: the public map builds its context by
+   * hand and answers only the tools its chrome can answer for.
+   */
+  focusEntity?: (target: EntityRef) => void
 }
 
 /** Anthropic tool definitions passed to Claude */

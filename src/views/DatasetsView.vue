@@ -41,6 +41,13 @@
  * rule. The existing attention queues scoped to a set ARE the progress: there
  * is deliberately no second vocabulary for "this member needs work".
  *
+ * DW-8/DW-9 added WHEN: a row's `when` text ("Data from 2019–2023" / "As of
+ * October 2026") on the meta line, a Covers chip row bucketed on its END year
+ * (this year and the two before it, five-year bands down to 2020, Older,
+ * Unknown), and an "Ordered by" control beside Grouped by that sorts the same
+ * rows newest-first instead of regrouping them — the one control on this page
+ * that is a sort rather than a filter, and so is not a chip and leaves no pill.
+ *
  * Every filter and the grouping ride in the URL, so any view of this page is
  * a link somebody can be sent. `group` is written even when it is the default:
  * without it, a colleague whose browser remembers "Topic" would open the link
@@ -109,6 +116,7 @@ import {
 import { topicForLayerCategory, topicLabel } from '@/config/taxonomy'
 import { MAP_BADGE, OUR_ARCHIVE_LABEL, PUBLIC_MAP_LABEL, ROW_LABELS, WHERE_CHOICES, whereLabel, type WhereId } from '@/config/browseLabels'
 import { friendlyError } from '@/lib/errors'
+import { coversBucketId, coversBuckets, coversEndYear, coversLabel, layerDatesOf, publishedLabel, resolveDates } from '@/lib/dataDates'
 
 /** How this browser remembers the grouping you last chose. */
 const GROUP_KEY = 'blo:datasets-group'
@@ -121,6 +129,17 @@ const GROUPS = [
 ]
 const GROUP_IDS = GROUPS.map(g => g.id)
 const DEFAULT_GROUP = 'organization'
+
+/**
+ * DW-9: the result order, beside the grouping. `''` is today's behaviour
+ * (catalog order) and is the one value `browseQuery` never writes, so a
+ * plain visit to the page has no `order=` in its URL.
+ */
+const ORDER_OPTIONS = [
+  { id: '', label: 'Catalog order' },
+  { id: 'newest', label: 'Newest data first' },
+]
+const ORDER_IDS = ORDER_OPTIONS.map(o => o.id)
 
 /** What a row is, whatever it came from. */
 interface DatasetRow {
@@ -139,6 +158,11 @@ interface DatasetRow {
   topicLabel: string
   shape: string
   shapeLabel: string
+  /** DW-1: how many other county measures this row's layer draws — the
+   *  "+N measures" on the meta line, after the Type segment. 0 for a row
+   *  with no layer block, no county geometry, or no extra measures — the
+   *  pane's nested disclosure reads the same number off the same field. */
+  measureCount: number
   /**
    * P6-19: where it applies, and the values its filter compares.
    *
@@ -151,6 +175,19 @@ interface DatasetRow {
   /** Where it applies, for the meta line: "National", "Georgia", "Several states". */
   coverageLabel: string
   coverageKeys: string[]
+  /**
+   * DW-8: when the data is from — `coversLabel`'s "Data from 2019–2023" /
+   * "As of October 2026", falling back to `publishedLabel` for a row whose
+   * only date is a release date. '' when the row says nothing at all, which
+   * stays common: dates are still filling in across the catalog (DW-7).
+   */
+  when: string
+  /**
+   * DW-9: the END year of the `when` period — null for an unknown row. The
+   * Covers facet buckets on this and "Newest data first" sorts on it; the
+   * text in `when` is for a reader, this is for the filter and the sort.
+   */
+  coversYear: number | null
   /**
    * P7-1: the working sets this row is in, and the ids its filter compares.
    *
@@ -219,7 +256,15 @@ const type = ref('')
 const coverage = ref('')
 /** P7-1: one working set's members, or `none` for the datasets no set names. */
 const workingSet = ref('')
+/** DW-9: one Covers bucket id (`coversBuckets`'/`coversBucketId`'s ids), or
+ *  `none` for a row with no covers date at all. */
+const covers = ref('')
 const group = ref(DEFAULT_GROUP)
+/** DW-9: '' is catalog order (today's behaviour); 'newest' sorts by
+ *  `coversYear` descending before grouping. Not remembered per browser —
+ *  only the grouping is (Nick asked for that one; this ticket does not
+ *  extend it). */
+const order = ref('')
 /** P6-5: not a chip — a link. The attention panel's rows open this page
  *  narrowed to one queue, and the only way out of it is Clear. */
 const attention = ref('')
@@ -234,6 +279,12 @@ function rowForEntry(entry: CatalogEntry): DatasetRow {
   const organizationLabel = organizationLabelOf(entry)
   const topicId = topicOf(entry) ?? ''
   const shape = shapeOf(entry)
+  // DW-8/DW-9: `covers` first — "Data from …" / "As of …" is the period the
+  // data describes — and `published` only when there is no covers date at
+  // all, so a row with just a release date still says something about when
+  // it is from.
+  const dates = resolveDates(entry.dates)
+  const when = coversLabel(dates.covers) || publishedLabel(dates.published)
   return {
     key: `${entry.kind}:${entry.slug}`,
     title: entry.title,
@@ -247,9 +298,12 @@ function rowForEntry(entry: CatalogEntry): DatasetRow {
     topicLabel: topicLabelOf(entry),
     shape,
     shapeLabel: shapeLabelOf(entry),
+    measureCount: entry.measureCount ?? 0,
     coverage: coverageOf(entry),
     coverageLabel: coverageGroupOf(entry).id ? coverageGroupOf(entry).label : '',
     coverageKeys: coverageKeysOf(entry),
+    when,
+    coversYear: coversEndYear(dates.covers),
     workingSets: workingSetKeysOf(entry.slug, workingSets.value),
     workingSetIds: workingSetIdsOf(entry.slug, workingSets.value),
     line: entry.readiness ? readinessLine(entry.readiness) : '',
@@ -282,6 +336,10 @@ function rowForLayer(layer: ReturnType<typeof publicLayers>[number]): DatasetRow
   const organizationLabel = layerOrganizationLabel(layer)
   const topicId = topicForLayerCategory(layer.category) ?? ''
   const shapeLabel = publicLayerShapeLabel()
+  // DW-8: a registry layer's `year` IS the period it describes (`layerDatesOf`'s
+  // fallback), so every public layer gets a "Data from …" with no data entry.
+  const dates = layerDatesOf(layer)
+  const when = coversLabel(dates.covers) || publishedLabel(dates.published)
   return {
     key: `layer:${layer.id}`,
     title: layer.name,
@@ -295,10 +353,15 @@ function rowForLayer(layer: ReturnType<typeof publicLayers>[number]): DatasetRow
     topicLabel: topicId ? topicLabel(topicId) : '',
     shape: PUBLIC_LAYER_SHAPE,
     shapeLabel,
+    // A registry layer has no `measures` of its own — the public map scores
+    // it as one layer, with nothing nested under it.
+    measureCount: 0,
     // P6-19 rule 5: a county value for every county in the country.
     coverage: PUBLIC_LAYER_COVERAGE,
     coverageLabel: PUBLIC_LAYER_COVERAGE.label,
     coverageKeys: coverageKeysOf({ coverage: PUBLIC_LAYER_COVERAGE }),
+    when,
+    coversYear: coversEndYear(dates.covers),
     // A registry layer has no catalog slug, so it is in no set — and it is
     // found by the "In no working set" chip, like any uncurated dataset.
     workingSets: workingSetKeysOf('', workingSets.value),
@@ -349,10 +412,30 @@ function passes(row: DatasetRow, skip: string): boolean {
   if (skip !== 'coverage' && !matchesAnyFilter(row.coverageKeys, coverage.value)) return false
   // P7-1: ANY of the sets the row is in, counted off the same values.
   if (skip !== 'workingSet' && !matchesAnyFilter(row.workingSetIds, workingSet.value)) return false
+  // DW-9: one bucket, the same convention as every other single-valued row.
+  if (skip !== 'covers' && !matchesFilter(byCovers(row).id, covers.value)) return false
   return true
 }
 
 const visibleRows = computed(() => allRows.value.filter(row => passes(row, '')))
+
+/**
+ * DW-9: "Newest data first" — a stable sort by `coversYear` descending,
+ * unknown last, applied BEFORE grouping so a group's own rows read
+ * newest-first too. `Array.prototype.sort` has been a stable sort since
+ * ES2019, which is what "ties keep catalog order" relies on: two rows with
+ * the same year, or both unknown, come back in the order `visibleRows`
+ * already had them.
+ */
+const orderedRows = computed(() => {
+  if (order.value !== 'newest') return visibleRows.value
+  return [...visibleRows.value].sort((a, b) => {
+    if (a.coversYear === b.coversYear) return 0
+    if (a.coversYear === null) return 1
+    if (b.coversYear === null) return -1
+    return b.coversYear - a.coversYear
+  })
+})
 
 /**
  * The publisher a row is filed under (P6-25).
@@ -386,11 +469,28 @@ const byCoverage = (row: DatasetRow): GroupKey[] => coverageChipsOf(row)
 const byWorkingSet = (row: DatasetRow): GroupKey[] => row.workingSets
 const byGeography = (row: DatasetRow): GroupKey => coverageGroupOf(row)
 
+/**
+ * DW-9: the current year, read once per load — not per row, and not read
+ * directly in `coversBuckets`/`coversBucketId`, so a test can pin it. The
+ * Covers row's buckets are fixed for the life of the page: a visit spanning
+ * midnight on New Year's Eve is not a case worth chasing.
+ */
+const now = new Date().getFullYear()
+const coversBucketList = coversBuckets(now)
+
+/** DW-9: which Covers bucket a row is under — `''`, the shared "no value"
+ *  convention, for a row with no covers date at all. */
+function byCovers(row: DatasetRow): GroupKey {
+  const id = coversBucketId(row.coversYear, now)
+  if (!id) return { id: '', label: 'Unknown' }
+  return { id, label: coversBucketList.find(b => b.id === id)?.label ?? id }
+}
+
 const groupKeyOf = computed(() =>
   group.value === 'topic' ? byTopic : group.value === 'type' ? byType : group.value === 'geography' ? byGeography : byOrganization,
 )
 
-const groups = computed(() => groupRows(visibleRows.value, groupKeyOf.value))
+const groups = computed(() => groupRows(orderedRows.value, groupKeyOf.value))
 
 const readinessFacets = computed(() => {
   const rows = allRows.value.filter(row => passes(row, 'readiness'))
@@ -407,6 +507,26 @@ const typeFacets = computed(() => facetsFor(allRows.value, allRows.value.filter(
 const coverageFacets = computed(() =>
   facetsFor(allRows.value, allRows.value.filter(row => passes(row, 'coverage')), byCoverage, coverage.value),
 )
+/**
+ * DW-9. NOT `facetsFor` — the Covers row is an ORDINAL axis (newest to
+ * oldest), not a nominal one, so it does not take `facetsFor`'s
+ * count-then-name order. Every year bucket shows regardless of its count,
+ * same as a date-range picker would; only the empty "Unknown" bucket follows
+ * the other rows' rule (via `FilterChips`'s own `offered`) of showing only
+ * while it is the chosen value.
+ */
+const coversFacets = computed<Facet[]>(() => {
+  const rows = allRows.value.filter(row => passes(row, 'covers'))
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    const id = byCovers(row).id
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return [
+    ...coversBucketList.map(bucket => ({ id: bucket.id, label: bucket.label, count: counts.get(bucket.id) ?? 0 })),
+    { id: '', label: 'Unknown', count: counts.get('') ?? 0 },
+  ]
+})
 /** P7-1. `facetsFor` keeps the chosen chip visible at its true count of 0,
  *  which matters more here than anywhere: a set whose last member was just
  *  filed out from under the other filters must still be un-narrowable. */
@@ -460,7 +580,7 @@ const showNeedsALook = computed(() => isNeedsALookKey(attention.value))
 const showDetails = computed(() => detailsOn.value || !!attention.value)
 
 /** How many rows the fold hides — the working-set row only exists with a set. */
-const hiddenRowCount = computed(() => 3 + (workingSets.value.length ? 1 : 0))
+const hiddenRowCount = computed(() => 4 + (workingSets.value.length ? 1 : 0))
 
 /** The chosen value's own words, for the summary pill. */
 function labelFor(facets: Facet[], value: string): string {
@@ -478,6 +598,7 @@ const activePills = computed(() => {
   if (topic.value) pills.push({ key: 'topic', label: labelFor(topicFacets.value, topic.value), clear: () => (topic.value = '') })
   if (type.value) pills.push({ key: 'type', label: labelFor(typeFacets.value, type.value), clear: () => (type.value = '') })
   if (coverage.value) pills.push({ key: 'coverage', label: labelFor(coverageFacets.value, coverage.value), clear: () => (coverage.value = '') })
+  if (covers.value) pills.push({ key: 'covers', label: labelFor(coversFacets.value, covers.value), clear: () => (covers.value = '') })
   if (workingSet.value) {
     pills.push({ key: 'workingSet', label: labelFor(workingSetFacets.value, workingSet.value), clear: () => (workingSet.value = '') })
   }
@@ -493,6 +614,7 @@ const hasFilters = computed(
       topic.value ||
       type.value ||
       coverage.value ||
+      covers.value ||
       workingSet.value ||
       attention.value
     ),
@@ -505,6 +627,7 @@ function clearFilters(): void {
   topic.value = ''
   type.value = ''
   coverage.value = ''
+  covers.value = ''
   workingSet.value = ''
   attention.value = ''
 }
@@ -523,15 +646,22 @@ function applyRoute(): void {
   // P6-19: `state=GA` is the server's and MCP's spelling of the same filter,
   // honoured here so a link from the chat opens the page it describes.
   coverage.value = queryValue(route.query, 'coverage') || queryValue(route.query, 'state')
+  // DW-9: the Covers row lives in the fold too, so a link naming it has to
+  // open the fold the same way a publisher or a type chip already does.
+  covers.value = queryValue(route.query, 'covers')
   workingSet.value = queryValue(route.query, 'workingSet')
   attention.value = queryValue(route.query, 'attention')
-  if (organization.value || type.value || coverage.value || workingSet.value) moreOpen.value = true
+  if (organization.value || type.value || coverage.value || covers.value || workingSet.value) moreOpen.value = true
   group.value = resolveChoice(
     queryValue(route.query, 'group'),
     readStoredChoice(GROUP_KEY, GROUP_IDS, DEFAULT_GROUP),
     GROUP_IDS,
     DEFAULT_GROUP,
   )
+  // DW-9: a link wins, like every other filter — but only a recognised value;
+  // anything else is today's catalog order rather than a silent 404.
+  const fromUrl = queryValue(route.query, 'order')
+  order.value = ORDER_IDS.includes(fromUrl) ? fromUrl : ''
 }
 
 applyRoute()
@@ -539,7 +669,7 @@ watch(() => route.query, applyRoute)
 
 // Writing back is `replace`, not `push`: narrowing a list is not a place in
 // history, and a Back press should leave the page rather than undo a chip.
-watch([q, readiness, organization, topic, type, coverage, workingSet, attention, group], () => {
+watch([q, readiness, organization, topic, type, coverage, covers, workingSet, attention, group, order], () => {
   void router.replace({
     query: browseQuery({
       q: q.value,
@@ -548,9 +678,11 @@ watch([q, readiness, organization, topic, type, coverage, workingSet, attention,
       topic: topic.value,
       type: type.value,
       coverage: coverage.value,
+      covers: covers.value,
       workingSet: workingSet.value,
       attention: attention.value,
       group: group.value,
+      order: order.value,
     }),
   })
 })
@@ -560,6 +692,12 @@ watch([q, readiness, organization, topic, type, coverage, workingSet, attention,
 function pickGroup(next: string): void {
   group.value = next
   writeStoredChoice(GROUP_KEY, next)
+}
+
+/** DW-9: not remembered — only the grouping is. A link that names an order
+ *  is a visit to read it that way, same as every other filter. */
+function pickOrder(next: string): void {
+  order.value = ORDER_IDS.includes(next) ? next : ''
 }
 
 // --- Loading -----------------------------------------------------------------
@@ -653,6 +791,15 @@ onMounted(load)
           label="Filter by geography"
           data-testid="coverage-chips"
         />
+        <!-- DW-9: when the data is FROM, not when it was fetched — newest
+             three years, then five-year bands down to 2020, then Older. -->
+        <FilterChips
+          v-model="covers"
+          :facets="coversFacets"
+          :heading="ROW_LABELS.covers"
+          label="Filter by when the data is from"
+          data-testid="covers-chips"
+        />
         <!-- P7-1. Only drawn once there is a set to press: a chip row offering
              nothing but "All" is a control that does nothing. -->
         <FilterChips
@@ -696,7 +843,16 @@ onMounted(load)
         <span class="result-count blo-type-meta" data-testid="result-count">
           {{ visibleRows.length }} {{ visibleRows.length === 1 ? 'dataset' : 'datasets' }}
         </span>
-        <GroupBy :model-value="group" :options="GROUPS" label="Group the datasets by" @update:model-value="pickGroup" />
+        <GroupBy
+          :model-value="group"
+          :options="GROUPS"
+          label="Group the datasets by"
+          :order="order"
+          :order-options="ORDER_OPTIONS"
+          order-label="Order the datasets by"
+          @update:model-value="pickGroup"
+          @update:order="pickOrder"
+        />
         <button type="button" class="blo-act details-toggle" :aria-pressed="showDetails" data-testid="details-toggle" @click="detailsOn = !detailsOn">
           {{ showDetails ? 'Hide details' : 'Show details' }}
         </button>
@@ -753,8 +909,14 @@ onMounted(load)
             <p class="row-meta-line blo-type-meta">
               <span v-if="row.organizationLabel" data-testid="row-organization">{{ row.organizationLabel }}</span>
               <span v-if="row.shapeLabel" data-testid="row-type">{{ row.shapeLabel }}</span>
+              <!-- DW-1: the pane's library list nests these as measures; the
+                   same count, read here as "+N measures". -->
+              <span v-if="row.measureCount > 0" data-testid="row-measures">+{{ row.measureCount }} measures</span>
               <span v-if="row.topicLabel" data-testid="row-topic">{{ row.topicLabel }}</span>
               <span v-if="row.coverageLabel" data-testid="row-coverage">{{ row.coverageLabel }}</span>
+              <!-- DW-8: "Data from 2019–2023" / "As of October 2026" — nothing
+                   when the row has no date signal at all. -->
+              <span v-if="row.when" data-testid="row-when">{{ row.when }}</span>
             </p>
             <!-- The housekeeping: what the library can do with it, and which
                  fields nobody has filled. Behind "Show details", or on in a

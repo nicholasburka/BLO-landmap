@@ -16,6 +16,17 @@ const props = defineProps<{
   active: EntityRef | null
   /** True while a toggled layer's features are still downloading. */
   loading?: boolean
+  /**
+   * DW-3: this rail is inside a map pane's `navigator` slot rather than over
+   * the public map.
+   *
+   * The only thing that changes is the box: the public map's rail is `fixed`
+   * to the window because it is one of several panels floating over a
+   * full-screen canvas, and a pane's canvas is a few hundred pixels inside a
+   * page. The slot owns the placement (top-right of the canvas, capped,
+   * hidden below the pane's own breakpoint), so this gives up its own.
+   */
+  embedded?: boolean
 }>()
 
 /** Mobile: the rail is a bottom sheet; tapping the header collapses it to a strip. */
@@ -118,7 +129,7 @@ watch(
   <aside
     v-if="visible"
     class="entity-rail blo-panel blo-panel--primary"
-    :class="{ 'entity-rail--collapsed': collapsed }"
+    :class="{ 'entity-rail--collapsed': collapsed, 'entity-rail--embedded': embedded }"
     role="complementary"
     aria-label="Overlay layer entities"
     data-testid="entity-rail"
@@ -192,6 +203,17 @@ watch(
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
   border-radius: 12px;
   animation: entity-rail-slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* DW-3: inside a pane's `navigator` slot. The slot is already an absolutely
+   positioned box in the corner of the canvas, so the rail fills it instead of
+   pinning itself to the window — and does not slide in, because the panel it
+   is in has only just appeared. */
+.entity-rail--embedded {
+  position: static;
+  width: auto;
+  max-height: 100%;
+  animation: none;
 }
 
 @keyframes entity-rail-slide-in {

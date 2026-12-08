@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
+  coversBucketId,
+  coversBuckets,
+  coversEndYear,
   coversLabel,
   dataDateLabel,
   isDataDate,
@@ -241,5 +244,102 @@ describe('dates as federal data actually ships them', () => {
     // day-precision sentinels are refused.
     expect(normalizeDataDate('1900')).toBe('1900')
     expect(normalizeDataDate('1899/1900')).toBe('1899/1900')
+  })
+})
+
+/**
+ * DW-8/DW-9: `coversYear` is the END year of a `covers` value — the fact the
+ * Datasets browser sorts "Newest data first" by and buckets its Covers row
+ * on.
+ */
+describe('coversEndYear — the year a covers period ends in', () => {
+  it('reads a bare year', () => {
+    expect(coversEndYear('2023')).toBe(2023)
+  })
+
+  it('reads a year-month', () => {
+    expect(coversEndYear('2026-11')).toBe(2026)
+  })
+
+  it('reads a year-month-day', () => {
+    expect(coversEndYear('2026-11-22')).toBe(2026)
+  })
+
+  it('reads the END of an A/B period', () => {
+    expect(coversEndYear('2019/2023')).toBe(2023)
+    expect(coversEndYear('2019-01/2023-12')).toBe(2023)
+  })
+
+  it('answers null when there is nothing to read', () => {
+    expect(coversEndYear('')).toBe(null)
+    expect(coversEndYear('whenever')).toBe(null)
+  })
+})
+
+/**
+ * DW-9: the Covers filter row's buckets. `now` is always passed in — these
+ * tests are not tied to the day they run.
+ */
+describe('coversBuckets — the Covers row, newest first', () => {
+  it('for 2026: this year and the two before it, one band down to 2020, then Older', () => {
+    expect(coversBuckets(2026)).toEqual([
+      { id: '2026', label: '2026' },
+      { id: '2025', label: '2025' },
+      { id: '2024', label: '2024' },
+      { id: '2020-2023', label: '2020–2023' },
+      { id: 'older', label: 'Older' },
+    ])
+  })
+
+  it('makes a second five-year band once the first reaches further back', () => {
+    // now=2032: singles are 2032/2031/2030, so the bands start at 2029 and
+    // must still land on the 2020 floor — two bands, the first a full five
+    // years, the second clipped.
+    expect(coversBuckets(2032)).toEqual([
+      { id: '2032', label: '2032' },
+      { id: '2031', label: '2031' },
+      { id: '2030', label: '2030' },
+      { id: '2025-2029', label: '2025–2029' },
+      { id: '2020-2024', label: '2020–2024' },
+      { id: 'older', label: 'Older' },
+    ])
+  })
+
+  it('offers no band at all when the singles already reach the floor', () => {
+    // now=2022: singles are 2022/2021/2020, already at the 2020 floor.
+    expect(coversBuckets(2022)).toEqual([
+      { id: '2022', label: '2022' },
+      { id: '2021', label: '2021' },
+      { id: '2020', label: '2020' },
+      { id: 'older', label: 'Older' },
+    ])
+  })
+})
+
+describe('coversBucketId — which bucket a year falls under', () => {
+  const now = 2026
+
+  it('puts a year in its own single', () => {
+    expect(coversBucketId(2026, now)).toBe('2026')
+    expect(coversBucketId(2025, now)).toBe('2025')
+    expect(coversBucketId(2024, now)).toBe('2024')
+  })
+
+  it('folds a future or clock-skewed year into the current year’s single', () => {
+    expect(coversBucketId(2027, now)).toBe('2026')
+  })
+
+  it('puts a year in the band that contains it', () => {
+    expect(coversBucketId(2023, now)).toBe('2020-2023')
+    expect(coversBucketId(2020, now)).toBe('2020-2023')
+  })
+
+  it('puts anything before the floor in Older', () => {
+    expect(coversBucketId(2019, now)).toBe('older')
+    expect(coversBucketId(1960, now)).toBe('older')
+  })
+
+  it('answers the empty bucket for no year at all, same convention as every other row', () => {
+    expect(coversBucketId(null, now)).toBe('')
   })
 })

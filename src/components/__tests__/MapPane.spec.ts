@@ -17,10 +17,11 @@ vi.mock('mapbox-gl', () => mapboxStubModule())
 
 import MapPane from '../MapPane.vue'
 import MapCanvas from '@/components/MapCanvas.vue'
+import MapAddressSearch from '@/components/MapAddressSearch.vue'
 import { useMapState, type MapState } from '@/composables/useMapState'
 import { resetCountyDataCache } from '@/composables/useMapData'
-import { stubCountyDataFetch } from '@/testing/countyData'
-import { readStyles, ruleFor } from '@/testing/sfcStyles'
+import { stubCountyDataFetch, COUNTY_GEOMETRY } from '@/testing/countyData'
+import { mediaBlock, readStyles, ruleFor } from '@/testing/sfcStyles'
 
 /**
  * P6-14. The chrome around the canvas — the header, the X, the box that gives
@@ -311,5 +312,124 @@ describe('MapPane — the record it was opened on (MW-2)', () => {
     const w = paneWith()
     await settleCanvas()
     expect(w.findComponent(MapCanvas).props('focus')).toBeNull()
+  })
+})
+
+/**
+ * DW-3. The pane had one slot, bottom-left, for what is DRAWN (the Lens).
+ * A record navigator answers a different question — which of the records on
+ * screen — and belongs in the corner the public map puts its Points panel in,
+ * so it is a second slot rather than a second thing in the first one.
+ */
+describe('MapPane — the record navigator slot (DW-3)', () => {
+  it('renders nothing when a host wants no navigator', () => {
+    const w = paneWith()
+    expect(w.find('[data-testid="pane-navigator"]').exists()).toBe(false)
+  })
+
+  it('puts a host’s navigator over the canvas, independently of the overlay', () => {
+    const w = mount(MapPane, {
+      props: { layers: state.layers, query: state.query, data: state.data },
+      slots: {
+        navigator: '<div data-testid="host-rail">rows</div>',
+        overlay: '<div data-testid="host-lens">drawn</div>',
+      },
+      global: { plugins: [testRouter()] },
+    })
+    const navigator = w.get('[data-testid="pane-navigator"]')
+    expect(navigator.find('[data-testid="host-rail"]').exists()).toBe(true)
+    expect(navigator.find('[data-testid="host-lens"]').exists()).toBe(false)
+    expect(w.get('[data-testid="pane-overlay"]').find('[data-testid="host-lens"]').exists()).toBe(true)
+    // Both live inside the canvas's box, not under it.
+    expect(navigator.element.parentElement?.className).toContain('pane-map')
+  })
+
+  it('mounts one without the other — the Data tab’s pane has a Lens and no navigator', () => {
+    const w = mount(MapPane, {
+      props: { layers: state.layers, query: state.query, data: state.data },
+      slots: { overlay: '<div data-testid="host-lens">drawn</div>' },
+      global: { plugins: [testRouter()] },
+    })
+    expect(w.find('[data-testid="pane-overlay"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pane-navigator"]').exists()).toBe(false)
+  })
+
+  it('anchors it top-right, clear of the zoom controls, and scrolls inside itself', () => {
+    const rule = ruleFor(readStyles('src/components/MapPane.vue'), '.pane-navigator')
+    expect(rule).toMatch(/position:\s*absolute/)
+    expect(rule).toMatch(/top:\s*10px/)
+    // mapbox-gl's zoom controls are top-right too.
+    expect(rule).toMatch(/right:\s*46px/)
+    expect(rule).toMatch(/bottom:\s*10px/)
+    // A five-hundred-row list is capped by the map, not by its own content.
+    expect(rule).toMatch(/overflow-y:\s*auto/)
+  })
+
+  it('is gone below the pane’s own breakpoint, where a list would be the map', () => {
+    const css = readStyles('src/components/MapPane.vue')
+    const narrow = mediaBlock(css, 1023)
+    expect(narrow).toBeTruthy()
+    expect(ruleFor(narrow, '.pane-navigator')).toMatch(/display:\s*none/)
+  })
+})
+
+/**
+ * DW-4. `MapAddressSearch` through `useAddressSearch`, mounted in the header
+ * instead of a host's own overlay — `WorkingSetWorkspace` is the only page
+ * that ever had this, and now every pane can offer it with one prop.
+ */
+describe('MapPane — the address search (DW-4)', () => {
+  beforeEach(() => {
+    // Fulton County, GA — the shared fixture's own polygon.
+    state.data.countiesData.value = COUNTY_GEOMETRY as never
+  })
+
+  it('renders only with the prop', () => {
+    expect(paneWith().find('[data-testid="map-address-search"]').exists()).toBe(false)
+    expect(paneWith({ addressSearch: true }).find('[data-testid="map-address-search"]').exists()).toBe(true)
+  })
+
+  it('is the compact box, with its own placeholder — not the full reference panel', () => {
+    const w = paneWith({ addressSearch: true })
+    expect(w.get('[data-testid="map-address-search"]').classes()).toContain('addr--compact')
+    expect(w.get('[data-testid="address-input"]').attributes('placeholder')).toBe('Find a place')
+  })
+
+  it('a found hit moves the fit, winning over the host’s own', async () => {
+    const w = paneWith({ addressSearch: true, fit: { geoIds: ['13121'] } })
+    await settleCanvas()
+
+    const search = w.findComponent(MapAddressSearch)
+    // The same call MapAddressSearch itself makes before it emits `found`.
+    search.props('resolve')([-84.1, 34.1])
+    await search.vm.$emit('found', { center: [-84.1, 34.1], geoId: '13121' })
+    await flushPromises()
+
+    expect(w.findComponent(MapCanvas).props('fit')).toEqual({ center: [-84.1, 34.1], zoom: 9, duration: 800 })
+    expect(w.emitted('address-found')?.[0]).toEqual([
+      { geoId: '13121', countyLabel: 'Fulton', center: [-84.1, 34.1] },
+    ])
+  })
+
+  it('clearing the search returns the fit to the host’s own', async () => {
+    const w = paneWith({ addressSearch: true, fit: { geoIds: ['13121'] } })
+    await settleCanvas()
+
+    const search = w.findComponent(MapAddressSearch)
+    search.props('resolve')([-84.1, 34.1])
+    await search.vm.$emit('found', { center: [-84.1, 34.1], geoId: '13121' })
+    await flushPromises()
+    expect(w.findComponent(MapCanvas).props('fit')).toEqual({ center: [-84.1, 34.1], zoom: 9, duration: 800 })
+
+    await search.vm.$emit('cleared')
+    await flushPromises()
+    expect(w.findComponent(MapCanvas).props('fit')).toEqual({ geoIds: ['13121'] })
+  })
+
+  it('never builds a second map, or touches window.__bloMap', async () => {
+    const w = paneWith({ addressSearch: true })
+    await settleCanvas()
+    expect(StubMap.instances).toHaveLength(1)
+    expect((window as unknown as { __bloMap?: unknown }).__bloMap).toBeUndefined()
   })
 })

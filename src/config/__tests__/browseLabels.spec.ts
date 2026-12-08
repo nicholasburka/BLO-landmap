@@ -29,6 +29,7 @@ describe('the browsers’ words', () => {
       workingSet: 'Working set',
       purpose: 'Purpose',
       kind: 'Kind',
+      covers: 'Data from',
     })
     expect(ALL_LABEL).toBe('All')
   })

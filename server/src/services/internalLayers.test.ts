@@ -362,6 +362,46 @@ describe('point layers (P5-24)', () => {
     expect(out.bbox).toEqual([-84.42, 33.75, -73.99, 40.73])
   })
 
+  // DW-2 follow-up: the dataset's declared `rows.keyColumn` rides along as
+  // `_key`, outside `popupFields`, so the client's row-matching rule (rule 1)
+  // applies without the manifest having to list that column as a popup.
+  describe('_key (DW-2 follow-up — rows.keyColumn)', () => {
+    const withKey = parseTabular(
+      Buffer.from(
+        'facility_id,Organization,Tier,HQ City,lat,lng\n' +
+          'FAC-1,Black Farmer Fund,Tier 1,New York,40.73,-73.99\n' +
+          ',No id,Tier 2,Atlanta,33.75,-84.42\n',
+      ),
+      'orgs-with-key.csv',
+    )
+
+    it('carries the key column as `_key` when the dataset declares rows.keyColumn', () => {
+      const out = projectPointFeatures(withKey, block, 'facility_id')
+      expect(out.features[0].properties).toEqual({ _label: 'Black Farmer Fund', _key: 'FAC-1', Tier: 'Tier 1', 'HQ City': 'New York' })
+    })
+
+    it('leaves `_key` off a row whose key cell is blank', () => {
+      const out = projectPointFeatures(withKey, block, 'facility_id')
+      expect(out.features[1].properties).not.toHaveProperty('_key')
+    })
+
+    it('leaves `_key` off every feature when no keyColumn is declared', () => {
+      const out = projectPointFeatures(withKey, block)
+      for (const f of out.features) expect(f.properties).not.toHaveProperty('_key')
+    })
+
+    it('leaves `_key` off when the declared column is not in this file (fail-open, not a throw)', () => {
+      const out = projectPointFeatures(withKey, block, 'nope')
+      for (const f of out.features) expect(f.properties).not.toHaveProperty('_key')
+    })
+
+    it('never adds the key to popupFields — it stays off the popup allowlist', () => {
+      const out = projectPointFeatures(withKey, block, 'facility_id')
+      expect(block.popupFields).not.toContain('facility_id')
+      expect(block.popupFields).not.toContain('_key')
+    })
+  })
+
   it('415s when a popup field or coordinate column is missing', () => {
     const wrong = (parseLayerBlock({ layer: { ...pointBlock, popupFields: ['Nope'] } }) as any).block
     expect(() => projectPointFeatures(ds, wrong)).toThrow(/Nope/)
@@ -533,6 +573,39 @@ describe('line layers (P7-3)', () => {
     // not name never leaves the server.
     expect(JSON.stringify(out)).not.toContain('hidden')
     expect(out.bbox).toEqual([-91, 34, -87.6, 36.4])
+  })
+
+  // DW-2 follow-up: same `_key` rule as the point projection above.
+  describe('_key (DW-2 follow-up — rows.keyColumn)', () => {
+    const withKey = parseTabular(
+      Buffer.from(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: [[-90.05, 35.15], [-89.9, 35.2]] },
+              properties: { NAME: 'Allen tie', OWNER: 'TVA', VOLTAGE: '500', line_id: 'LN-1' },
+            },
+            {
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: [[-91, 34], [-90.5, 34.5]] },
+              properties: { NAME: 'No id', OWNER: 'MLGW', VOLTAGE: '161', line_id: '' },
+            },
+          ],
+        }),
+      ),
+      'lines-with-key.geojson',
+    )
+
+    it('carries the key column as `_key` when declared, and leaves it off a blank cell or an undeclared column', () => {
+      const withKeyOut = projectLineFeatures(withKey, block, 'line_id')
+      expect(withKeyOut.features[0].properties).toEqual({ _label: 'Allen tie', _key: 'LN-1', OWNER: 'TVA', VOLTAGE: '500' })
+      expect(withKeyOut.features[1].properties).not.toHaveProperty('_key')
+
+      const noKeyOut = projectLineFeatures(withKey, block)
+      for (const f of noKeyOut.features) expect(f.properties).not.toHaveProperty('_key')
+    })
   })
 
   it('415s when a popup field or the path column is missing', () => {
@@ -710,6 +783,29 @@ describe('state layers (P7-9)', () => {
     expect(out.type).toBe('FeatureCollection')
     for (const f of out.features) expect(f.geometry).toBeNull()
     expect(out.bbox).toBeNull()
+  })
+
+  // DW-2 follow-up: same `_key` rule as the point/line projections above.
+  describe('_key (DW-2 follow-up — rows.keyColumn)', () => {
+    it('carries the key column as `_key`, and leaves it off when no keyColumn is declared', () => {
+      const withKey = projectStateRows(ds, block, 'secret')
+      expect(withKey.features.find(f => f.properties._state === '13')?.properties).toEqual({
+        _state: '13',
+        _label: 'Georgia',
+        _key: 'hidden-1',
+        Authority: 'Georgia EPD',
+        Timeline: '120 days',
+        Process: 'Apply to EPD.\n\nThen a hearing.',
+      })
+
+      const noKey = projectStateRows(ds, block)
+      for (const f of noKey.features) expect(f.properties).not.toHaveProperty('_key')
+    })
+
+    it('leaves `_key` off when the declared column is not in this file (fail-open, not a throw)', () => {
+      const out = projectStateRows(ds, block, 'nope')
+      for (const f of out.features) expect(f.properties).not.toHaveProperty('_key')
+    })
   })
 
   it('415s when the state column or a declared field is not in the file', () => {

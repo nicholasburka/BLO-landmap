@@ -382,3 +382,72 @@ export function resolveDates(dates: DataDates | null | undefined): ResolvedDates
     fetched: normalizeDataDate(block.fetched),
   }
 }
+
+/**
+ * DW-8/DW-9: the YEAR a `covers` value ENDS in — "2019/2023" is 2023,
+ * "2026-11" is 2026 — which is what the Datasets browser sorts and buckets
+ * by. A period's end is the more recent fact about it, and the one worth
+ * grouping on: a 2019-2023 table belongs beside a 2023 one, not a 2019 one.
+ *
+ * Pure string work, like the rest of this file: no `Date` object, so no
+ * timezone can move a year that is already unambiguous.
+ */
+export function coversEndYear(covers: string): number | null {
+  if (!isDataDate(covers)) return null
+  const end = covers.includes('/') ? covers.split('/')[1] : covers
+  const match = PART.exec(end)
+  return match ? Number(match[1]) : null
+}
+
+/** One choice on the Datasets browser's Covers row: a value and its words. */
+export interface CoversBucket {
+  id: string
+  label: string
+}
+
+/**
+ * DW-9's Covers buckets, newest first: `now` and the two years before it on
+ * their own (a researcher's own three questions — "this year", "last year",
+ * "the year before"), then five-year bands falling back to 2020, then
+ * `older`. `now` is a parameter rather than `new Date().getFullYear()` read
+ * in here, so a test is not tied to the day it runs and the one caller
+ * (`DatasetsView`) is the only place that reads the clock.
+ *
+ * The lowest band is clipped to 2020 rather than run out to a round five —
+ * for `now = 2026` that makes the last band `2020–2023`, four years, not
+ * five: the floor is where "older" starts, not the band width.
+ *
+ * Does NOT include the "no covers date at all" bucket. That one travels
+ * under `NONE_VALUE` like every other filter row's empty bucket ("No topic",
+ * "No organization") and FilterChips already shows it only while chosen —
+ * `DatasetsView` adds it once, labelled "Unknown", rather than here.
+ */
+export function coversBuckets(now: number): CoversBucket[] {
+  const buckets: CoversBucket[] = [now, now - 1, now - 2].map(year => ({ id: String(year), label: String(year) }))
+  let upper = now - 3
+  while (upper >= 2020) {
+    const lower = Math.max(2020, upper - 4)
+    buckets.push({ id: `${lower}-${upper}`, label: `${lower}–${upper}` })
+    upper = lower - 1
+  }
+  buckets.push({ id: 'older', label: 'Older' })
+  return buckets
+}
+
+/**
+ * Which `coversBuckets(now)` id a row's end year falls under. `''` for no
+ * year at all — the caller's cue to fold the row into the shared "no value"
+ * bucket, the same convention `matchesFilter`/`NONE_VALUE` already use.
+ */
+export function coversBucketId(year: number | null, now: number): string {
+  if (year === null) return ''
+  if (year >= now) return String(now)
+  if (year === now - 1 || year === now - 2) return String(year)
+  let upper = now - 3
+  while (upper >= 2020) {
+    const lower = Math.max(2020, upper - 4)
+    if (year >= lower && year <= upper) return `${lower}-${upper}`
+    upper = lower - 1
+  }
+  return 'older'
+}

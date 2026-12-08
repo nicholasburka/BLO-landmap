@@ -1,39 +1,112 @@
 <template>
   <!-- P9-2: the public map's layer-by-layer display and toggling, scoped to
-       one working set. Reuses the STATE and the toggle semantics rather than
-       `LayerControls`' markup, which carries the public categories, weights,
-       filters and contamination along with it. -->
+       one working set. DW-5: the ROW is now the public map's row as well —
+       `LayerRow` at compact density — so a layer reads the same in a pane as
+       it does in the Lens, year and description included. What stays here is
+       what this list is for: which layers, in which order, under which
+       heading, and which toggle each one goes down. -->
   <div class="set-layers-panel blo-panel blo-panel--reference" data-testid="set-layer-list-panel">
     <p class="set-layers-head">{{ heading }}</p>
     <ul class="set-layers" data-testid="set-layer-list">
-    <li v-for="row in rows" :key="row.id" class="set-layer" data-testid="set-layer">
-      <label v-if="row.known" class="set-layer-label" :class="{ fixed: readonly || row.fixed }">
+    <!-- DW-1: Nick's shape for the pane's library list — one row per
+         dataset, its measures nested and collapsed beneath it, composites
+         gathered under their own "Working sets" heading after the datasets.
+         Nothing here is hidden or multiplied: `rows` below is unchanged, this
+         only decides where each one renders. -->
+    <template v-if="grouped">
+      <template v-for="group in datasetGroups" :key="group.row.id">
+        <li class="set-layer" data-testid="set-layer">
+          <LayerRow
+            v-if="group.row.known"
+            density="compact"
+            :layer="group.row.layer"
+            :checked="group.row.on"
+            :fixed="readonly || !!group.row.fixed"
+            @toggle="toggle(group.row)"
+          >
+            <!-- `.stop` so a press here never also reaches the row's own
+                 checkbox — one control, one decision. -->
+            <button
+              v-if="group.measures.length"
+              type="button"
+              class="blo-act set-layer-measures-toggle"
+              data-testid="set-layer-measures-toggle"
+              :aria-expanded="isGroupOpen(group.row.id)"
+              @click.stop="toggleGroup(group.row.id)"
+            >{{ measuresLabel(group.measures.length) }}</button>
+          </LayerRow>
+          <span v-else class="set-layer-missing" data-testid="set-layer-missing">
+            {{ group.row.id }} — not in the library any more
+          </span>
+        </li>
+        <template v-if="group.measures.length && isGroupOpen(group.row.id)">
+          <li
+            v-for="measure in group.measures"
+            :key="measure.id"
+            class="set-layer set-layer--measure"
+            data-testid="set-layer-measure-row"
+          >
+            <LayerRow
+              v-if="measure.known"
+              density="compact"
+              :layer="measure.layer"
+              :checked="measure.on"
+              :fixed="readonly || !!measure.fixed"
+              @toggle="toggle(measure)"
+            />
+            <span v-else class="set-layer-missing" data-testid="set-layer-missing">
+              {{ measure.id }} — not in the library any more
+            </span>
+          </li>
+        </template>
+      </template>
+      <template v-if="workingSetRows.length">
+        <li class="blo-type-section" data-testid="set-layer-group-working-sets">Working sets</li>
+        <li v-for="row in workingSetRows" :key="row.id" class="set-layer" data-testid="set-layer">
+          <LayerRow
+            v-if="row.known"
+            density="compact"
+            :layer="row.layer"
+            :checked="row.on"
+            :fixed="readonly || !!row.fixed"
+            @toggle="toggle(row)"
+          />
+          <span v-else class="set-layer-missing" data-testid="set-layer-missing">
+            {{ row.id }} — not in the library any more
+          </span>
+        </li>
+      </template>
+    </template>
+    <template v-else>
+      <li v-for="row in rows" :key="row.id" class="set-layer" data-testid="set-layer">
         <!-- P9-6a: no checkbox while a formula is being previewed. Unchecking a
              term drops it from the scoring query while its slider still shows a
              weight, so the sliders would lie about what the map is. A term is
              taken out of a formula by dragging it to zero, which the editor
              labels "out" — one control per decision. -->
-        <input v-if="!readonly && !row.fixed" type="checkbox" :checked="row.on" @change="toggle(row)" />
-        <span
-          class="set-layer-swatch"
-          data-testid="set-layer-swatch"
-          :style="{ background: row.color }"
+        <LayerRow
+          v-if="row.known"
+          density="compact"
+          :layer="row.layer"
+          :checked="row.on"
+          :fixed="readonly || !!row.fixed"
+          @toggle="toggle(row)"
         />
-        <span class="set-layer-name">{{ row.name }}</span>
-        <span class="set-layer-shape">{{ row.geometry }}</span>
-      </label>
-      <span v-else class="set-layer-missing" data-testid="set-layer-missing">
-        {{ row.id }} — not in the library any more
-      </span>
-    </li>
+        <span v-else class="set-layer-missing" data-testid="set-layer-missing">
+          {{ row.id }} — not in the library any more
+        </span>
+      </li>
+    </template>
     </ul>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { MapLayerState } from '@/composables/useMapState'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
+import LayerRow from '@/components/LayerRow.vue'
+import { toFeatureRowLayer, toRowLayer, type RowLayer } from '@/lib/layerRow'
 import {
   DEMOGRAPHIC_LAYERS,
   ECONOMIC_LAYERS,
@@ -42,29 +115,40 @@ import {
   TRANSPORTATION_LAYERS,
 } from '@/config/layerConfig'
 
-const props = defineProps<{
-  /** The same `MapLayerState` the canvas draws from — one source of truth. */
-  layers: MapLayerState
-  /** The layer ids the SET names, in the order it names them. */
-  ids: string[]
-  /**
-   * Name the layers without offering to toggle them (P9-6a).
-   *
-   * For when something else already owns "is this layer in" — the weight
-   * editor, whose sliders say so — and two controls for one decision would let
-   * the list and the sliders disagree about the same map.
-   */
-  readonly?: boolean
-  /**
-   * What this list IS, in two or three words (MW-4).
-   *
-   * Defaults to "On this map", which is the truth when a set's layers are the
-   * only list on screen. The pane's Lens shows two of these — the library's
-   * drawable layers and the public categories — and two panels both headed
-   * "On this map" would say that everything in both is drawn.
-   */
-  heading?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** The same `MapLayerState` the canvas draws from — one source of truth. */
+    layers: MapLayerState
+    /** The layer ids the SET names, in the order it names them. */
+    ids: string[]
+    /**
+     * Name the layers without offering to toggle them (P9-6a).
+     *
+     * For when something else already owns "is this layer in" — the weight
+     * editor, whose sliders say so — and two controls for one decision would let
+     * the list and the sliders disagree about the same map.
+     */
+    readonly?: boolean
+    /**
+     * What this list IS, in two or three words (MW-4).
+     *
+     * Defaults to "On this map", which is the truth when a set's layers are the
+     * only list on screen. The pane's Lens shows two of these — the library's
+     * drawable layers and the public categories — and two panels both headed
+     * "On this map" would say that everything in both is drawn.
+     */
+    heading?: string
+    /**
+     * DW-1: Nick's shape for the pane's library list — one row per dataset,
+     * its measures nested and collapsed beneath a disclosure, composites
+     * gathered under their own "Working sets" heading. Defaults to false:
+     * the public categories list and a saved set's flat member list keep the
+     * list this component has always drawn.
+     */
+    grouped?: boolean
+  }>(),
+  { grouped: false },
+)
 
 /** The default swatch for a layer whose manifest declares no colour. */
 const FALLBACK = '#6b7280'
@@ -101,15 +185,35 @@ const CATEGORY_OF = new Map<string, PublicCategory>([
 interface Row {
   id: string
   known: boolean
-  name: string
-  geometry: string
-  color: string
+  /** DW-5: the row as `LayerRow` draws it — name, swatch, year, geometry,
+   *  description, source, About/Data. Everything this component used to
+   *  flatten by hand, flattened by `src/lib/layerRow.ts` instead. */
+  layer: RowLayer
   on: boolean
   county: boolean
   /** A public registry layer's category, which is how it is toggled. */
   category: PublicCategory | null
   /** Real, named, and nothing here can turn it on or off. */
   fixed?: boolean
+  /** DW-1: the dataset this row is a MEASURE of — undefined for a dataset's
+   *  own row, a working-set composite, and every public layer. Grouped mode
+   *  reads this to nest a measure under its dataset. */
+  parent?: string
+  /** DW-1: `'working-set'` for a composite column; undefined otherwise, which
+   *  grouped mode treats the same as `'dataset'`. */
+  origin?: 'dataset' | 'working-set'
+}
+
+/** A row for a layer the library has lost: named, and sayable. */
+function lostRow(id: string): Row {
+  return {
+    id,
+    known: false,
+    layer: { id, name: id, kind: 'scored' },
+    on: false,
+    county: false,
+    category: null,
+  }
 }
 
 const rows = computed<Row[]>(() =>
@@ -119,9 +223,9 @@ const rows = computed<Row[]>(() =>
       return {
         id,
         known: true,
-        name: feature.name,
-        geometry: feature.geometry,
-        color: feature.color ?? FALLBACK,
+        // The list has always drawn a square for a layer with no colour of
+        // its own, so the rows line up whatever the manifest says.
+        layer: { ...toFeatureRowLayer(feature), color: feature.color ?? FALLBACK },
         on: props.layers.points.value.includes(id),
         county: false,
         category: null,
@@ -132,12 +236,14 @@ const rows = computed<Row[]>(() =>
       return {
         id,
         known: true,
-        name: county.name,
-        geometry: 'county',
-        color: FALLBACK,
+        layer: { ...toRowLayer(county), color: FALLBACK },
         on: props.layers.internal.value.includes(id),
         county: true,
         category: null,
+        // DW-1: the one definition shape that can actually carry these —
+        // see `LayerDefinition.parent`/`.origin`.
+        parent: county.parent,
+        origin: county.origin,
       }
     }
     // A set may name a PUBLIC layer — `indexableLayersOf` offers them as index
@@ -150,9 +256,7 @@ const rows = computed<Row[]>(() =>
       return {
         id,
         known: true,
-        name: def.name,
-        geometry: 'county',
-        color: FALLBACK,
+        layer: { ...toRowLayer(def), color: FALLBACK },
         // The contamination choropleth is one boolean rather than a list, so
         // it is still toggleable — just not through a category array.
         on: category
@@ -167,7 +271,7 @@ const rows = computed<Row[]>(() =>
     }
     // A set may name something the library has since lost. P6-23: a count may
     // not disagree with the list it opens, so say so rather than drop a row.
-    return { id, known: false, name: id, geometry: '', color: FALLBACK, on: false, county: false, category: null }
+    return lostRow(id)
   }),
 )
 
@@ -178,6 +282,59 @@ function toggle(row: Row): void {
   else if (row.id === 'contamination') props.layers.toggle.contaminationChoropleth()
   else if (row.county) props.layers.toggle.internal(row.id)
   else props.layers.toggle.points(row.id)
+}
+
+/** DW-1: one dataset row, plus the measures nested beneath it — grouped
+ *  mode only. `rows` itself is untouched; this just says where each one
+ *  belongs. */
+interface DatasetGroup {
+  row: Row
+  measures: Row[]
+}
+
+const datasetGroups = computed<DatasetGroup[]>(() => {
+  const measuresOf = new Map<string, Row[]>()
+  for (const row of rows.value) {
+    if (!row.parent) continue
+    const siblings = measuresOf.get(row.parent) ?? []
+    siblings.push(row)
+    measuresOf.set(row.parent, siblings)
+  }
+  return rows.value
+    .filter(row => !row.parent && row.origin !== 'working-set')
+    .map(row => ({ row, measures: measuresOf.get(row.id) ?? [] }))
+})
+
+/** DW-1: working-set composites, under their own heading after the
+ *  datasets — they answer to the set, not to a dataset row, so they never
+ *  nest under one. */
+const workingSetRows = computed<Row[]>(() => rows.value.filter(row => row.origin === 'working-set'))
+
+/**
+ * DW-1: which dataset rows start open.
+ *
+ * Collapsed by default, except a dataset whose currently-on measure would
+ * otherwise vanish from view the instant the panel first renders. Computed
+ * once, into a plain ref rather than kept in sync with `rows` — a later
+ * toggle elsewhere on the map must not reopen or reclose a group the reader
+ * already decided about.
+ */
+const openGroups = ref<Set<string>>(
+  new Set(rows.value.filter(row => row.parent && row.on).map(row => row.parent as string)),
+)
+
+function isGroupOpen(id: string): boolean {
+  return openGroups.value.has(id)
+}
+
+function toggleGroup(id: string): void {
+  if (openGroups.value.has(id)) openGroups.value.delete(id)
+  else openGroups.value.add(id)
+}
+
+/** "1 measure", "9 measures" — the disclosure's own label. */
+function measuresLabel(count: number): string {
+  return `${count} measure${count === 1 ? '' : 's'}`
 }
 </script>
 
@@ -205,34 +362,17 @@ function toggle(row: Row): void {
   display: grid;
   gap: 0.2rem;
 }
-.set-layer-label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  cursor: pointer;
-  font-size: var(--blo-text-meta);
-}
-/* Nothing to press, so nothing that looks pressable. */
-.set-layer-label.fixed {
-  cursor: default;
-}
-.set-layer-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  flex: none;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-}
-.set-layer-name {
-  overflow-wrap: anywhere;
-}
-.set-layer-shape {
-  font-size: var(--blo-text-eyebrow);
-  color: #6b7280;
+/* DW-1: the one rule this grouping gets — a measure reads as nested
+   under its dataset by being indented under it, nothing else. */
+.set-layer--measure {
+  margin-left: 1.25rem;
 }
 .set-layer-missing {
   font-size: var(--blo-text-meta);
   color: #92400e;
   overflow-wrap: anywhere;
 }
+/* DW-5: the row's own look — label, swatch, name, year, geometry — moved
+   into `LayerRow` with the markup, so the pane and the Lens cannot drift
+   apart again. */
 </style>

@@ -298,6 +298,7 @@ import { focusPointByLabel } from "@/lib/focusPointEntity";
 import { completeFirstRunStep } from "@/lib/firstRun";
 import Lens from "@/components/Lens.vue";
 import LensHeader from "@/components/LensHeader.vue";
+import { pointLayerNamesOf, scoringChipsOf } from "@/lib/lensHeader";
 import LensLegend from "@/components/LensLegend.vue";
 import LensLayers from "@/components/LensLayers.vue";
 import LensContext from "@/components/LensContext.vue";
@@ -576,24 +577,13 @@ const closeDetailedPopup = () => {
  *  `?layers=internal-<point layer>` link used to read "Showing BLO Livability
  *  Index" over a map whose whole subject was the points. */
 const lensPointLayerNames = computed(() =>
-  selectedInternalFeatureLayers.value
-    .map(id => internalPointLayers.value.find(l => l.id === id)?.name)
-    .filter((name): name is string => !!name),
+  pointLayerNamesOf(selectedInternalFeatureLayers.value, internalPointLayers.value),
 );
 
-/** Chips describing the active scoring query, shown in the status strip above the map */
-const scoringChips = computed(() => {
-  return allSelectedLayers.value.map(layerId => {
-    const reg = LAYER_REGISTRY[layerId];
-    const dir = layerDirections.value[layerId] ?? reg?.direction ?? 'higher_better';
-    return {
-      id: layerId,
-      name: reg?.name ?? layerId,
-      arrow: dir === 'lower_better' ? '↓' : '↑',
-      directionClass: dir === 'lower_better' ? 'dir-lower' : 'dir-higher',
-    };
-  });
-});
+/** Chips describing the active scoring query, shown in the status strip above
+ *  the map. DW-5: built by `scoringChipsOf`, which the pane's Lens calls too —
+ *  the header component was already shared; the reading that feeds it was not. */
+const scoringChips = computed(() => scoringChipsOf(allSelectedLayers.value, layerDirections.value));
 
 
 /** Clear-all for the status strip: revert selected layers, filters, and limit

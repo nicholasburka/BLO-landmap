@@ -10,17 +10,31 @@
  * so a menu repeats nothing — and a grouping is a presentation choice about
  * the result list, which is where this sits.
  */
-defineProps<{
+const props = defineProps<{
   modelValue: string
   options: { id: string; label: string }[]
   /** What is being grouped, for a screen reader: "Group the datasets by". */
   label: string
+  /**
+   * DW-9: the result order, alongside the grouping — "Ordered by
+   * [Catalog order]" on the same result line. Optional: a browser with
+   * nothing to order by (the docs browser, today) renders only "Grouped by",
+   * so this component's other caller is untouched.
+   */
+  order?: string
+  orderOptions?: { id: string; label: string }[]
+  /** For a screen reader: "Order the datasets by". */
+  orderLabel?: string
 }>()
 
-const emit = defineEmits<{ 'update:modelValue': [string] }>()
+const emit = defineEmits<{ 'update:modelValue': [string]; 'update:order': [string] }>()
 
 function pick(event: Event): void {
   emit('update:modelValue', (event.target as HTMLSelectElement).value)
+}
+
+function pickOrder(event: Event): void {
+  emit('update:order', (event.target as HTMLSelectElement).value)
 }
 </script>
 
@@ -29,6 +43,18 @@ function pick(event: Event): void {
     <span class="group-by-label">Grouped by</span>
     <select class="blo-select" :aria-label="label" :value="modelValue" data-testid="group-select" @change="pick">
       <option v-for="option in options" :key="option.id" :value="option.id">{{ option.label }}</option>
+    </select>
+  </label>
+  <label v-if="props.orderOptions && props.orderOptions.length" class="group-by" data-testid="order-by">
+    <span class="group-by-label">Ordered by</span>
+    <select
+      class="blo-select"
+      :aria-label="orderLabel ?? 'Order the results by'"
+      :value="order"
+      data-testid="order-select"
+      @change="pickOrder"
+    >
+      <option v-for="option in props.orderOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
     </select>
   </label>
 </template>

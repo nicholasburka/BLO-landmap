@@ -772,6 +772,7 @@ function downloadCsv(): void {
       :fit="map.fit.value"
       :expanded="map.expanded.value"
       :title="report?.place.label ?? ''"
+      :address-search="!!internalUser"
       label="This place on the map"
       @close="map.close()"
       @expand="map.expand()"

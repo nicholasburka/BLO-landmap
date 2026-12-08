@@ -77,7 +77,7 @@ import {
   type CatalogEntry,
 } from '@/lib/libraryCatalog'
 import { annotateAgain } from '@/lib/bulkDrop'
-import { mapHrefForInternalLayerId, sharedManifest, clearInternalLayerCache, type InternalLayerManifestEntry } from '@/lib/internalLayers'
+import { mapHrefForInternalLayerId, sharedManifest, clearInternalLayerCache, type InternalFeatureCollection, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import { loadDocumentText } from '@/lib/documentView'
 import { completeFirstRunStep } from '@/lib/firstRun'
 import LibraryEntryView from '../LibraryEntryView.vue'
@@ -88,6 +88,8 @@ import DatasetsView from '../DatasetsView.vue'
 import { readStyles, ruleFor } from '@/testing/sfcStyles'
 import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
+import EntityRail from '@/components/EntityRail.vue'
+import type { EntityRailLayer } from '@/lib/entityRail'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 import { stubCountyDataFetch } from '@/testing/countyData'
 import { resetCountyDataCache } from '@/composables/useMapData'
@@ -2035,6 +2037,26 @@ describe('LibraryEntryView — one pane for the whole page (MW-2)', () => {
     expect(w.get('[data-testid="tab-map"]').text()).toContain('Saved views using this layer')
   })
 
+  /** DW-4: the pane's own address search, turned on for a logged-in user and
+   *  off for a reader who is not — one prop, read off the same `internalUser`
+   *  the Lens already gates on. */
+  it('turns the pane’s address search on for an internal user', async () => {
+    stubViewportWidth(1280)
+    const w = await mountAt('/library/organizations?tab=map')
+    await settleMap()
+    expect(w.findComponent(MapPane).props('addressSearch')).toBe(true)
+    expect(w.find('[data-testid="map-address-search"]').exists()).toBe(true)
+  })
+
+  it('leaves it off for a reader who is not logged in', async () => {
+    stubViewportWidth(1280)
+    roleRef.value = null
+    const w = await mountAt('/library/organizations?tab=map')
+    await settleMap()
+    expect(w.findComponent(MapPane).props('addressSearch')).toBe(false)
+    expect(w.find('[data-testid="map-address-search"]').exists()).toBe(false)
+  })
+
   it('keeps the deep link on the Map tab below the pane’s breakpoint, with a way back', async () => {
     const w = await mountAt('/library/organizations?tab=map')
     expect(w.findComponent(MapPane).exists()).toBe(false)
@@ -2104,6 +2126,192 @@ describe('LibraryEntryView — one pane for the whole page (MW-2)', () => {
       const w = await mountAt('/library/organizations?tab=data')
       await flushPromises()
       expect(w.get('[data-testid="dataset-view-stub"]').attributes('data-can-open')).toBe('false')
+    })
+  })
+
+  /**
+   * DW-3. `EntityRail` has been the generic record navigator since P5-28 —
+   * search, a cap of 500, an active row, two-way with the map — and mounted
+   * nowhere but the public map. The Map tab IS the pane and has no table
+   * beside it, so the rail is the row list there; on the Data tab the table
+   * is, and the pane shows only its Lens.
+   */
+  describe('the record navigator in the pane (DW-3)', () => {
+    /** The layer's features as the pane holds them, planted rather than
+     *  fetched: loading them is the canvas's job and has its own spec. */
+    function orgFeatures(): InternalFeatureCollection {
+      return {
+        id: 'internal-organizations',
+        slug: 'organizations',
+        geometry: 'point',
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [-84, 33] }, properties: { _label: 'Shelby Yard', '#': '7' } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [-74, 40] }, properties: { _label: 'Black Farmer Fund', '#': '12' } },
+        ],
+        count: 2,
+        skipped: 0,
+        bbox: [-84, 33, -74, 40],
+      }
+    }
+
+    it('mounts the rail on the Map tab, for the layer the pane is drawing', async () => {
+      stubViewportWidth(1280)
+      const w = await mountAt('/library/organizations?tab=map')
+      await settleMap()
+      expect(w.find('[data-testid="pane-navigator"]').exists()).toBe(true)
+      const rail = w.findComponent(EntityRail)
+      expect(rail.props('embedded')).toBe(true)
+      expect(rail.props('layers').map((l: EntityRailLayer) => l.id)).toEqual(['internal-organizations'])
+      // Opposite corner from the Lens, and both are over the canvas.
+      expect(w.findComponent(PaneLens).exists()).toBe(true)
+    })
+
+    it('mounts no navigator on the Data tab — the table is the row list there', async () => {
+      stubViewportWidth(1280)
+      const w = await mountAt('/library/organizations?tab=data')
+      await flushPromises()
+      expect(w.find('[data-testid="pane-navigator"]').exists()).toBe(false)
+      expect(w.findComponent(EntityRail).exists()).toBe(false)
+    })
+
+    it('goes away when the reader dismisses it', async () => {
+      stubViewportWidth(1280)
+      const w = await mountAt('/library/organizations?tab=map')
+      await settleMap()
+      expect(w.find('[data-testid="entity-rail"]').exists()).toBe(true)
+      w.findComponent(EntityRail).vm.$emit('dismiss')
+      await flushPromises()
+      expect(w.find('[data-testid="entity-rail"]').exists()).toBe(false)
+    })
+
+    it('sends a pick to the canvas and names that row in the URL, without leaving the tab', async () => {
+      mockedEntry.mockResolvedValue(
+        entry({
+          meta: {
+            description: 'Who we know.',
+            layer: { geometry: 'point', name: 'Organizations (HQ)', description: 'HQ points' },
+            rows: { titleColumn: 'Organization', searchColumns: ['Organization'], keyColumn: '#' },
+          },
+        }),
+      )
+      stubViewportWidth(1280)
+      const w = await mountAt('/library/organizations?tab=map')
+      await settleMap()
+      const layers = w.findComponent(MapPane).props('layers')
+      layers.pointData.value = { 'internal-organizations': orgFeatures() }
+      await flushPromises()
+
+      w.findComponent(EntityRail).vm.$emit('select', { layerId: 'internal-organizations', index: 1 })
+      await flushPromises()
+
+      // Through the ready ToolContext's `focusEntity`, which is what writes
+      // the active record — the canvas is an async component inside the pane,
+      // so this host has no template ref to it.
+      expect(layers.activeEntity.value).toEqual({ layerId: 'internal-organizations', index: 1 })
+      expect(router.currentRoute.value.query.row).toBe('12')
+      expect(router.currentRoute.value.query.tab).toBe('map')
+    })
+
+    /**
+     * DW-2 follow-up: the live bug this fixes. The declared key column is
+     * not one of the layer's `popupFields`, so the feature never carries
+     * `#` — before this follow-up rule 1 had nothing to read and `?row=`
+     * stayed on whatever record was there before. The server now carries
+     * the key as `_key` regardless, and the rail's pick still names the row.
+     */
+    it('names the row from `_key` when the key column is not one of the layer’s popupFields', async () => {
+      mockedEntry.mockResolvedValue(
+        entry({
+          meta: {
+            description: 'Who we know.',
+            layer: { geometry: 'point', name: 'Organizations (HQ)', description: 'HQ points' },
+            rows: { titleColumn: 'Organization', searchColumns: ['Organization'], keyColumn: '#' },
+          },
+        }),
+      )
+      stubViewportWidth(1280)
+      const w = await mountAt('/library/organizations?tab=map')
+      await settleMap()
+      const layers = w.findComponent(MapPane).props('layers')
+      layers.pointData.value = {
+        'internal-organizations': {
+          id: 'internal-organizations',
+          slug: 'organizations',
+          geometry: 'point',
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-84, 33] }, properties: { _label: 'Shelby Yard', _key: '7' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-74, 40] }, properties: { _label: 'Black Farmer Fund', _key: '12' } },
+          ],
+          count: 2,
+          skipped: 0,
+          bbox: [-84, 33, -74, 40],
+        } satisfies InternalFeatureCollection,
+      }
+      await flushPromises()
+
+      w.findComponent(EntityRail).vm.$emit('select', { layerId: 'internal-organizations', index: 1 })
+      await flushPromises()
+
+      expect(layers.activeEntity.value).toEqual({ layerId: 'internal-organizations', index: 1 })
+      expect(router.currentRoute.value.query.row).toBe('12')
+      expect(router.currentRoute.value.query.tab).toBe('map')
+    })
+  })
+
+  /**
+   * DW-5 (the bullet DW-2 and DW-3 need): switching Data → Map unmounted the
+   * table, so coming back re-fetched the rows and landed at the top. It stays
+   * mounted now — and is still never mounted at all for a reader who only
+   * reads the Overview.
+   */
+  describe('the table survives the tab switch (DW-5)', () => {
+    /** `v-show`'s own mechanism, asserted directly: jsdom caches computed
+     *  styles, so `isVisible()` can report the value from before the toggle. */
+    const panelStyle = (w: VueWrapper): string => w.get('[data-testid="tab-data"]').attributes('style') ?? ''
+
+    it('keeps the table mounted while the Map tab is active, and the pane a v-if', async () => {
+      stubViewportWidth(1280)
+      const w = await mountAt('/library/organizations?tab=data')
+      await flushPromises()
+      expect(w.find('[data-testid="dataset-view-stub"]').exists()).toBe(true)
+      expect(panelStyle(w)).not.toContain('display: none')
+      expect(w.findComponent(MapPane).exists()).toBe(false)
+
+      await w.get('[role="tab"][data-tab="map"]').trigger('click')
+      await flushPromises()
+      await settleMap()
+      // Still mounted, only hidden — so its scroll, its rows and its open
+      // drawer are all still there to come back to.
+      expect(w.find('[data-testid="dataset-view-stub"]').exists()).toBe(true)
+      expect(panelStyle(w)).toContain('display: none')
+      // One host is one WebGL context and one county download: the pane is
+      // still mounted and unmounted on `isOpen`, never hidden.
+      expect(w.findComponent(MapPane).exists()).toBe(true)
+
+      await w.get('[role="tab"][data-tab="data"]').trigger('click')
+      await flushPromises()
+      expect(panelStyle(w)).not.toContain('display: none')
+      expect(w.findComponent(MapPane).exists()).toBe(false)
+    })
+
+    it('never mounts the table for a reader who only reads the Overview', async () => {
+      const w = await mountAt('/library/organizations')
+      expect(w.find('[data-testid="dataset-view-stub"]').exists()).toBe(false)
+      await w.get('[role="tab"][data-tab="mentions"]').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="dataset-view-stub"]').exists()).toBe(false)
+    })
+
+    it('carries ?row= and the table’s own query across a tab switch', async () => {
+      const w = await mountAt('/library/organizations?tab=data&q=georgia&row=69')
+      await w.get('[role="tab"][data-tab="map"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ tab: 'map', q: 'georgia', row: '69' })
+      await w.get('[role="tab"][data-tab="overview"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ q: 'georgia', row: '69' })
     })
   })
 })

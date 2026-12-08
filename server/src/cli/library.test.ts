@@ -12,6 +12,7 @@ const { initLibraryDb, closeLibraryDb, libraryQuery } = await import('../service
 const { initLibraryBucket, closeLibraryBucket } = await import('../services/libraryBucket.js')
 const { getCatalogEntry } = await import('../services/libraryCatalog.js')
 const { pullLibrary, pushLibrary, statusLibrary, remoteReindex, remoteReindexTarget } = await import('./library.js')
+const { runDates, FEDERAL_DATES } = await import('./dates.js')
 const { FakeS3 } = await import('../testutils/fakeS3.js')
 
 /**
@@ -311,6 +312,160 @@ describe('statusLibrary', () => {
     const newCalls = fake.calls.slice(callsBefore)
     expect(newCalls.every(c => c.startsWith('ListObjectsV2Command'))).toBe(true)
     expect(fake.objects.get('library/datasets/both/other.csv')?.toString()).toBe('remote version\n')
+  })
+})
+
+/**
+ * DW-7: `npm run library -- dates`. Pure local file work, like retag — every
+ * case runs straight against `runDates(localDir, …)` over the `localDir`
+ * this file already gives every test, with no bucket and no DB.
+ */
+describe('runDates (DW-7)', () => {
+  it('(a) fills dates.covers from layer.year when nothing states one', async () => {
+    await writeLocal(
+      'library/datasets/solar-pv/meta.json',
+      JSON.stringify({ title: 'Solar PV', layer: { year: 2021 } }),
+    )
+
+    const report = await runDates(localDir)
+    const row = report.rows.find(r => r.slug === 'solar-pv')
+    expect(row).toMatchObject({ statedCovers: '', layerYear: '2021', writeCovers: '2021' })
+    // `published` stays unresolved (no lineage/description text at all) —
+    // that is always "needs a human", never silently left as a bare "ok".
+    expect(row?.status).toBe('needs a human')
+
+    const applied = await runDates(localDir, { apply: true })
+    expect(applied.applied).toEqual(['library/datasets/solar-pv/meta.json'])
+    const written = JSON.parse(await readFile(join(localDir, 'library/datasets/solar-pv/meta.json'), 'utf8'))
+    expect(written.dates).toEqual({ covers: '2021' })
+    expect(written.title).toBe('Solar PV') // everything else survives the rewrite
+  })
+
+  it('(b) never overwrites a stated covers that differs from layer.year — reports the mismatch instead', async () => {
+    const path = await writeLocal(
+      'library/datasets/wind/meta.json',
+      JSON.stringify({ title: 'Wind', dates: { covers: '2019' }, layer: { year: 2021 } }),
+    )
+    const before = await readFile(path, 'utf8')
+
+    const report = await runDates(localDir, { apply: true })
+    const row = report.rows.find(r => r.slug === 'wind')
+    expect(row).toMatchObject({ statedCovers: '2019', layerYear: '2021', writeCovers: '' })
+
+    expect(await readFile(path, 'utf8')).toBe(before) // untouched
+  })
+
+  it('(c) fills dates.fetched from the newest source.replication slice', async () => {
+    await writeLocal(
+      'library/sources/epa-echo/meta.json',
+      JSON.stringify({
+        title: 'EPA ECHO',
+        source: {
+          replication: {
+            status: 'partial',
+            slices: [{ fetchedAt: '2026-09-15T22:47:36.967Z' }, { fetchedAt: '2026-12-05T12:28:49.875Z' }],
+          },
+        },
+      }),
+    )
+
+    const result = await runDates(localDir, { apply: true })
+    const row = result.rows.find(r => r.slug === 'epa-echo')
+    expect(row?.writeFetched).toBe('2026-12-05')
+    const written = JSON.parse(await readFile(join(localDir, 'library/sources/epa-echo/meta.json'), 'utf8'))
+    expect(written.dates).toEqual({ fetched: '2026-12-05' })
+  })
+
+  it('(d) "Archived November 2022 data" names the data\'s vintage, not a publish date — published is NOT written', async () => {
+    // The real cejst-county-burden manifest's own layer.description reads
+    // exactly this — the phrase that forced the "nothing may trail the
+    // date" rule in dates.ts.
+    const path = await writeLocal(
+      'library/datasets/cejst-like/meta.json',
+      JSON.stringify({ title: 'CEJST-like', lineage: { from: 'Archived November 2022 data' }, layer: { year: 2022 } }),
+    )
+
+    const result = await runDates(localDir, { apply: true })
+    const row = result.rows.find(r => r.slug === 'cejst-like')
+    expect(row?.writePublished).toBe('')
+    expect(row?.needsHuman.some(reason => /published/.test(reason))).toBe(true)
+    expect(row?.status).toBe('needs a human')
+
+    const written = JSON.parse(await readFile(path, 'utf8'))
+    expect(written.dates.covers).toBe('2022') // covers still fills from layer.year
+    expect(written.dates.published).toBeUndefined()
+  })
+
+  it('(e) a recognised federal slug is filled from the checked table, not the generic rule', async () => {
+    await writeLocal(
+      'library/datasets/cejst-county-burden/meta.json',
+      JSON.stringify({ title: 'CEJST', layer: { year: 2022 } }),
+    )
+
+    const result = await runDates(localDir, { apply: true })
+    const row = result.rows.find(r => r.slug === 'cejst-county-burden')
+    expect(row?.writeCovers).toBe(FEDERAL_DATES['cejst-county-burden'].covers)
+    expect(row?.writePublished).toBe(FEDERAL_DATES['cejst-county-burden'].published)
+
+    const written = JSON.parse(await readFile(join(localDir, 'library/datasets/cejst-county-burden/meta.json'), 'utf8'))
+    expect(written.dates).toEqual({ covers: '2022', published: '2022-11-22' })
+  })
+
+  it('(f) report mode (no --apply) writes nothing — file bytes are identical', async () => {
+    const path = await writeLocal(
+      'library/datasets/report-only/meta.json',
+      JSON.stringify({ title: 'Report only', layer: { year: 2020 } }),
+    )
+    const before = await readFile(path, 'utf8')
+
+    const result = await runDates(localDir)
+    expect(result.applied).toEqual([])
+    expect(result.rows.find(r => r.slug === 'report-only')?.writeCovers).toBe('2020')
+
+    expect(await readFile(path, 'utf8')).toBe(before)
+  })
+
+  it('a non-federal HIFLD-style slug fills covers from layer.year but published stays "needs a human" (DW-7 bullet 4)', async () => {
+    // transmission-345kv's real lineage has an `observed_dates` note that
+    // names no publish/release/archive action at all — just confirms
+    // layer.year is already the newest date seen.
+    await writeLocal(
+      'library/datasets/transmission-345kv/meta.json',
+      JSON.stringify({
+        title: 'Transmission lines (345 kV+)',
+        lineage: { observed_dates: 'SOURCEDATE spans 2005–2024; layer.year is the newest' },
+        layer: { year: 2024 },
+      }),
+    )
+    const result = await runDates(localDir, { apply: true })
+    const row = result.rows.find(r => r.slug === 'transmission-345kv')
+    expect(row?.writeCovers).toBe('2024')
+    expect(row?.writePublished).toBe('')
+    expect(row?.status).toBe('needs a human')
+
+    const written = JSON.parse(await readFile(join(localDir, 'library/datasets/transmission-345kv/meta.json'), 'utf8'))
+    expect(written.dates).toEqual({ covers: '2024' })
+  })
+
+  it('qcew-manufacturing-county (federal, but no published entry) reports it as checked, not missed', async () => {
+    await writeLocal(
+      'library/datasets/qcew-manufacturing-county/meta.json',
+      JSON.stringify({ title: 'QCEW', dates: { covers: '2024', fetched: '2026-12-05' } }),
+    )
+    const result = await runDates(localDir)
+    const row = result.rows.find(r => r.slug === 'qcew-manufacturing-county')
+    expect(row?.status).toBe('needs a human')
+    expect(row?.needsHuman.some(reason => /checked and left out deliberately/.test(reason))).toBe(true)
+  })
+
+  it('walks datasets AND sources, and only those two kinds', async () => {
+    await writeLocal('library/datasets/d1/meta.json', JSON.stringify({ title: 'D1' }))
+    await writeLocal('library/sources/s1/meta.json', JSON.stringify({ title: 'S1' }))
+    await writeLocal('library/notes/n1/meta.json', JSON.stringify({ title: 'N1' }))
+    await writeLocal('library/documents/doc1/meta.json', JSON.stringify({ title: 'Doc1' }))
+
+    const result = await runDates(localDir)
+    expect(result.rows.map(r => r.slug).sort()).toEqual(['d1', 's1'])
   })
 })
 

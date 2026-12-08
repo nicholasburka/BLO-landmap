@@ -263,6 +263,7 @@ watch(
       :focus="map.focus.value"
       :expanded="map.expanded.value"
       :note="paneNote"
+      :address-search="!!internalUser"
       label="This layer on the map"
       @close="map.close()"
       @expand="map.expand()"

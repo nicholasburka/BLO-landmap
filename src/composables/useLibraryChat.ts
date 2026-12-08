@@ -17,6 +17,17 @@
  *  - without one, nothing was stored, so the pair is removed and the text is
  *    handed back for the composer to restore — the question can just be
  *    asked again (docs/CHAT.md §3).
+ *
+ * A fourth outcome: the stream itself got cut — not an `error`, just silence
+ * where `done` should have been. Netlify's `/api/*` proxy buffers a long chat
+ * turn and gives up around 28s while the server keeps writing and finishes
+ * anyway (`docs/DATA-AND-DEPLOY.md`), so `sendMessage` throwing
+ * `StreamCutError` does not mean the turn failed — it means this browser lost
+ * the line. Rather than show a dead end for an answer that may already be
+ * sitting in the thread, the pending bubble switches to a "still answering"
+ * line and the composable polls `GET /api/chats/:id` for it
+ * (`lib/libraryChat.ts`'s `pollForAnswer`) until it shows up or a deadline
+ * passes — at which point, and only then, it falls back to an error.
  */
 import { ref, computed, type Ref, type ComputedRef } from 'vue'
 import {
@@ -26,12 +37,18 @@ import {
   createChat,
   getChat,
   isAbortError,
+  isServerHonestyLine,
   listChats,
+  pollForAnswer,
   renameChat,
   sendMessage,
+  StreamCutError,
+  STREAM_RECOVERING_TEXT,
+  STREAM_RECOVERY_FAILED_TEXT,
   type Chat,
   type ChatEvent,
   type ChatMessage,
+  type ChatRecoveryOptions,
   type ChatToolCall,
   type PaneContext,
 } from '@/lib/libraryChat'
@@ -70,6 +87,10 @@ export interface LibraryChat {
   messages: Ref<ChatMessageView[]>
   messagesLoading: Ref<boolean>
   streaming: Ref<boolean>
+  /** A cut stream's answer is being recovered from the thread (see the
+   *  module doc comment above) — `streaming` is false by this point, so a
+   *  fresh `send` is not blocked by it the way it is blocked mid-stream. */
+  recovering: Ref<boolean>
   error: Ref<string>
   actionError: Ref<string>
   runningActions: Ref<string[]>
@@ -107,6 +128,13 @@ export interface LibraryChatHooks {
    * prompt then carries no block at all.
    */
   paneContext?: () => PaneContext | null
+  /**
+   * Recovery tuning for a cut stream (`StreamCutError`, `lib/libraryChat.ts`).
+   * Production never sets this — the defaults are a poll every three
+   * seconds for up to 150 — but a spec can shrink both, or hand in a `wait`
+   * that resolves at once, instead of racing a real timer (docs/TESTING.md).
+   */
+  recovery?: ChatRecoveryOptions
 }
 
 export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
@@ -121,6 +149,7 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
   const messages = ref<ChatMessageView[]>([])
   const messagesLoading = ref(false)
   const streaming = ref(false)
+  const recovering = ref(false)
   const error = ref('')
   const actionError = ref('')
   const runningActions = ref<string[]>([])
@@ -257,9 +286,66 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
     }
   }
 
+  /**
+   * A cut stream's answer, polled from the thread instead of surfaced as a
+   * dead end (module doc comment above). Called from `send`'s catch, already
+   * holding the pending pair and the controller `send` created — reused here
+   * so `stop()` (Stop, leaving the thread, or a second `send`) cancels this
+   * the same way it cancels a stream in flight.
+   */
+  async function recover(
+    id: number,
+    chatId: number,
+    question: ChatMessageView,
+    answer: ChatMessageView,
+    beforeCount: number,
+    controller: AbortController,
+  ): Promise<void> {
+    streaming.value = false
+    recovering.value = true
+    answer.text = STREAM_RECOVERING_TEXT
+    try {
+      const found = await pollForAnswer(chatId, beforeCount, { ...hooks.recovery, signal: controller.signal })
+      if (id !== turnId) return
+      if (found) {
+        if (found.user) question.id = found.user.id
+        answer.id = found.assistant.id
+        answer.text = found.assistant.text
+        answer.toolCalls = found.assistant.toolCalls
+        answer.citations = found.assistant.citations
+        answer.pending = false
+        if (found.assistant.served) answer.served = found.assistant.served
+        // The recovered message IS the server's own honesty line (docs/CHAT.md
+        // §3) rather than an answer the model produced — the pair still
+        // stays, exactly as a live stream's `error`-with-`messageId` keeps
+        // it, and the banner says why the same way that path's does.
+        if (isServerHonestyLine(found.assistant.text)) error.value = found.assistant.text
+        touchThread(chatId)
+      } else {
+        answer.pending = false
+        answer.text = STREAM_RECOVERY_FAILED_TEXT
+        error.value = STREAM_RECOVERY_FAILED_TEXT
+      }
+    } catch (err: unknown) {
+      if (id !== turnId || isAbortError(err)) return
+      // The poll itself failed (offline, a refusal) rather than timing out —
+      // the saved copy still did not arrive, so the reader is told the same
+      // thing either way.
+      answer.pending = false
+      answer.text = STREAM_RECOVERY_FAILED_TEXT
+      error.value = STREAM_RECOVERY_FAILED_TEXT
+    } finally {
+      if (id === turnId) recovering.value = false
+    }
+  }
+
   async function send(text: string, workingSet = ''): Promise<void> {
     const body = text.trim()
     if (!body || streaming.value) return
+    // A previous turn's cut-stream recovery may still be polling — a new
+    // question cancels it rather than letting it land on state nobody is
+    // reading any more (module doc comment above).
+    if (recovering.value) stop()
     error.value = ''
     unsentText.value = ''
 
@@ -324,12 +410,20 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
       if (firstTurn) void loadThreads()
     } catch (err: unknown) {
       if (id !== turnId) return
-      answer.pending = false
       if (isAbortError(err)) {
+        answer.pending = false
         answer.stopped = true
         touchThread(chatId)
         return
       }
+      if (err instanceof StreamCutError) {
+        // Not surfaced: the stream died, not necessarily the turn. `recover`
+        // owns `streaming`/`recovering` from here, and this `send` call's own
+        // `finally` below still runs once it returns.
+        await recover(id, chatId, question, answer, at, controller)
+        return
+      }
+      answer.pending = false
       say(err, error)
       const storedId = (err as { messageId?: number } | null)?.messageId
       if (typeof storedId === 'number') {
@@ -345,6 +439,7 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
     } finally {
       if (id === turnId) {
         streaming.value = false
+        recovering.value = false
         inFlight = null
       }
     }
@@ -353,6 +448,7 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
   function stop(): void {
     inFlight?.abort()
     inFlight = null
+    recovering.value = false
   }
 
   // --- Proposals -------------------------------------------------------------
@@ -397,6 +493,7 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
     messages,
     messagesLoading,
     streaming,
+    recovering,
     error,
     actionError,
     runningActions,

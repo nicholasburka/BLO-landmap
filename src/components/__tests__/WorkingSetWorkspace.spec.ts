@@ -468,6 +468,32 @@ describe('a deep link to either interface', () => {
   })
 })
 
+/**
+ * DW-4. The address search used to be this component's own
+ * `MapAddressSearch` instance in the pane's overlay slot, wired to a
+ * hand-rolled `resolveAddress`/`onAddressFound`/`addressFit`. All three are
+ * gone now: the pane mounts the search itself, off one prop, through
+ * `useAddressSearch` — the same composable every other host's pane uses.
+ */
+describe('the address search, now pane-owned (DW-4)', () => {
+  it('turns the search on with one prop, instead of mounting its own', async () => {
+    const w = await mountAt(mapView())
+    await settleMap()
+    expect(w.findComponent(MapPane).props('addressSearch')).toBe(true)
+  })
+
+  it('still floats the set’s own layer list over the map, address box and all', async () => {
+    const w = await mountAt(mapView())
+    await settleMap()
+    // `SetLayerList` never moved: it is still the pane's overlay slot, the
+    // address search just no longer rides along inside it — it lives in the
+    // pane's own header now, mounted by the `addressSearch` prop above.
+    expect(w.find('[data-testid="set-layer-list-panel"]').exists()).toBe(true)
+    expect(w.find('[data-testid="map-address-search"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pane-overlay"]').find('[data-testid="map-address-search"]').exists()).toBe(false)
+  })
+})
+
 describe('the filtered subset reaching the map (query.only, P6-10)', () => {
   it('draws the rows the table is showing, and says what the subset is', async () => {
     // P11-6: the subset comes from an OPEN dataset, and survives the tab

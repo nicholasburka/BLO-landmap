@@ -21,6 +21,9 @@ export const ROW_LABELS = {
   workingSet: 'Working set',
   purpose: 'Purpose',
   kind: 'Kind',
+  /** DW-9: the Covers row, behind "More filters" — when the data is FROM,
+   *  not when it was fetched. */
+  covers: 'Data from',
 } as const
 
 /** The reset chip on every row. One word, because the heading does the naming. */

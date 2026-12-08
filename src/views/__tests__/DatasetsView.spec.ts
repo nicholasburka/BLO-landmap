@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 
@@ -324,7 +324,7 @@ describe('the filters, each as a URL key (P6-3)', () => {
     expect(closed.findAll('[data-testid="chips-heading"]').map(h => h.text())).toEqual(['Where it lives', 'Topic'])
     expect(closed.find('[data-testid="more-filters-rows"]').exists()).toBe(false)
     const more = closed.get('[data-testid="more-filters"]')
-    expect(more.text()).toMatch(/^More filters \([34]\)$/)
+    expect(more.text()).toMatch(/^More filters \([45]\)$/)
     expect(more.attributes('aria-expanded')).toBe('false')
     await more.trigger('click')
     expect(more.text()).toBe('Fewer filters')
@@ -436,6 +436,48 @@ describe('the rows (P6-3)', () => {
     expect(titles).not.toContain('Start here')
     expect(titles).not.toContain('An idea')
     expect(titles).not.toContain('Superseded table')
+  })
+})
+
+// DW-1: the pane's library list nests a dataset's measures under it; this
+// row carries the same count, after the Type segment, as "+N measures".
+describe('"+N measures" on the row (DW-1)', () => {
+  const MEASURED: CatalogEntry[] = [
+    e({
+      slug: 'cejst',
+      title: 'CEJST county burden',
+      category: 'environment',
+      shape: 'areas',
+      shapeLabel: 'Areas and boundaries',
+      measureCount: 9,
+      meta: { layer: { geometry: 'county' } },
+    }),
+    e({
+      slug: 'no-measures',
+      title: 'A table with nothing nested',
+      category: 'environment',
+      shape: 'records',
+      shapeLabel: 'Records without a location',
+    }),
+  ]
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(MEASURED))
+
+  it('shows "+N measures" right after the Type segment when the dataset has measures', async () => {
+    const w = await mountAt('/datasets')
+    const row = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('CEJST county burden'))!
+    const meta = row.get('.row-meta-line')
+    expect(meta.get('[data-testid="row-measures"]').text()).toBe('+9 measures')
+    // No organization and no coverage on this fixture, so the meta line is
+    // exactly Type, then measures, then Topic — measures sits right after
+    // the Type segment, as the ticket asks.
+    expect(meta.findAll('span').map(s => s.attributes('data-testid'))).toEqual(['row-type', 'row-measures', 'row-topic'])
+  })
+
+  it('says nothing on a row with no measures, rather than "+0 measures"', async () => {
+    const w = await mountAt('/datasets')
+    const row = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('A table with nothing nested'))!
+    expect(row.find('[data-testid="row-measures"]').exists()).toBe(false)
   })
 })
 
@@ -874,5 +916,198 @@ describe('in a working set, as a chip row and a progress line (P7-1)', () => {
     expect(w.find('[data-testid="datasets-error"]').exists()).toBe(false)
     expect(w.find('[data-testid="working-set-chips"]').exists()).toBe(false)
     expect(rowTitles(w).length).toBeGreaterThan(5)
+  })
+})
+
+/**
+ * DW-8: "Data from 2019–2023" / "As of October 2026" on the row, after
+ * Geography — nothing when the entry carries no date signal at all.
+ */
+describe('"Data from …" on the row (DW-8)', () => {
+  const DATED: CatalogEntry[] = [
+    // The real shape: an archived federal dataset whose only date is the
+    // period it covers (DW-7's "CEJST 2022").
+    e({
+      slug: 'cejst',
+      title: 'CEJST county burden',
+      category: 'environment',
+      shape: 'areas',
+      shapeLabel: 'Areas and boundaries',
+      dates: { covers: '2022' },
+    }),
+    // A living inventory: no period, a release date instead.
+    e({
+      slug: 'power-plants',
+      title: 'Power plant inventory',
+      category: 'environment',
+      shape: 'points',
+      shapeLabel: 'Sites and points',
+      dates: { published: '2024-06' },
+    }),
+    // Nothing has been tagged yet.
+    e({ slug: 'untagged', title: 'A table with no date yet', category: 'environment', shape: 'records', shapeLabel: 'Records without a location' }),
+  ]
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(DATED))
+
+  it('shows "Data from <year>" for a row whose date is a period it covers', async () => {
+    const w = await mountAt('/datasets')
+    const row = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('CEJST county burden'))!
+    expect(row.get('[data-testid="row-when"]').text()).toBe('Data from 2022')
+  })
+
+  it('falls back to "Published <when>" for a row with a release date and no covers period', async () => {
+    const w = await mountAt('/datasets')
+    const row = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('Power plant inventory'))!
+    expect(row.get('[data-testid="row-when"]').text()).toBe('Published June 2024')
+  })
+
+  it('shows nothing for a row with no date signal at all', async () => {
+    const w = await mountAt('/datasets')
+    const row = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('A table with no date yet'))!
+    expect(row.find('[data-testid="row-when"]').exists()).toBe(false)
+  })
+
+  it('shows "Data from <year>" for a public map layer, from its declared vintage', async () => {
+    const w = await mountAt('/datasets?readiness=layers')
+    const layer = publicLayers().find(l => typeof l.year === 'number')!
+    const row = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes(layer.name))!
+    expect(row.get('[data-testid="row-when"]').text()).toBe(`Data from ${layer.year}`)
+  })
+})
+
+/**
+ * DW-9: a Covers row behind "More filters", bucketed by the END year of
+ * `when` — this year and the two before it on their own, five-year bands
+ * down to 2020, then Older, then Unknown for a row with no date at all.
+ * Pinned to today (2026-12-08) with a fixed clock, per the test-suite's own
+ * rule that a date-bucketed test must not be tied to the day it runs.
+ */
+describe('the Covers facet (DW-9)', () => {
+  const DATED: CatalogEntry[] = [
+    e({ slug: 'this-year', title: 'This year’s survey', category: 'environment', dates: { covers: '2026' } }),
+    e({ slug: 'last-year', title: 'Last year’s survey', category: 'environment', dates: { covers: '2025' } }),
+    e({ slug: 'two-back', title: 'Two years back', category: 'environment', dates: { covers: '2024' } }),
+    e({ slug: 'cejst', title: 'CEJST county burden', category: 'environment', dates: { covers: '2022' } }),
+    e({ slug: 'in-the-band', title: 'An older table', category: 'environment', dates: { covers: '2021/2023' } }),
+    e({ slug: 'ancient', title: 'An ancient table', category: 'environment', dates: { covers: '2015' } }),
+    e({ slug: 'untagged', title: 'A table with no date yet', category: 'environment' }),
+  ]
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-08T12:00:00Z'))
+    mockedCatalog.mockResolvedValue(DATED)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('offers this year, the two before it, one band down to 2020, and Older — for today (2026-12-08)', async () => {
+    const w = await mountAt('/datasets?readiness=held')
+    const labels = w.get('[data-testid="covers-chips"]').findAll('[data-chip]').map(c => c.text().replace(/\s*\d+$/, ''))
+    expect(labels).toEqual(['All', '2026', '2025', '2024', '2020–2023', 'Older'])
+  })
+
+  it('counts each bucket off the rows in it, including a zero for a bucket nothing is in', async () => {
+    const w = await mountAt('/datasets?readiness=held')
+    const counts = Object.fromEntries(
+      w.get('[data-testid="covers-chips"]').findAll('[data-chip]').map(c => [c.attributes('data-chip'), c.text().match(/(\d+)$/)?.[1]]),
+    )
+    expect(counts['2026']).toBe('1')
+    expect(counts['2025']).toBe('1')
+    expect(counts['2024']).toBe('1')
+    // 2022 and 2021/2023 (end year 2023) both land in the 2020–2023 band.
+    expect(counts['2020-2023']).toBe('2')
+    expect(counts['older']).toBe('1')
+  })
+
+  it('narrows the list to the chosen bucket', async () => {
+    const w = await mountAt('/datasets?readiness=held&covers=2020-2023')
+    expect(rowTitles(w).sort()).toEqual(['An older table', 'CEJST county burden'])
+  })
+
+  it('offers Unknown only while it is the chosen value, same rule as every other row (finding 6)', async () => {
+    const plain = await mountAt('/datasets?readiness=held')
+    expect(plain.find('[data-testid="covers-chips"] [data-chip="none"]').exists()).toBe(false)
+    const chosen = await mountAt('/datasets?readiness=held&covers=none')
+    const none = chosen.get('[data-testid="covers-chips"] [data-chip="none"]')
+    expect(none.text()).toBe('Unknown 1')
+    expect(rowTitles(chosen)).toEqual(['A table with no date yet'])
+  })
+
+  it('is removable as a pill, and cleared by Clear filters', async () => {
+    const w = await mountAt('/datasets?readiness=held&covers=2026')
+    expect(w.get('[data-testid="active-filter-covers"]').text()).toBe('2026 ✕')
+    await w.get('[data-testid="active-filter-covers"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.covers).toBeUndefined()
+  })
+
+  it('opens the fold when a link names the covers bucket (structural change 1)', async () => {
+    const closed = await mountAt('/datasets?covers=2026', { fold: 'closed' })
+    expect(closed.find('[data-testid="more-filters-rows"]').exists()).toBe(true)
+    expect(closed.get('[data-testid="covers-chips"] [data-chip="2026"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('has the heading right after Geography, the visible rows unchanged', async () => {
+    const w = await mountAt('/datasets')
+    const headings = w.findAll('[data-testid="chips-heading"]').map(h => h.text())
+    expect(headings.slice(0, 5)).toEqual(['Where it lives', 'Topic', 'Publisher', 'Type', 'Geography'])
+    expect(headings[5]).toBe('Data from')
+  })
+})
+
+/**
+ * DW-9: "Newest data first" — client-side, before grouping, a stable sort on
+ * `coversYear` descending with unknown last and ties keeping catalog order.
+ */
+describe('ordering by newest data (DW-9)', () => {
+  const DATED: CatalogEntry[] = [
+    e({ slug: 'cejst', title: 'CEJST county burden', category: 'environment', dates: { covers: '2022' } }),
+    e({ slug: 'this-year', title: 'This year’s survey', category: 'environment', dates: { covers: '2026' } }),
+    e({ slug: 'untagged', title: 'A table with no date yet', category: 'environment' }),
+    e({ slug: 'last-year', title: 'Last year’s survey', category: 'environment', dates: { covers: '2025' } }),
+  ]
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(DATED))
+
+  it('defaults to catalog order, with no order= in the URL', async () => {
+    const w = await mountAt('/datasets?readiness=held')
+    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('')
+    expect(rowTitles(w)).toEqual(DATED.map(entry => entry.title))
+    expect(router.currentRoute.value.query.order).toBeUndefined()
+  })
+
+  it('sorts newest data first, unknown last, and writes order=newest', async () => {
+    const w = await mountAt('/datasets?readiness=held')
+    await w.get('[data-testid="order-select"]').setValue('newest')
+    await flushPromises()
+    expect(router.currentRoute.value.query.order).toBe('newest')
+    expect(rowTitles(w)).toEqual([
+      'This year’s survey',
+      'Last year’s survey',
+      'CEJST county burden',
+      'A table with no date yet',
+    ])
+  })
+
+  it('keeps catalog order for rows that tie — same year, or both unknown', async () => {
+    mockedCatalog.mockResolvedValue([
+      e({ slug: 'tied-a', title: 'Tied A', category: 'environment', dates: { covers: '2020' } }),
+      e({ slug: 'tied-b', title: 'Tied B', category: 'environment', dates: { covers: '2020' } }),
+      e({ slug: 'unknown-a', title: 'Unknown A', category: 'environment' }),
+      e({ slug: 'unknown-b', title: 'Unknown B', category: 'environment' }),
+    ])
+    const w = await mountAt('/datasets?readiness=held&order=newest')
+    expect(rowTitles(w)).toEqual(['Tied A', 'Tied B', 'Unknown A', 'Unknown B'])
+  })
+
+  it('opens reading "newest" from a link, without remembering it for next time', async () => {
+    const w = await mountAt('/datasets?readiness=held&order=newest')
+    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('newest')
+    const again = await mountAt('/datasets?readiness=held')
+    expect((again.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('')
   })
 })

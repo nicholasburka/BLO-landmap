@@ -349,7 +349,7 @@ onBeforeUnmount(() => chat.stop())
           class="messages"
           role="log"
           aria-live="polite"
-          :aria-busy="chat.streaming.value"
+          :aria-busy="chat.streaming.value || chat.recovering.value"
           data-testid="chat-messages"
         >
           <p v-if="chat.messagesLoading.value" class="state-note" data-testid="chat-loading">Opening the conversation…</p>
@@ -403,6 +403,7 @@ onBeforeUnmount(() => chat.stop())
         :query="mapState.query"
         :data="mapState.data"
         :expanded="pane.expanded.value"
+        :address-search="!!internalUser"
         @ready="onMapReady"
         @county-click="onCountyClick"
         @close="pane.close()"

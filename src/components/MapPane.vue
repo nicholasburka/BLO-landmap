@@ -10,6 +10,19 @@
         <h2 class="pane-title" :data-testid="`${testid}-layer`">{{ headerTitle }}</h2>
         <p v-if="note" class="pane-note" :data-testid="`${testid}-note`">{{ note }}</p>
       </div>
+      <!-- DW-4: the address box every pane can now mount, beside Expand
+           rather than under the Lens — the public map keeps its own place
+           strip; this is the server-proxied search P9-11 built for
+           `WorkingSetWorkspace`, generalised behind `useAddressSearch`. -->
+      <MapAddressSearch
+        v-if="addressSearch"
+        class="pane-search"
+        compact
+        placeholder="Find a place"
+        :resolve="search.resolve"
+        @found="onAddressFound"
+        @cleared="search.clear"
+      />
       <!-- MW-1: expanding is the map getting the room to be worked in, and
            minimizing is the way back to the page — so they are one control in
            two states rather than two buttons, and both are a Show in P9-13's
@@ -43,7 +56,7 @@
         :layers="layers"
         :query="query"
         :data="data"
-        :fit="fit"
+        :fit="effectiveFit"
         :focus="focus"
         :focus-geo-id="focusGeoId"
         @ready="onReady"
@@ -58,6 +71,16 @@
            canvas is untouched. -->
       <div v-if="$slots.overlay" class="pane-overlay" data-testid="pane-overlay">
         <slot name="overlay" />
+      </div>
+      <!-- DW-3: the RECORD list, where the public map keeps its Points
+           panel — top-right of the canvas, opposite the Lens. A separate
+           slot and not a second thing in `overlay` because the two answer
+           different questions ("what is drawn" bottom-left, "which one"
+           top-right) and want opposite corners; and because a host mounts
+           one without the other (the Data tab's pane has a Lens and no
+           navigator: the table is the row list there). -->
+      <div v-if="$slots.navigator" class="pane-navigator" data-testid="pane-navigator">
+        <slot name="navigator" />
       </div>
     </div>
   </aside>
@@ -95,6 +118,8 @@ import type { MapLayerState, MapQueryState, MapDataStore } from '@/composables/u
 import type { MapFitRequest } from '@/components/MapCanvas.vue'
 import type { MapFocus } from '@/lib/mapDeepLinks'
 import type { ToolContext } from '@/lib/mapTools'
+import MapAddressSearch from '@/components/MapAddressSearch.vue'
+import { useAddressSearch } from '@/composables/useAddressSearch'
 
 const MapCanvas = defineAsyncComponent(() => import('@/components/MapCanvas.vue'))
 
@@ -136,6 +161,15 @@ const props = withDefaults(
     /** The landmark's accessible name. */
     label?: string
     closeLabel?: string
+    /**
+     * DW-4: mount `MapAddressSearch` in the header, wired through
+     * `useAddressSearch` to this pane's own `layers`/`query`/`data` — the
+     * same server-proxied search `WorkingSetWorkspace` mounted on its own.
+     * Off by default: below this component's 1024px breakpoint the pane
+     * does not exist at all, and a host with no internal user has nothing
+     * to search against.
+     */
+    addressSearch?: boolean
   }>(),
   {
     data: undefined,
@@ -148,6 +182,7 @@ const props = withDefaults(
     testid: 'map-pane',
     label: 'Map',
     closeLabel: 'Close the map',
+    addressSearch: false,
   },
 )
 
@@ -163,7 +198,25 @@ const emit = defineEmits<{
   (e: 'ready', ctx: ToolContext): void
   (e: 'county-click', geoId: string): void
   (e: 'counties-ready'): void
+  /** DW-4: an address resolved to a place, so a host may react — inspect the
+   *  county, say where the reader landed, whatever its own search never did. */
+  (e: 'address-found', place: { geoId: string | null; countyLabel: string; center: [number, number] }): void
 }>()
+
+/**
+ * DW-4: the pane's own address search, over its own `layers`/`query`/`data`
+ * — built once, regardless of whether `addressSearch` is on, since a prop
+ * flip must not remount the box that is about to appear.
+ */
+const search = useAddressSearch({ layers: props.layers, query: props.query, data: props.data })
+
+/** A host-provided `fit` wins until the search produces one of its own; once
+ *  the reader clears the search, this falls back to the host's again. */
+const effectiveFit = computed(() => search.fit.value ?? props.fit)
+
+function onAddressFound(place: { center: [number, number]; geoId: string | null }): void {
+  emit('address-found', { geoId: place.geoId, countyLabel: search.label.value, center: place.center })
+}
 
 /** MW-1: expanded, the header says which page's map this is — the pane is
  *  the whole content area now, so "Sites" alone would not say it is a map. */
@@ -285,6 +338,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   margin-left: auto;
 }
 
+/* DW-4: sits between the title and Expand — `.addr--compact` (scoped to
+   `MapAddressSearch`) sets its own flex-basis and width cap; this just gives
+   it breathing room from its header neighbours. */
+.pane-search {
+  margin: 0 8px;
+}
+
 .pane-head {
   display: flex;
   align-items: baseline;
@@ -370,5 +430,36 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
      with thirty layers must not become a panel taller than the map. */
   max-height: 100%;
   overflow-y: auto;
+}
+
+/* DW-3: the record navigator, top-right — the corner the public map puts its
+   Points panel in, and the opposite one from the Lens, so the two never
+   overlap in a pane that mounts both.
+
+   Unlike `.pane-overlay` this box IS the panel rather than a spacer column
+   around one, so it keeps its pointer events (it is the list you scroll and
+   click) and carries the scroll itself. It spans the canvas's height so a
+   five-hundred-row list is capped by the map rather than by its own content.
+   `right: 46px` clears mapbox-gl's zoom controls, which are top-right too. */
+.pane-navigator {
+  position: absolute;
+  top: 10px;
+  right: 46px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(20rem, calc(100% - 56px));
+  overflow-y: auto;
+}
+
+/* Under the pane's own breakpoint there is no pane at all (`useMapPane`
+   closes it), but an expanded pane on a narrow window would still have one —
+   and a 320 px panel over a 360 px canvas is the map replaced by a list. */
+@media (max-width: 1023px) {
+  .pane-navigator {
+    display: none;
+  }
 }
 </style>

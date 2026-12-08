@@ -170,3 +170,44 @@ describe('LensHeader — naming the layers that are drawn (MW-4)', () => {
     given.unmount()
   })
 })
+
+/**
+ * DW-5 — the same header over a pane.
+ *
+ * `PaneLens` mounts this component rather than keeping a second headline of
+ * its own, which is how the pane came to say something different from the
+ * Lens about the same map. Two of these controls have no referent inside a
+ * library page, so each takes a flag that defaults to the public map's
+ * answer: nothing about `/` changes, and the pane turns them off.
+ */
+describe('LensHeader — a host that cannot honour a control turns it off (DW-5)', () => {
+  it('keeps both controls by default, which is the public map', () => {
+    const w = mount(LensHeader, { props: QUERYING })
+    expect(w.find('[data-testid="lens-what-is-this"]').exists()).toBe(true)
+    expect(w.find('.lens-hd-clear').exists()).toBe(true)
+    w.unmount()
+  })
+
+  /** `Clear ×` resets the map AND the conversation AND the listings — one
+   *  page's answer has nothing of that kind to reset, and a control that
+   *  promised it would be lying. */
+  it('drops Clear × without dropping the query it describes', () => {
+    const w = mount(LensHeader, { props: { ...QUERYING, canClear: false } })
+    expect(w.find('.lens-hd-clear').exists()).toBe(false)
+    expect(w.text()).not.toContain('Clear')
+    // The header still says what is running: only the control is gone.
+    expect(w.get('.lens-hd-descriptor').text()).toBe('Black Population')
+    w.unmount()
+  })
+
+  /** The welcome overlay belongs to `/`, so there is nothing for a pane to
+   *  re-open. Both states, because the control sits outside them. */
+  it('drops What is this? in either state', () => {
+    for (const props of [AT_REST, QUERYING]) {
+      const w = mount(LensHeader, { props: { ...props, canWhatIsThis: false } })
+      expect(w.find('[data-testid="lens-what-is-this"]').exists()).toBe(false)
+      expect(w.text()).not.toContain('What is this?')
+      w.unmount()
+    }
+  })
+})

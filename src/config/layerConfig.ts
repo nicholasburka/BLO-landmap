@@ -1,4 +1,4 @@
-import { LAYER_REGISTRY, getLayer } from './layerRegistry'
+import { getLayer } from './layerRegistry'
 import { SITE_LAYERS } from './siteLayers'
 
 export interface DemographicLayer {
@@ -7,7 +7,6 @@ export interface DemographicLayer {
   file?: string
   color?: string
   visible: boolean
-  tooltip?: string
   category?: string
 }
 
@@ -33,7 +32,6 @@ export interface EconomicLayer {
   file: string
   color: string
   visible: boolean
-  tooltip?: string
 }
 
 export interface HousingLayer {
@@ -42,7 +40,6 @@ export interface HousingLayer {
   file: string
   color: string
   visible: boolean
-  tooltip?: string
 }
 
 export interface EquityLayer {
@@ -51,7 +48,6 @@ export interface EquityLayer {
   file: string
   color: string
   visible: boolean
-  tooltip?: string
 }
 
 export interface TransportationLayer {
@@ -60,28 +56,21 @@ export interface TransportationLayer {
   file: string
   color: string
   visible: boolean
-  tooltip?: string
 }
 
-/** Helper: build tooltip from registry description + source. The BLO
- *  composite gets a "See methodology" link to the About page so users
- *  can follow the weights/sources path the audit flagged as hidden. */
-function tip(id: string): string {
-  const r = LAYER_REGISTRY[id]
-  if (!r) return ''
-  const base = `${r.description} (${r.source})`
-  if (id === 'combined_scores_v2') {
-    return `${base} See <a href="/about" target="_blank" rel="noopener">methodology, weights, and disclaimer</a>.`
-  }
-  return base
-}
+/* DW-5: `tip()` lived here — one `description (source)` string per layer for
+   the `ⓘ` popup `LayerControls` rendered with `v-html`. The row reads those
+   two fields straight off the registry now (`src/lib/layerRow.ts`) and shows
+   them in a Details disclosure, so a config field that duplicated the
+   registry is gone rather than left to drift. The composite's "methodology,
+   weights, and disclaimer" link, the one thing `tip()` added, is the row's
+   About link. */
 
 export const DEMOGRAPHIC_LAYERS: DemographicLayer[] = [
   {
     id: 'combined_scores_v2',
     name: getLayer('combined_scores_v2').name,
     visible: true,
-    tooltip: tip('combined_scores_v2'),
     category: '',
   },
   {
@@ -90,7 +79,6 @@ export const DEMOGRAPHIC_LAYERS: DemographicLayer[] = [
     file: getLayer('diversity_index').dataPath,
     color: getLayer('diversity_index').color,
     visible: false,
-    tooltip: tip('diversity_index'),
     category: 'Demographics',
   },
   {
@@ -99,14 +87,12 @@ export const DEMOGRAPHIC_LAYERS: DemographicLayer[] = [
     file: getLayer('pct_Black').dataPath,
     color: getLayer('pct_Black').color,
     visible: false,
-    tooltip: tip('pct_Black'),
     category: 'Demographics',
   },
   {
     id: 'life_expectancy',
     name: getLayer('life_expectancy').name,
     visible: false,
-    tooltip: tip('life_expectancy'),
     category: 'Health',
   },
 ]
@@ -250,7 +236,6 @@ export const ECONOMIC_LAYERS: EconomicLayer[] = [
     file: getLayer('avg_weekly_wage').dataPath,
     color: getLayer('avg_weekly_wage').color!,
     visible: false,
-    tooltip: tip('avg_weekly_wage'),
   },
   {
     id: 'median_income_by_race',
@@ -258,7 +243,6 @@ export const ECONOMIC_LAYERS: EconomicLayer[] = [
     file: getLayer('median_income_by_race').dataPath,
     color: getLayer('median_income_by_race').color!,
     visible: false,
-    tooltip: tip('median_income_by_race'),
   },
 ]
 
@@ -269,7 +253,6 @@ export const HOUSING_LAYERS: HousingLayer[] = [
     file: getLayer('median_home_value').dataPath,
     color: getLayer('median_home_value').color!,
     visible: false,
-    tooltip: tip('median_home_value'),
   },
   {
     id: 'median_property_tax',
@@ -277,7 +260,6 @@ export const HOUSING_LAYERS: HousingLayer[] = [
     file: getLayer('median_property_tax').dataPath,
     color: getLayer('median_property_tax').color!,
     visible: false,
-    tooltip: tip('median_property_tax'),
   },
   {
     id: 'homeownership_by_race',
@@ -285,7 +267,6 @@ export const HOUSING_LAYERS: HousingLayer[] = [
     file: getLayer('homeownership_by_race').dataPath,
     color: getLayer('homeownership_by_race').color!,
     visible: false,
-    tooltip: tip('homeownership_by_race'),
   },
 ]
 
@@ -296,7 +277,6 @@ export const EQUITY_LAYERS: EquityLayer[] = [
     file: getLayer('poverty_by_race').dataPath,
     color: getLayer('poverty_by_race').color!,
     visible: false,
-    tooltip: tip('poverty_by_race'),
   },
   {
     id: 'black_progress_index',
@@ -304,7 +284,6 @@ export const EQUITY_LAYERS: EquityLayer[] = [
     file: getLayer('black_progress_index').dataPath,
     color: getLayer('black_progress_index').color!,
     visible: false,
-    tooltip: tip('black_progress_index'),
   },
 ]
 
@@ -315,7 +294,6 @@ export const TRANSPORTATION_LAYERS: TransportationLayer[] = [
     file: getLayer('commute_time').dataPath,
     color: getLayer('commute_time').color!,
     visible: false,
-    tooltip: tip('commute_time'),
   },
   {
     id: 'drove_alone',
@@ -323,7 +301,6 @@ export const TRANSPORTATION_LAYERS: TransportationLayer[] = [
     file: getLayer('drove_alone').dataPath,
     color: getLayer('drove_alone').color!,
     visible: false,
-    tooltip: tip('drove_alone'),
   },
   {
     id: 'public_transit',
@@ -331,6 +308,5 @@ export const TRANSPORTATION_LAYERS: TransportationLayer[] = [
     file: getLayer('public_transit').dataPath,
     color: getLayer('public_transit').color!,
     visible: false,
-    tooltip: tip('public_transit'),
   },
 ]

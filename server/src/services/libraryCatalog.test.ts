@@ -1171,6 +1171,90 @@ describe('reindexCatalog — coverage (P6-19)', () => {
   })
 })
 
+describe('reindexCatalog — measureCount (DW-1)', () => {
+  const COUNTY_LAYER = {
+    geometry: 'county',
+    geoKey: 'GEOID',
+    valueKey: 'pct_pop_energy',
+    name: 'Energy burden',
+    dataType: 'percentage',
+    unit: '%',
+    direction: 'lower_better',
+    description: 'Share of income spent on energy.',
+    source: 'CEJST',
+    year: 2022,
+  }
+
+  it("counts a dataset's other county measures, promoted onto the row like shape and coverage", async () => {
+    fake.seed('library/datasets/cejst/data.csv', 'GEOID,pct_pop_energy,pct_pop_climate\n13089,10,20\n')
+    fake.seed(
+      'library/datasets/cejst/meta.json',
+      JSON.stringify({
+        title: 'CEJST county burden',
+        status: 'published',
+        layer: COUNTY_LAYER,
+        measures: [
+          { valueKey: 'pct_pop_climate', name: 'Climate change burden', unit: '%', direction: 'lower_better', dataType: 'percentage' },
+        ],
+      }),
+    )
+    await reindexCatalog()
+    expect(await getCatalogEntry('cejst')).toMatchObject({ measureCount: 1 })
+    // A fold like `shape`/`coverage`, recomputed on every read — never
+    // frozen into the manifest the row carries.
+    expect((await getCatalogEntry('cejst'))!.meta.measureCount).toBeUndefined()
+  })
+
+  it('leaves the field off a dataset with no measures, no layer block, or a non-county layer', async () => {
+    fake.seed('library/datasets/no-measures/data.csv', 'GEOID,v\n13089,1\n')
+    fake.seed(
+      'library/datasets/no-measures/meta.json',
+      JSON.stringify({ title: 'No measures', status: 'published', layer: COUNTY_LAYER }),
+    )
+    fake.seed('library/datasets/no-layer/data.csv', 'GEOID,v\n13089,1\n')
+    fake.seed('library/datasets/no-layer/meta.json', JSON.stringify({ title: 'No layer', status: 'published' }))
+    fake.seed('library/datasets/points/pts.csv', 'lat,lng\n1,2\n')
+    fake.seed(
+      'library/datasets/points/meta.json',
+      JSON.stringify({
+        title: 'Points',
+        status: 'published',
+        layer: { geometry: 'point', latKey: 'lat', lngKey: 'lng', name: 'Points', description: '', source: '', year: 2026 },
+        // Measures are county values (P9-0) — a point layer's extra columns
+        // are popup fields, not measures, and the count must agree rather
+        // than promise a nested row the pane would never draw.
+        measures: [{ valueKey: 'x', name: 'X', unit: '', direction: 'higher_better', dataType: 'count' }],
+      }),
+    )
+    await reindexCatalog()
+    expect((await getCatalogEntry('no-measures'))!.measureCount).toBeUndefined()
+    expect((await getCatalogEntry('no-layer'))!.measureCount).toBeUndefined()
+    expect((await getCatalogEntry('points'))!.measureCount).toBeUndefined()
+  })
+
+  it('sends it on a LIST row too, where the manifest itself is cut down', async () => {
+    fake.seed('library/datasets/cejst/data.csv', 'GEOID,pct_pop_energy,pct_pop_climate\n13089,10,20\n')
+    fake.seed(
+      'library/datasets/cejst/meta.json',
+      JSON.stringify({
+        title: 'CEJST county burden',
+        status: 'published',
+        layer: COUNTY_LAYER,
+        measures: [
+          { valueKey: 'pct_pop_climate', name: 'Climate change burden', unit: '%', direction: 'lower_better', dataType: 'percentage' },
+        ],
+      }),
+    )
+    await reindexCatalog()
+    const { entries } = await searchCatalogPage({})
+    const row = entries.find(e => e.slug === 'cejst')!
+    expect(row.measureCount).toBe(1)
+    // The projection really did cut the manifest: `measures` itself, which
+    // the count was read FROM, is one of the keys it cuts.
+    expect(row.meta.measures).toBeUndefined()
+  })
+})
+
 describe('list rows carry the new words (P6-1, P6-2, P6-19)', () => {
   it('sends them on a LIST row, where the manifest itself is cut down', async () => {
     fake.seed('library/sources/epa-npl/meta.json', JSON.stringify(NPL))

@@ -18,6 +18,7 @@
       <div class="lens-hd-active-row">
         <span class="lens-hd-label">Active query</span>
         <button
+          v-if="canClear"
           type="button"
           class="lens-hd-clear"
           @click.stop="$emit('clear')"
@@ -54,6 +55,7 @@
          for the same reason `Clear ×` has it — on a phone the whole header
          strip is the drawer's expand target. -->
     <button
+      v-if="canWhatIsThis"
       type="button"
       class="blo-type-action lens-hd-what"
       data-testid="lens-what-is-this"
@@ -65,42 +67,53 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ScoringFilter } from '@/types/mapTypes'
-
-interface ScoringChip {
-  id: string
-  name: string
-  arrow: string
-  directionClass: string
-}
+// DW-5: the chip shape has one home now, beside the function that builds it
+// (`scoringChipsOf`) — it was declared here and rebuilt in `Map.vue`.
+import type { ScoringChip } from '@/lib/lensHeader'
 
 interface FilterChip {
   key: string
   label: string
 }
 
-const props = defineProps<{
-  scoringChips: ScoringChip[]
-  activeFilters: ScoringFilter[]
-  limit: number | null
-  /** Shown in the empty/no-query state, e.g. "BLO Livability Index". */
-  defaultLayerName: string
-  /**
-   * MW-4: the DRAWN overlay layers, by name — points, lines, states.
-   *
-   * The headline used to be decided by scored county layers alone, so an old
-   * deep link to `/?layers=internal-<point layer>` read "Showing BLO
-   * Livability Index" over a view whose entire subject was the points on top
-   * of it. A drawn layer registers nowhere in a scoring query; it has to be
-   * passed in, and naming it is the fix. Optional and empty by default, so a
-   * host that draws nothing renders exactly the header it did before.
-   */
-  pointLayerNames?: string[]
-  /** Render the inline "▶ Walk through" CTA when there's a ranked result
-   *  worth touring. Phase 4d cleanup makes the tour reachable on mobile
-   *  (where RankingPanel is hidden) and discoverable when the panel is
-   *  collapsed on desktop. */
-  canWalkThrough?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    scoringChips: ScoringChip[]
+    activeFilters: ScoringFilter[]
+    limit: number | null
+    /** Shown in the empty/no-query state, e.g. "BLO Livability Index". */
+    defaultLayerName: string
+    /**
+     * MW-4: the DRAWN overlay layers, by name — points, lines, states.
+     *
+     * The headline used to be decided by scored county layers alone, so an old
+     * deep link to `/?layers=internal-<point layer>` read "Showing BLO
+     * Livability Index" over a view whose entire subject was the points on top
+     * of it. A drawn layer registers nowhere in a scoring query; it has to be
+     * passed in, and naming it is the fix. Optional and empty by default, so a
+     * host that draws nothing renders exactly the header it did before.
+     */
+    pointLayerNames?: string[]
+    /** Render the inline "▶ Walk through" CTA when there's a ranked result
+     *  worth touring. Phase 4d cleanup makes the tour reachable on mobile
+     *  (where RankingPanel is hidden) and discoverable when the panel is
+     *  collapsed on desktop. */
+    canWalkThrough?: boolean
+    /**
+     * DW-5: the two controls a PANE has no referent for, each defaulting to
+     * the public map's answer so nothing about `/` changes.
+     *
+     * `Clear ×` resets the map AND the conversation AND the listings (it is
+     * `Map.vue`'s nuclear reset); a library pane's map is one page's answer,
+     * and there is nothing of that kind to reset. "What is this?" re-opens the
+     * welcome overlay, which belongs to `/` — `PaneLens` has said so since
+     * MW-4, and its spec pins that a pane offers neither.
+     */
+    canClear?: boolean
+    canWhatIsThis?: boolean
+  }>(),
+  { canClear: true, canWhatIsThis: true },
+)
 
 defineEmits<{
   (e: 'clear'): void

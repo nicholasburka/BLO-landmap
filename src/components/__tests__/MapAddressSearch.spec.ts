@@ -121,4 +121,19 @@ describe('the address box', () => {
     await w.get('[data-testid="address-input"]').trigger('keydown.enter')
     expect(w.emitted('found')).toHaveLength(1)
   })
+
+  it('defaults to its full width, with the Find-an-address placeholder', () => {
+    const w = mount(MapAddressSearch, { props: { resolve: resolver() } })
+    expect(w.get('[data-testid="map-address-search"]').classes()).not.toContain('addr--compact')
+    expect(w.get('[data-testid="address-input"]').attributes('placeholder')).toBe('Street, city or ZIP')
+  })
+
+  it('DW-4: goes compact for the pane header, with its own placeholder', () => {
+    const w = mount(MapAddressSearch, { props: { resolve: resolver(), compact: true, placeholder: 'Find a place' } })
+    expect(w.get('[data-testid="map-address-search"]').classes()).toContain('addr--compact')
+    expect(w.get('[data-testid="address-input"]').attributes('placeholder')).toBe('Find a place')
+    // The label still names the input for assistive tech; a sighted reader of
+    // a pane header that already says "map" does not need it repeated.
+    expect(w.get('.addr-label').classes()).toContain('addr-label--hidden')
+  })
 })

@@ -331,6 +331,30 @@ describe('GET /api/layers/internal (manifest)', () => {
     const res = await request(app).get('/api/layers/internal').set('Cookie', auth.cookie)
     expect(res.body.layers.find((l: any) => l.slug === 'orgs-hq').bbox).toEqual([-84.42, 33.75, -73.99, 40.73])
   })
+
+  // DW-1: the pane groups its library list — one row per dataset, its
+  // measures nested underneath — off exactly these two fields, so a measure
+  // has to name its dataset's primary layer rather than the client guessing
+  // a relationship from the `~` in an id.
+  it('gives a measure the parent id of its dataset\'s primary layer, and origin "dataset" — the primary itself carries neither', async () => {
+    fake.seed(
+      'library/datasets/target-index/meta.json',
+      meta({
+        title: 'Target index',
+        status: 'published',
+        layer: LAYER,
+        measures: [{ valueKey: 'label', name: 'County name', unit: '', direction: 'higher_better', dataType: 'count' }],
+      }),
+    )
+    const auth = await ready()
+    const res = await request(app).get('/api/layers/internal').set('Cookie', auth.cookie)
+    expect(res.status).toBe(200)
+    const primary = res.body.layers.find((l: any) => l.id === 'internal-target-index')
+    expect(primary.parent).toBeUndefined()
+    expect(primary.origin).toBeUndefined()
+    const measure = res.body.layers.find((l: any) => l.id === 'internal-target-index~label')
+    expect(measure).toMatchObject({ parent: 'internal-target-index', origin: 'dataset' })
+  })
 })
 
 describe('GET /api/layers/internal/:slug (values)', () => {
@@ -570,6 +594,17 @@ describe('a derived index as a layer', () => {
       file: null,
       bbox: null,
     })
+  })
+
+  // DW-1: a composite answers to the working set, not to any dataset — the
+  // pane's "Working sets" heading groups on this rather than nesting it
+  // under a `parent` it does not have.
+  it('gives the composite origin "working-set" and no parent', async () => {
+    const auth = await seedSet()
+    const res = await request(app).get('/api/layers/internal').set('Cookie', auth.cookie)
+    const layer = res.body.layers.find((l: any) => l.id === 'internal-efficacy~efficacy')
+    expect(layer).toMatchObject({ origin: 'working-set' })
+    expect(layer.parent).toBeUndefined()
   })
 
   it('serves its stored values, with the `~` surviving the URL', async () => {

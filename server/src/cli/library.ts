@@ -20,6 +20,7 @@ import { isDerivedKey } from '../services/textExtract.js'
 import { parseGeocodeArgs, runGeocode } from './geocode.js'
 import { fetchLink } from './fetchLink.js'
 import { printCoverageTable, printOrganizationTable, printRetagTable, printShapeTable, retagLibrary } from './retag.js'
+import { printDatesTable, printNeedsHuman, runDates, summarizeDates } from './dates.js'
 import { formatProximityReport, isLibraryTree, parseProximityArgs, runProximity } from './proximity.js'
 import { formatCompositeReport, parseCompositeArgs, runComposite } from './composite.js'
 
@@ -33,6 +34,9 @@ import { formatCompositeReport, parseCompositeArgs, runComposite } from './compo
  *   npm run library -- geocode <csv> …             # enrichment: lat/lng/GEOID (P5-23, see geocode.ts)
  *   npm run library -- retag  [--apply] [--organizations] [--shapes] [--coverage]
  *                                                  # vocabulary migrations (P5-63, P6-1, P6-2, P6-19, see retag.ts)
+ *   npm run library -- dates  [--apply]            # fill dates.covers/fetched/published
+ *                                                  # from layer.year, replication, and a checked
+ *                                                  # federal table (DW-7, see dates.ts)
  *   npm run library -- proximity <set> --to <layer> [--apply]
  *                                                  # bulk proximity into a working set's derived column
  *                                                  # (P7-5, see proximity.ts) — no ceiling, unlike the API
@@ -600,6 +604,28 @@ async function main(): Promise<void> {
     return
   }
 
+  // Date audit (DW-7): pure local file work over a pulled tree, like retag —
+  // reads every shaped manifest's dates and, with --apply, fills what is
+  // missing from layer.year, the newest replication slice, or a checked
+  // federal date — never overwriting a stated value. See dates.ts.
+  if (command === 'dates') {
+    const result = await runDates(localDir, { apply: flags.has('--apply') })
+    if (!result.rows.length) {
+      console.error(`no shaped manifests under ${join(localDir, 'library')} — is --dir pointing at a library tree?`)
+      process.exitCode = 1
+      return
+    }
+    printDatesTable(result.rows)
+    printNeedsHuman(result.rows)
+    console.log(`\n${summarizeDates(result.rows)}`)
+    if (flags.has('--apply')) {
+      console.log(`Wrote ${result.applied.length} manifest(s). Run \`status\` next (Changed should be exactly these), then push and reindex when you are happy.`)
+    } else {
+      console.log('Nothing was written. Rerun with --apply once the report reads right.')
+    }
+    return
+  }
+
   // Link-drop ingest (P5-34): needs the bucket (and reindexes when the DB is reachable).
   if (command === 'fetch') {
     const slug = args[1]
@@ -679,6 +705,10 @@ async function main(): Promise<void> {
         '  retag   [--apply] [--organizations] [--shapes]  fold every manifest onto the vocabularies\n' +
         '          taxonomy (P5-63) → retag-report.md; --organizations (P6-1) → retag-organizations.md\n' +
         '          (--apply writes `organization`); --shapes (P6-2) → retag-shapes.md, report only\n' +
+        '  dates   [--apply]  report (then fill) dates.covers/fetched/published on every dataset and\n' +
+        '          source manifest (DW-7): covers from layer.year, fetched from the newest replication\n' +
+        '          slice, published only from an unambiguous publish/release/as-of/archived date in the\n' +
+        '          text, plus a checked federal table — never overwrites a stated value; dry run without --apply\n' +
         '  geocode <csv> …  enrichment: add lat/lng/GEOID + provenance (no bucket needed)\n' +
         '  proximity <set> --to <layer> [--from <dataset>] [--within <miles>] [--id <column>] [--apply]\n' +
         '          bulk proximity (P7-5) into a working set derived column; dry run without --apply\n' +

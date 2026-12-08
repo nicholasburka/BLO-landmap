@@ -158,6 +158,19 @@ export interface CatalogEntryRow {
    * as 2026 data, which is the misreading this field exists to stop.
    */
   dates?: DataDates
+  /**
+   * DW-1: how many of this dataset's OTHER county columns `listInternalLayers`
+   * also draws as a measure — the number the Datasets browser's "+N measures"
+   * and the pane's nested disclosure must agree on.
+   *
+   * Promoted here, the way `shape` and `coverage` are, because the list
+   * projection (P5-88) cuts the manifest's own `measures` array out of a LIST
+   * row and a card must not have to ask for the whole thing to show a count.
+   * ABSENT (never 0) when the dataset has no layer block, no county geometry,
+   * or no extra measures — a row with nothing to disclose says so by leaving
+   * the field off, the same rule `coverage` follows.
+   */
+  measureCount?: number
 }
 
 /** The later of two optional ISO times. */
@@ -180,6 +193,7 @@ function withUpdatedAt(row: CatalogEntryRow & { updated_at?: unknown }): Catalog
   const shape = storedShape(entry)
   const coverage = storedCoverage(entry)
   const dates = storedDates(entry)
+  const measureCount = storedMeasureCount(entry)
   return {
     ...entry,
     readiness: readinessOf(entry),
@@ -192,7 +206,37 @@ function withUpdatedAt(row: CatalogEntryRow & { updated_at?: unknown }): Catalog
     ...(shape ? { shape, shapeLabel: shapeLabel(shape) } : {}),
     ...(coverage ? { coverage } : {}),
     ...(dates ? { dates } : {}),
+    // DW-1: same reason, for the same list projection — see `measureCount`'s
+    // own docblock on `CatalogEntryRow`.
+    ...(measureCount ? { measureCount } : {}),
   }
+}
+
+/**
+ * DW-1: how many extra measures this row's layer block carries.
+ *
+ * A LIGHT count, not `parseMeasures`'s validation — that function lives in
+ * `internalLayers.ts`, which already imports `getCatalogEntry` FROM this
+ * file, so importing it back here would be a cycle. This reads the same two
+ * gates `parseMeasures` opens on (a valid county-geometry primary block, and
+ * each measure naming a non-empty `valueKey`) without reconstructing the
+ * block or catching every malformed shape — a dataset whose `measures` is
+ * malformed enough to matter already fails validation and draws zero
+ * measures at `GET /api/layers/internal`, which this count would merely
+ * disagree with, never worse.
+ */
+function storedMeasureCount(row: Pick<CatalogEntryRow, 'kind' | 'meta'>): number {
+  if (!isShapedKind(row.kind)) return 0
+  const layer = row.meta?.layer
+  if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return 0
+  if ((layer as Record<string, unknown>).geometry !== 'county') return 0
+  const raw = row.meta?.measures
+  if (!Array.isArray(raw)) return 0
+  return raw.filter(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+    const valueKey = (item as Record<string, unknown>).valueKey
+    return typeof valueKey === 'string' && valueKey.trim().length > 0
+  }).length
 }
 
 /**
