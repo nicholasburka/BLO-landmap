@@ -87,6 +87,21 @@ wetlands: wait (no open county-level extent; EPA EnviroAtlas is per HUC-12).
 Staging tree `library-staging/wave2`: `soil-productivity-nccpi-county`,
 `protected-land-county`, `national-park-units`, `building-permits-county`.
 
+## Wave 4 — seven of eight pushed 2026-12-08 (17 files; production 128 entries)
+
+| Dataset | Source | Layer | Rows | Notes |
+|---|---|---|---|---|
+| `acs-housing-tenure-county` | census-acs (key) | county, Black homeownership rate + 9 measures (tenure, Black household share, renter/owner cost burden, vacancy, rent, home value, incomes) | 3,222 | ACS 2020–2024 (published 2026-01-29, not the announced Dec date); Black rate blank under 50 Black households; 9 CT planning-region rows will not draw |
+| `labor-market-county` | ac2ab072… (QCEW, `also`) | county, unemployment rate (fixed 0–15 ramp) + labour force, jobs, weekly wage, establishments, change since 2023 | 3,221 | LAUS now xlsx-only behind a bot wall (fetched by browser, cached); QCEW industry 10, agglvl 70; published 2026-05-19 from the file footer |
+| `disaster-declarations-county` | (OpenFEMA, no source entry) | county, major disasters since 2000 + totals, emergencies, six hazard types | 3,239 | once per disaster; statewide designations kept apart; three FIPS remaps; eastern Kentucky tops |
+| `broadband-county` | (FCC BDC API, credentials) | county, share of locations at 100/20 + 25/3, 1000/100, fiber | 3,232 | as of 2026-06-30, published 2026-11-24; "Any Terrestrial" = fixed excluding satellite; FCC notice in the licence line (internal app) |
+| `hospitals` | (HIFLD archive) | points, 7,966 open hospitals | 7,966 | HIFLD Open deactivated 2025-08-26; the Data Rescue Project's final pull re-hosted on ArcGIS; data vintage 2024-05-14; `#0f766e` |
+| `health-shortage-areas-county` | (HRSA, daily files) | county, primary-care HPSA score + dental, mental health, count | 3,087 with a designation | max score of designations touching the county; dental runs 0–26 |
+| `regulated-sites-county` | epa-brownfields-acres | county, sites per 10,000 residents + Superfund, brownfields, USTs, ECHO facilities and significant violations, power plants, data centers | 3,220 | eight grouped requests nationally; ECHO carries a derived county FIPS; UST from EPA's own county roll-up (no Puerto Rico); zero vs blank decided per column |
+
+Publisher vocabulary gained `fcc`, `hrsa`, `hifld` (b48fd07). `ag-census-land-county`
+follows when its bulk-file scan finishes.
+
 ## Checked 2026-12-08: the two policy datasets
 
 - **National Zoning Atlas.** Since 2026 the data is downloaded through Land
