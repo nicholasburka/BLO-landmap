@@ -386,9 +386,19 @@ export function useMapState(init: MapStateInit = {}) {
   })
 
   /** Phase 4d: name shown in the Lens header (and the pane's header) when no
-   *  query is active. Reflects whatever single layer is rendering by default. */
+   *  query is active. Reflects whatever single layer is rendering by default.
+   *
+   *  A shaded state layer is in no scoring query (`isStateLayerId`), so with
+   *  only one on this used to fall through to "BLO Livability Index" over a
+   *  map whose counties were not even drawn (2026-12-08). What is on screen
+   *  then is the state wash, so it is named — in selection order, like the
+   *  drawn overlays MW-4 names — and the index only when nothing else is. */
   const activeLayerName = computed(() => {
     if (allSelectedLayers.value.length === 0) {
+      const states = selectedInternalLayers.value
+        .filter(isStateLayerId)
+        .map(id => internalLayers.value.find(l => l.id === id)?.name ?? id)
+      if (states.length) return states.join(' · ')
       return showContaminationChoropleth.value ? 'Contamination' : 'BLO Livability Index'
     }
     if (allSelectedLayers.value.length === 1) {

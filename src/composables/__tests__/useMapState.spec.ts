@@ -348,6 +348,18 @@ describe('useMapState — a shaded state layer (2026-12-08)', () => {
     expect(state.layers.all.value).toEqual(['internal-target-index'])
   })
 
+  /** The public map's resting headline is `activeName`. A shaded state layer
+   *  is in no scoring query, so with only one on it used to read "BLO
+   *  Livability Index" over counties that were not drawn (2026-12-08). */
+  it('names itself in the resting headline when it is the only thing on', () => {
+    const state = shadedState()
+    expect(state.layers.activeName.value).toBe('BLO Livability Index')
+    state.layers.toggle.internal('internal-supply-laws')
+    expect(state.layers.activeName.value).toBe('Projected homes from enacted supply laws')
+    state.layers.toggle.internal('internal-supply-laws')
+    expect(state.layers.activeName.value).toBe('BLO Livability Index')
+  })
+
   /**
    * And the reason the stores are separate: `getAllGeoIds` unions every key of
    * every layer in `internalValues` to decide which counties exist, so a
