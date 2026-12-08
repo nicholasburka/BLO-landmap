@@ -250,6 +250,18 @@ export const ORGANIZATIONS: Organization[] = [
     aliases: ['aei housing center', 'american enterprise institute housing center', 'aei'],
   },
   {
+    id: 'uniform-law-commission',
+    // Never a bare "uniform": the ULC's acts are named "Uniform <something>
+    // Act" and a dataset's source prose almost always begins with the act
+    // rather than the drafter.
+    label: 'Uniform Law Commission',
+    aliases: [
+      'uniform law commission',
+      'ulc',
+      'national conference of commissioners on uniform state laws',
+    ],
+  },
+  {
     id: 'blo',
     label: 'Black Land Ownership (BLO)',
     // The founding content load's manifests say where the material came from

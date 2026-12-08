@@ -297,6 +297,15 @@
     ]
   },
   {
+    "id": "uniform-law-commission",
+    "label": "Uniform Law Commission",
+    "aliases": [
+      "uniform law commission",
+      "ulc",
+      "national conference of commissioners on uniform state laws"
+    ]
+  },
+  {
     "id": "blo",
     "label": "Black Land Ownership (BLO)",
     "aliases": [
