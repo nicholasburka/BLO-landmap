@@ -366,6 +366,10 @@ rides along with no cookie-domain setting. Then set Netlify `VITE_API_URL` to
 `https://api.blacklandownership.com` with "Clear cache and deploy site", and
 `TRUST_PROXY_HOPS=1` on Railway (one hop without Netlify). `OAUTH_ISSUER`
 stays on the railway.app host — MCP clients were registered against it.
+**Done 2026-12-08:** certificate issued ~12 min after the records landed, the
+site now calls `api.blacklandownership.com` directly, a synchronous reindex
+returns `200 {indexed}` in 15 s with no proxy in the way. The `netlify.toml`
+`/api/*` rule stays as a fallback for anything still holding the old bundle.
 
 ### Filling in missing dates before you push (DW-7)
 
