@@ -283,6 +283,20 @@ describe('fetchers', () => {
 })
 
 describe('colorForRegistryValue', () => {
+  it('gives a count layer a log ramp, so a few against a long-tailed maximum still reads (2026-12-08)', () => {
+    const base = { range: { min: 0, max: 451 }, direction: 'higher_better' } as unknown as Parameters<typeof colorForRegistryValue>[0]
+    const count = { ...base, dataType: 'count' } as typeof base
+    const index = { ...base, dataType: 'index' } as typeof base
+    const [rc] = colorForRegistryValue(count, 5)
+    const [ri] = colorForRegistryValue(index, 5)
+    // Linear: 5 of 451 is 1 % of the way to deep green — basemap grey. Log: a quarter of the way.
+    expect(ri).toBeGreaterThan(220)
+    expect(rc).toBeLessThan(190)
+    // Order is kept and the ends are unchanged.
+    expect(colorForRegistryValue(count, 451)).toEqual(colorForRegistryValue(index, 451))
+    expect(colorForRegistryValue(count, 0)).toEqual(colorForRegistryValue(index, 0))
+    expect(colorForRegistryValue(count, 50)[0]).toBeLessThan(rc)
+  })
   const def = toLayerDefinition({ ...entry, range: { min: 0, max: 100 } })
   it('is transparent for missing values and spans pale→green for higher_better', () => {
     expect(colorForRegistryValue(def, null)).toEqual([0, 0, 0, 0])

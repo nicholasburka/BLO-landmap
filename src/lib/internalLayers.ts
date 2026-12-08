@@ -515,6 +515,20 @@ export function applyLayerRange(id: string, range: { min: number; max: number } 
   if (def && range && range.max > range.min) def.range = range
 }
 
+/** Counts and dollar amounts have long tails: a county with 5 Black producers
+ *  against a national maximum of 451 sat at 1 % of a linear ramp and painted
+ *  basemap grey (Census of Agriculture, 2026-12-08). A log ramp keeps the
+ *  order and spreads the bulk of the counties across the tones; indexes and
+ *  percentages, which are already bounded, keep the linear ramp. */
+export const LOG_SCALED_TYPES: ReadonlySet<string> = new Set(['count', 'currency'])
+
+function normalizedPosition(def: LayerDefinition, value: number, min: number, span: number): number {
+  const linear = Math.max(0, Math.min(1, (value - min) / span))
+  if (!LOG_SCALED_TYPES.has(def.dataType ?? '')) return linear
+  return Math.log1p(Math.max(0, value - min)) / Math.log1p(span)
+}
+
+
 /** Choropleth color for a registry layer from its range + direction —
  *  the generic counterpart of the per-category color functions in Map.vue.
  *  Curved like the public layers (pow 0.8) so mid-values read as mid-tones. */
@@ -522,7 +536,7 @@ export function colorForRegistryValue(def: LayerDefinition, value: number | null
   if (value == null || !Number.isFinite(value)) return [0, 0, 0, 0]
   const { min, max } = def.range
   const span = max - min
-  const normalized = span > 0 ? Math.max(0, Math.min(1, (value - min) / span)) : 0
+  const normalized = span > 0 ? normalizedPosition(def, value, min, span) : 0
   const curved = Math.pow(normalized, 0.8)
   if (def.direction === 'lower_better') {
     return [Math.round(curved * 220), Math.round((1 - curved) * 200), 0, 0.85]
