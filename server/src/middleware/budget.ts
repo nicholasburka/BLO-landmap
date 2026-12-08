@@ -162,13 +162,14 @@ export function getUsageSnapshot() {
  *  Also stashes the client IP on res.locals so the route handler /
  *  haiku service can attribute usage back to the right bucket.
  *
- *  Two bypass paths:
+ *  Three bypass paths:
  *    1. BUDGET_BYPASS env (local dev) — global, no auth required.
  *    2. authTier === 'staging' — per-request, set by authMiddleware
  *       when the user authenticated with STAGING_PASSWORD. Lets PM
  *       testing run uncapped on a shared staging site without
  *       opening the global bypass to anonymous traffic.
- *  Usage is still recorded in both cases for observability. */
+ *    3. res.locals.internalUser — a logged-in library user (2026-12-08).
+ *  Usage is still recorded in all three cases for observability. */
 export function dailyBudgetMiddleware(req: Request, res: Response, next: NextFunction): void {
   rolloverIfNeeded()
 
@@ -186,6 +187,19 @@ export function dailyBudgetMiddleware(req: Request, res: Response, next: NextFun
   // the cap. authMiddleware stamps res.locals.authTier upstream of
   // this middleware on protected routes.
   if (res.locals.authTier === 'staging') {
+    next()
+    return
+  }
+
+  // A logged-in library user bypasses both caps too (Nick, 2026-12-08:
+  // "logged in users should never see this message"). The per-IP cap exists
+  // to stop one anonymous visitor spending the public budget; a team member
+  // with a session is not that visitor, and the 15,000-token default is two
+  // library chat turns. `requireInternalUser` stamps res.locals.internalUser
+  // on the library routes and `attachInternalUser` on the public ones, both
+  // upstream of this gate. Usage is still settled into the day's totals, so
+  // the snapshot shows what the team spent.
+  if (res.locals.internalUser) {
     next()
     return
   }

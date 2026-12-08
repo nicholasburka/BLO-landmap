@@ -122,6 +122,18 @@ describe('dailyBudgetMiddleware', () => {
     expect(res.locals.budgetReservation).toBe(0)
   })
 
+  it('a logged-in library user bypasses both caps with no reservation', async () => {
+    process.env.DAILY_BUDGET_TOKENS = '1'
+    process.env.DAILY_BUDGET_TOKENS_PER_IP = '1'
+    const { dailyBudgetMiddleware } = await freshBudget()
+    const { req, res, next } = mockReqRes({ q: 'hello' })
+    res.locals.internalUser = { id: 'u1', username: 'maria', role: 'member' }
+    dailyBudgetMiddleware(req, res, next)
+    expect(next).toHaveBeenCalled()
+    expect(res.statusCode).toBe(0)
+    expect(res.locals.budgetReservation).toBe(0)
+  })
+
   it('BUDGET_BYPASS works outside production', async () => {
     process.env.BUDGET_BYPASS = 'true'
     delete process.env.NODE_ENV

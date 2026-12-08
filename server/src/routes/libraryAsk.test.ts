@@ -377,13 +377,13 @@ describe('POST /api/library/ask — an unavailable model', () => {
   })
 
   it('never says "reason" on a failure that is not the model', async () => {
-    // A budget refusal is our own 503 and carries `code`, not `reason`.
+    // Our own refusals carry nothing a reader could mistake for the model's
+    // word. (This used to use the daily budget's 503 as the example; a
+    // logged-in user is exempt from that gate since 2026-12-08.)
     const auth = await login('nick')
-    process.env.DAILY_BUDGET_TOKENS = '1'
-    const res = await ask(auth, { question: 'what does the funding strategy say?' })
-    expect(res.status).toBe(503)
+    const res = await ask(auth, { question: '   ' })
+    expect(res.status).toBe(400)
     expect(res.body.reason).toBeUndefined()
-    expect(res.body.code).toBe('daily_budget_exceeded')
   })
 })
 
@@ -396,22 +396,17 @@ describe('POST /api/library/ask — limits and budget', () => {
     expect(Number(second.headers['ratelimit-remaining'])).toBe(Number(first.headers['ratelimit-remaining']) - 1)
   })
 
-  it('is 503 daily_budget_exceeded once the day\'s token cap is spent, without calling the model', async () => {
+  /** The daily caps guard the PUBLIC map's spend; a logged-in user is exempt
+   *  from both (Nick, 2026-12-08: "logged in users should never see this
+   *  message"). The per-device default of 15,000 tokens was two Ask turns. */
+  it('answers a logged-in user even when both daily caps are spent', async () => {
     const auth = await login()
     process.env.DAILY_BUDGET_TOKENS = '1'
+    process.env.DAILY_BUDGET_TOKENS_PER_IP = '1'
     mockComplete.mockClear()
     const res = await ask(auth, { question: 'what does the funding strategy say?' })
-    expect(res.status).toBe(503)
-    expect(res.body.code).toBe('daily_budget_exceeded')
-    expect(res.body.error).toMatch(/usage cap/i)
-    expect(mockComplete).not.toHaveBeenCalled()
-  })
-
-  it('is 503 per-IP once that device\'s cap is spent', async () => {
-    const auth = await login()
-    process.env.DAILY_BUDGET_TOKENS_PER_IP = '1'
-    const res = await ask(auth, { question: 'what does the funding strategy say?' })
-    expect(res.status).toBe(503)
-    expect(res.body.code).toBe('daily_budget_exceeded_per_ip')
+    expect(res.status).toBe(200)
+    expect(res.body.code).toBeUndefined()
+    expect(mockComplete).toHaveBeenCalled()
   })
 })

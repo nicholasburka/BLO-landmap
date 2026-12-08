@@ -244,8 +244,11 @@ export function createApp(): express.Express {
   // Query + chat routes (auth + rate limiting + daily budget)
   // P5-26: attachInternalUser never denies — it only lets the prompt include
   // internal layers when a valid session cookie rides along.
-  app.use(authMiddleware, queryRateLimit, dailyBudgetMiddleware, attachInternalUser, queryRouter)
-  app.use(authMiddleware, queryRateLimit, dailyBudgetMiddleware, attachInternalUser, chatRouter)
+  // `attachInternalUser` before the budget gate: a logged-in user on the
+  // public map is exempt from the daily caps, and the gate can only know
+  // that once the session has been read (2026-12-08).
+  app.use(authMiddleware, queryRateLimit, attachInternalUser, dailyBudgetMiddleware, queryRouter)
+  app.use(authMiddleware, queryRateLimit, attachInternalUser, dailyBudgetMiddleware, chatRouter)
 
   // Terminal error handler: malformed JSON, CORS rejections, anything thrown.
   // Express's default handler would leak stack traces when NODE_ENV isn't

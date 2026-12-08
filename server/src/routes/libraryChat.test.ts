@@ -394,15 +394,19 @@ describe('POST /api/chats/:id/messages', () => {
     expect(mockComplete).not.toHaveBeenCalled()
   })
 
-  it('is 503 when the day’s token budget is gone, and never calls the model', async () => {
+  /** The daily caps guard the PUBLIC map's spend. A logged-in user is exempt
+   *  from both (Nick, 2026-12-08: "logged in users should never see this
+   *  message") — the per-device default of 15,000 tokens was two library
+   *  chat turns, and the gate used to refuse a member on the third. */
+  it('answers a logged-in user even when the day’s token budget is gone', async () => {
     const auth = await login()
     const id = await newChat(auth)
     process.env.DAILY_BUDGET_TOKENS = '1'
+    process.env.DAILY_BUDGET_TOKENS_PER_IP = '1'
     const res = await send(auth, id, 'what causes land loss?')
-    expect(res.status).toBe(503)
-    expect(res.body.code).toBe('daily_budget_exceeded')
-    expect(mockComplete).not.toHaveBeenCalled()
-    expect(await listMessages(id)).toEqual([])
+    expect(res.status).not.toBe(503)
+    expect(res.body?.code).not.toBe('daily_budget_exceeded')
+    expect(mockComplete).toHaveBeenCalled()
   })
 
   it('compacts a thread past thirty turns before answering the next one', async () => {
