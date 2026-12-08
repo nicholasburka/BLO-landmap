@@ -751,7 +751,23 @@ describe('MapCanvas — a shaded state layer (2026-12-08)', () => {
       id: 'internal-supply-laws', slug: 'supply-laws', geometry: 'state', name: 'Projected homes',
       valueKey: 'homes', dataType: 'count', unit: 'homes per year', direction: 'higher_better', range: null,
       description: 'Extra homes per year', source: 'A tracker', year: 2026, file: 'supply.csv',
-      color: '#2f6b4f', popupFields: ['homes'], detailFields: [], width: null, bbox: null, updatedAt: null,
+      color: '#2f6b4f', popupFields: ['homes'], detailFields: ['Process'], width: null, bbox: null, updatedAt: null,
+    },
+    // A second shaded state layer off the same file, so the shared fill can be
+    // asked to switch which layer's rows it is answering for.
+    {
+      id: 'internal-enacted', slug: 'enacted', geometry: 'state', name: 'Supply laws enacted',
+      valueKey: 'enacted', dataType: 'count', unit: 'laws', direction: 'higher_better', range: null,
+      description: 'Bills enacted', source: 'A tracker', year: 2026, file: 'supply.csv',
+      color: '#2f6b4f', popupFields: ['enacted'], detailFields: [], width: null, bbox: null, updatedAt: null,
+    },
+    // A shaded state layer that names NO popup columns — the payload ships no
+    // rows for it, and the fill must stay as mute as it was before.
+    {
+      id: 'internal-bare', slug: 'bare', geometry: 'state', name: 'Bare numbers',
+      valueKey: 'homes', dataType: 'count', unit: '', direction: 'higher_better', range: null,
+      description: 'Numbers only', source: 'A tracker', year: 2026, file: 'supply.csv',
+      color: null, popupFields: [], detailFields: [], width: null, bbox: null, updatedAt: null,
     },
     {
       id: 'internal-permits', slug: 'permits', geometry: 'state', name: 'Permitting by state',
@@ -773,6 +789,28 @@ describe('MapCanvas — a shaded state layer (2026-12-08)', () => {
     id: 'internal-supply-laws', slug: 'supply-laws', geometry: 'state',
     values: { '13': 1200, '28': 400, '56': 90 }, count: 3, skipped: 1,
     range: { min: 400, max: 1200 },
+    // The popup half, in the same payload (2026-12-08). Mississippi is
+    // deliberately NOT here: it has a number and no row, which is a shade
+    // with nothing to read. Wyoming is, and has no outline to be clicked on.
+    features: [
+      { type: 'Feature', geometry: null, properties: { _state: '13', _label: 'Georgia', homes: '1200', Process: 'Apply to EPD.\n\nThen a hearing.' } },
+      { type: 'Feature', geometry: null, properties: { _state: '56', _label: 'Wyoming', homes: '90', Process: 'Apply.' } },
+    ],
+  }
+  /** The other way round: Mississippi has a row and a BLANK figure, so it is
+   *  unshaded and still has a popup — the popup is the row's business. */
+  const ENACTED = {
+    id: 'internal-enacted', slug: 'enacted', geometry: 'state',
+    values: { '13': 3 }, count: 1, skipped: 1, range: { min: 3, max: 4 },
+    features: [
+      { type: 'Feature', geometry: null, properties: { _state: '13', _label: 'Georgia', enacted: '3' } },
+      { type: 'Feature', geometry: null, properties: { _state: '28', _label: 'Mississippi', enacted: '' } },
+    ],
+  }
+  const BARE = {
+    id: 'internal-bare', slug: 'bare', geometry: 'state',
+    values: { '13': 1200, '28': 400 }, count: 2, skipped: 0, range: { min: 400, max: 1200 },
+    features: [],
   }
   const COUNTY_VALUES = {
     id: 'internal-target-index', slug: 'target-index', geometry: 'county',
@@ -791,6 +829,8 @@ describe('MapCanvas — a shaded state layer (2026-12-08)', () => {
     api.internalFetch.mockImplementation(async (path: string) => {
       if (path === '/api/layers/internal') return jsonOk({ layers: MANIFEST })
       if (path === '/api/layers/internal/supply-laws') return jsonOk(VALUES)
+      if (path === '/api/layers/internal/enacted') return jsonOk(ENACTED)
+      if (path === '/api/layers/internal/bare') return jsonOk(BARE)
       if (path === '/api/layers/internal/target-index') return jsonOk(COUNTY_VALUES)
       if (path === '/api/layers/internal/permits') return jsonOk(ROWS)
       throw new Error(`unexpected internal fetch: ${path}`)
@@ -917,6 +957,195 @@ describe('MapCanvas — a shaded state layer (2026-12-08)', () => {
     expect(map.getLayer('state-choropleth')!.visibility).toBe('visible')
   })
 
+  /**
+   * The shade AND the popup (2026-12-08).
+   *
+   * fa50739 made a shaded state layer a choropleth and lost the popup the
+   * popup-only state layer gives, while the block went on declaring
+   * `popupFields`/`detailFields` and the manifest went on publishing them.
+   * The rows now travel in the values payload and are joined to the shared
+   * fill by the 2-digit FIPS both are keyed by.
+   */
+  describe('its popup', () => {
+    /** The fill's own click, as Mapbox delivers it: the clicked shape, whose
+     *  only property is the FIPS, plus where the pointer was. */
+    const clickAt = (map: StubMap, fips: string, id = 0) =>
+      map.fireLayer('click', 'state-choropleth', {
+        lngLat: { lng: -84.2, lat: 33.9 },
+        features: [{ id, properties: { _state: fips } }],
+      })
+
+    it('opens the row\'s popup where the state was clicked, prose and all', async () => {
+      const { map, state } = await mountInternal()
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      const { StubPopup } = await import('@/testing/mapboxStub')
+      const before = StubPopup.instances.length
+
+      await clickAt(map, '13')
+      const popup = StubPopup.instances[before]
+      // Where you clicked: a state has no position, and a popup for Georgia
+      // opening on the Florida line reads as Florida's.
+      expect(popup.lngLat).toEqual({ lng: -84.2, lat: 33.9 })
+      expect(popup.dom!.querySelector('.popup-title')!.textContent).toBe('Georgia')
+      expect(popup.dom!.textContent).toContain('1200')
+      // The same DOM builder the P7-9 overlay uses: blank lines are breaks.
+      expect([...popup.dom!.querySelectorAll('.popup-detail p')].map(p => p.textContent))
+        .toEqual(['Apply to EPD.', 'Then a hearing.'])
+      expect(popup.dom!.querySelector('.popup-layer')!.textContent).toBe('Projected homes')
+      expect(popup.dom!.querySelector('a.popup-record')!.getAttribute('href')).toContain('Georgia')
+    })
+
+    /** The shade is the value's business, the popup is the row's. Mississippi
+     *  has a number and no row here; under the other layer it has a row and a
+     *  blank number. Each gets what it has. */
+    it('gives a state with no row no popup, and one with a blank figure its popup', async () => {
+      const { map, state } = await mountInternal()
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      const { StubPopup } = await import('@/testing/mapboxStub')
+      const before = StubPopup.instances.length
+      // Shaded (400 homes), but no row: nothing to read, so nothing opens.
+      await clickAt(map, '28', 1)
+      expect(StubPopup.instances.length).toBe(before)
+
+      state.toggleInternalLayer('internal-supply-laws')
+      state.toggleInternalLayer('internal-enacted')
+      await settle()
+      // Unshaded — its figure is blank, never zero — and still clickable.
+      expect(map.getLayer('state-choropleth')!.paint['fill-color']).not.toContain('28')
+      await clickAt(map, '28', 1)
+      const popup = StubPopup.instances[StubPopup.instances.length - 1]
+      expect(popup.dom!.querySelector('.popup-title')!.textContent).toBe('Mississippi')
+      expect(popup.dom!.querySelector('.popup-layer')!.textContent).toBe('Supply laws enacted')
+    })
+
+    it('lifts the hovered state, and only one that has something to read', async () => {
+      const { map, state } = await mountInternal()
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      // The lift is in the paint, so no re-render is involved.
+      expect(map.getLayer('state-choropleth')!.paint['fill-opacity'])
+        .toEqual(['case', ['boolean', ['feature-state', 'hover'], false], 0.78, 0.62])
+
+      await map.fireLayer('mousemove', 'state-choropleth', { features: [{ id: 0, properties: { _state: '13' } }] })
+      // Keyed on the SHARED shape source, which is where this fill's features
+      // live — not on a per-layer source, which it has none of.
+      expect(map.featureState.get('state-shapes:0')).toEqual({ hover: true })
+      expect(map.getCanvas().style.cursor).toBe('pointer')
+
+      // Mississippi has no row under this layer: no pointer, no lift.
+      await map.fireLayer('mousemove', 'state-choropleth', { features: [{ id: 1, properties: { _state: '28' } }] })
+      expect(map.featureState.get('state-shapes:0')).toEqual({})
+      expect(map.featureState.get('state-shapes:1')).toBeUndefined()
+      expect(map.getCanvas().style.cursor).toBe('')
+
+      await map.fireLayer('mousemove', 'state-choropleth', { features: [{ id: 0, properties: { _state: '13' } }] })
+      await map.fireLayer('mouseleave', 'state-choropleth', {})
+      expect(map.featureState.get('state-shapes:0')).toEqual({})
+      expect(map.getCanvas().style.cursor).toBe('')
+    })
+
+    /** THE PAYLOAD CLAIM: the rows ride in the values body the layer already
+     *  fetched. One request per slug — the popup costs no round trip. */
+    it('reads the rows off the values payload, fetching nothing more', async () => {
+      const { map, state } = await mountInternal()
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      await clickAt(map, '13')
+
+      const paths = api.internalFetch.mock.calls.map(call => String(call[0]))
+      expect(paths.filter(path => path === '/api/layers/internal/supply-laws')).toHaveLength(1)
+      expect(paths.filter(path => path === '/api/layers/internal')).toHaveLength(1)
+      // And no county-layer request crept in for a state layer's popup.
+      expect(paths.filter(path => path.startsWith('/api/layers/internal/'))).toEqual(['/api/layers/internal/supply-laws'])
+    })
+
+    /**
+     * The fill is shared by whichever shaded state layer is selected FIRST,
+     * so the rows under it have to move when that changes — otherwise a
+     * reader gets one layer's prose under another's shade.
+     */
+    it('switches rows when the selection moves to another shaded state layer', async () => {
+      const { map, state } = await mountInternal()
+      const { StubPopup } = await import('@/testing/mapboxStub')
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+
+      // Both on: the first selected is the one drawn, and the one read.
+      state.toggleInternalLayer('internal-enacted')
+      await settle()
+      await clickAt(map, '13')
+      expect(StubPopup.instances[StubPopup.instances.length - 1].dom!.querySelector('.popup-layer')!.textContent)
+        .toBe('Projected homes')
+
+      // The first one off: the fill stays, and the rows under it are now the
+      // other layer's — its field, its name, its numbers.
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      expect(map.getLayer('state-choropleth')!.visibility).toBe('visible')
+      await clickAt(map, '13')
+      const popup = StubPopup.instances[StubPopup.instances.length - 1]
+      expect(popup.dom!.querySelector('.popup-layer')!.textContent).toBe('Supply laws enacted')
+      expect(popup.dom!.textContent).toContain('enacted')
+      expect(popup.dom!.textContent).not.toContain('Then a hearing')
+    })
+
+    it('attaches nothing until a shaded state layer is on, and detaches when none is', async () => {
+      const { map, state } = await mountInternal()
+      await settle()
+      const onFill = () => map.layerEvents().filter(e => e.endsWith(':state-choropleth')).sort()
+      expect(onFill()).toEqual([])
+
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      expect(onFill()).toEqual(['click:state-choropleth', 'mouseleave:state-choropleth', 'mousemove:state-choropleth'])
+
+      // Off: the fill stays on the style, hidden — so listeners left behind
+      // would keep answering clicks on a wash nobody can see.
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      expect(map.getLayer('state-choropleth')!.visibility).toBe('none')
+      expect(onFill()).toEqual([])
+      const { StubPopup } = await import('@/testing/mapboxStub')
+      const before = StubPopup.instances.length
+      await clickAt(map, '13')
+      expect(StubPopup.instances.length).toBe(before)
+    })
+
+    /** The decision the payload makes: the two field lists ARE the popup, so
+     *  a block that names neither ships no rows — and gets no handlers. */
+    it('attaches nothing for a shaded state layer that ships no rows', async () => {
+      const { map, state } = await mountInternal()
+      state.toggleInternalLayer('internal-bare')
+      await settle()
+      expect(map.getLayer('state-choropleth')!.visibility).toBe('visible')
+      expect(map.layerEvents().filter(e => e.endsWith(':state-choropleth'))).toEqual([])
+    })
+
+    /**
+     * A click that opens a state popup does not also inspect the county under
+     * it — P7-9's rule for the popup-only wash. Narrowed to the states that
+     * open something: the shade is edge-to-edge, and the counties are drawn
+     * over it precisely so they stay readable and clickable.
+     */
+    it('leaves the county click to the county where the state has no row', async () => {
+      const { wrapper, map, state } = await mountInternal()
+      state.toggleInternalLayer('internal-supply-laws')
+      await settle()
+      map.rendered.set('county-choropleth', [{ properties: { GEOID: '13121' } }])
+
+      map.rendered.set('state-choropleth', [{ properties: { _state: '13' } }])
+      await map.fire('click', { point: { x: 1, y: 1 }, originalEvent: {} })
+      expect(wrapper.emitted('county-click')).toBeUndefined()
+
+      // Mississippi is shaded and has no row, so the county wins as before.
+      map.rendered.set('state-choropleth', [{ properties: { _state: '28' } }])
+      await map.fire('click', { point: { x: 1, y: 1 }, originalEvent: {} })
+      expect(wrapper.emitted('county-click')).toEqual([['13121']])
+    })
+  })
+
   /** P7-9's layer is untouched: it is an overlay, it draws its own per-layer
    *  source and fill, and it does not reach the shared state fill at all. */
   it('leaves a popup-only state layer on the overlay path', async () => {
@@ -924,6 +1153,8 @@ describe('MapCanvas — a shaded state layer (2026-12-08)', () => {
     // It is not even offered as a definition — one layer, one checkbox.
     expect(state.layers.internalDefinitions.value.map(d => d.id)).toEqual([
       'internal-supply-laws',
+      'internal-enacted',
+      'internal-bare',
       'internal-target-index',
     ])
     expect(state.layers.pointDefinitions.value.map(l => l.id)).toEqual(['internal-permits'])

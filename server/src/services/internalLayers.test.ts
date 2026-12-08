@@ -17,6 +17,7 @@ const {
   parseLinePath,
   projectStateRows,
   projectStateValues,
+  stateValuesPayload,
   LAYER_MAX_VALUES,
   LAYER_MAX_FEATURES,
   LAYER_MAX_VERTICES,
@@ -981,6 +982,76 @@ describe('shaded state layers — layer.valueKey', () => {
     const out = projectStateValues(counties, block)
     expect(out.count).toBe(0)
     expect(out.skipped).toBe(2)
+  })
+
+  /**
+   * The payload a shaded state layer actually serves (2026-12-08): the shade
+   * AND the popup. The fork fa50739 shipped gave a shaded layer a choropleth
+   * and took its popup away, while the block went on declaring the popup
+   * columns and the manifest went on publishing them.
+   */
+  describe('stateValuesPayload — numbers and rows in one envelope', () => {
+    it('ships the popup rows beside the values, unlocated', () => {
+      const out = stateValuesPayload(ds, block)
+      expect(out.values).toEqual({ '01': 25, '13': 1200, '28': 50, '47': 400 })
+      // `projectStateRows`' order — by state name, not the file's.
+      expect(out.features.map(f => f.properties._state)).toEqual(['01', '08', '13', '28', '47'])
+      // `projectStateRows`' own rows, geometry and all: the outlines are the
+      // client's, so a row says which state it is and nothing about where.
+      expect(out.features.every(f => f.geometry === null)).toBe(true)
+      expect(out.features.find(f => f.properties._state === '13')).toEqual({
+        type: 'Feature',
+        geometry: null,
+        properties: { _state: '13', _label: 'Georgia', homes: '1200', enacted: '3' },
+      })
+      // Not a FeatureCollection: there is no shape here to collect.
+      expect(out).not.toHaveProperty('type')
+      expect(out).not.toHaveProperty('bbox')
+    })
+
+    /** The two halves answer different questions, so the counts stay the
+     *  numbers'. Colorado's figure is blank: unshaded, still clickable. */
+    it('counts the NUMBERS, and gives a blank-figure state its row anyway', () => {
+      const out = stateValuesPayload(ds, block)
+      expect({ count: out.count, skipped: out.skipped }).toEqual({ count: 4, skipped: 3 })
+      expect(out.values).not.toHaveProperty('08')
+      expect(out.features.find(f => f.properties._state === '08')?.properties).toEqual({
+        _state: '08', _label: 'Colorado', homes: '', enacted: '0',
+      })
+    })
+
+    it('carries the dataset\'s declared row key onto each row', () => {
+      const keyed = parseTabular(Buffer.from('state,homes,enacted,slug\nGA,1200,3,georgia\n'), 'keyed.csv')
+      const withKey = (parseLayerBlock({ layer: { ...shaded, popupFields: ['homes'] } }) as any).block
+      expect(stateValuesPayload(keyed, withKey, 'slug').features[0].properties._key).toBe('georgia')
+      expect(stateValuesPayload(keyed, withKey).features[0].properties._key).toBeUndefined()
+    })
+
+    /** The choice: rows only when the block names a popup. An empty pair of
+     *  field lists is a layer with no popup to open, and `projectStateRows`
+     *  would skip every row of it anyway — so the payload says so with `[]`
+     *  rather than with fifty copies of the canonical state table. */
+    it('ships no rows when the block names no popup columns', () => {
+      const bare = (parseLayerBlock({ layer: { ...shaded, popupFields: [] } }) as any).block
+      const out = stateValuesPayload(ds, bare)
+      expect(out.features).toEqual([])
+      expect(out.count).toBe(4)
+    })
+
+    it('ships rows for a prose-only block', () => {
+      const prose = (parseLayerBlock({ layer: { ...shaded, popupFields: [], detailFields: ['enacted'] } }) as any).block
+      const out = stateValuesPayload(ds, prose)
+      expect(out.features.map(f => f.properties._state).sort()).toEqual(['01', '08', '13', '28', '47'])
+      expect(out.features[0].properties).toHaveProperty('enacted')
+    })
+
+    /** Loud, exactly as it is for a popup-only layer: the manifest published
+     *  the column's name, so the layer has to be able to serve it. */
+    it('415s when a popup column is not in the file, numbers or no numbers', () => {
+      const wrongPopup = (parseLayerBlock({ layer: { ...shaded, popupFields: ['Nope'] } }) as any).block
+      expect(() => stateValuesPayload(ds, wrongPopup)).toThrow(/Nope/)
+      expect(() => stateValuesPayload(ds, wrongPopup)).toThrow(TabularError)
+    })
   })
 
   describe('measures', () => {

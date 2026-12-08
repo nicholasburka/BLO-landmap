@@ -150,9 +150,14 @@ export interface LineLayerBlock extends LayerBlockCommon {
  * *"We should also definitely be able to do shaded state maps."* A state
  * layer that names a `valueKey` carries one number per state and is drawn the
  * way a county layer is drawn — a choropleth over the same `LayerValueFields`
- * and the same colour ramp — instead of as a wash you click for a popup. The
- * field is **optional**, and that is the whole switch: a block without it is
- * the popup-only layer P7-9 shipped, unchanged down to the payload.
+ * and the same colour ramp — rather than as a flat wash. The field is
+ * **optional**, and that is the whole switch: a block without it is the
+ * popup-only layer P7-9 shipped, unchanged down to the payload.
+ *
+ * What it does NOT switch off is the popup. `popupFields` and `detailFields`
+ * mean the same thing on both, and a shaded block serves them (2026-12-08):
+ * the shade answers "how much", the popup answers "what are the rules here",
+ * and a state map wants both. See `stateValuesPayload`.
  *
  * It is the same word the county block uses, deliberately. A state layer's
  * numbers are keyed by 2-digit FIPS rather than by GEOID, which is a fact
@@ -202,12 +207,12 @@ export interface InternalLayerManifestEntry {
   /**
    * The column this layer's numbers come from, or null when it has none.
    *
-   * The ONE field that says whether a `state` entry shades or pops up, and
-   * the reason it is on the wire at all: the client cannot read the block, and
-   * every other field a shaded state layer carries (`dataType`, `direction`,
-   * a `range`) is a field a popup-only one carries too, at its default. Set
-   * on a county entry as well, where it has always been true and simply had
-   * nowhere to be said.
+   * The ONE field that says whether a `state` entry SHADES — it pops up
+   * either way — and the reason it is on the wire at all: the client cannot
+   * read the block, and every other field a shaded state layer carries
+   * (`dataType`, `direction`, a `range`) is a field a popup-only one carries
+   * too, at its default. Set on a county entry as well, where it has always
+   * been true and simply had nowhere to be said.
    *
    * A column NAME, like `popupFields` and `detailFields` — never a value.
    */
@@ -660,11 +665,21 @@ export interface InternalLayerValues {
  * row that named no state (or named one twice) is a hole in the map worth
  * counting rather than a row quietly dropped.
  *
- * **No feature collection.** A popup-only state layer ships rows, because its
- * popup is its whole point. A shaded one ships numbers, because the shade is:
- * the outlines were never this server's to send (the client dissolves them
- * from the county polygons it already holds), so there is nothing a feature
- * collection would add here but the popup fields of a layer that has no popup.
+ * **Numbers AND rows, not a feature collection** (2026-12-08). The shade is
+ * the numbers; the popup is the rows — a shaded state layer gets both, which
+ * is what it had been missing: `popupFields`/`detailFields` were declared,
+ * validated and published in the manifest, and then nothing on the wire could
+ * fill them. `features` is therefore `projectStateRows`' output verbatim,
+ * **unlocated** (`geometry: null`), the same rows a popup-only state layer
+ * ships. What is still not here is a SHAPE: the outlines were never this
+ * server's to send, so this is not a `FeatureCollection` and carries no
+ * `type` or `bbox` — the client joins the rows to the fill it already drew.
+ *
+ * `count` and `skipped` are about the NUMBERS, unchanged: how many states got
+ * a figure, and how many rows had no state, named one twice, or left the
+ * figure blank. A row with a blank figure is counted in `skipped` and is
+ * still in `features`, because the two halves answer different questions —
+ * the popup is the row's business, the shade is the value's.
  */
 export interface InternalLayerStateValues {
   id: string
@@ -674,6 +689,9 @@ export interface InternalLayerStateValues {
   count: number
   skipped: number
   range: { min: number; max: number } | null
+  /** The popup rows, or `[]` when the block names no popup columns — see
+   *  `stateValuesPayload`. Never a `FeatureCollection`. */
+  features: StateFeature[]
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -1267,6 +1285,47 @@ export function projectStateValues(
   return { values, count, skipped, range: block.range ?? computed }
 }
 
+/**
+ * A shaded state layer's whole payload: the numbers that shade it, and the
+ * rows its popup is built from (2026-12-08).
+ *
+ * Nick asked for both — *"we should also definitely be able to do shaded state
+ * maps"* did not ask to give up the popup, and a shaded block went on
+ * declaring `popupFields`/`detailFields`, having them validated, and
+ * publishing them in the manifest while the route served nothing that could
+ * fill them. Two projections over one parsed file, neither changed: the shade
+ * is `projectStateValues`' business and the popup is `projectStateRows`'.
+ *
+ * **`count` and `skipped` stay about the NUMBERS.** They are the only things
+ * a reader of a choropleth counts, and a second pair of row counts in the same
+ * envelope would be two numbers called the same word. A state whose figure is
+ * blank is therefore in `skipped` AND in `features`: it is unshaded, and it
+ * still has a popup to open.
+ *
+ * **Rows only when the block names popup columns**, rather than always. The
+ * two field lists ARE the popup, so an empty pair means there is nothing to
+ * open: `projectStateRows` already skips every row of such a block (a feature
+ * whose only property is the state's own name, which the map knows), so
+ * "always" would ship fifty `{_state,_label}` stubs for a layer with no popup
+ * — a second copy of the canonical state table, on every county-equivalent
+ * payload. Name either list and every row ships, blank figures included.
+ *
+ * A popup column the file lacks therefore 415s a shaded layer exactly as it
+ * 415s a popup-only one. That is deliberate: the manifest published the
+ * column's name, so the layer has to be able to serve it, and a shade that
+ * quietly came back with no popup would hide the one thing to fix.
+ */
+export function stateValuesPayload(
+  ds: ParsedDataset,
+  block: ValuedStateLayerBlock,
+  keyColumn?: string | null,
+): Omit<InternalLayerStateValues, 'id' | 'slug' | 'geometry'> {
+  const { values, count, skipped, range } = projectStateValues(ds, block)
+  const popups = block.popupFields.length > 0 || block.detailFields.length > 0
+  const features = popups ? projectStateRows(ds, block, keyColumn).features : []
+  return { values, count, skipped, range, features }
+}
+
 /** The extent of a line layer's rows, without building the payload — the
  *  point layer's P5-77 rule, so "Show on map" opens on the corridor. */
 export function lineLayerBounds(ds: ParsedDataset, block: LineLayerBlock): LayerBounds | null {
@@ -1545,10 +1604,18 @@ async function measureValues(
   const block = found.measures.find(m => m.valueKey === column)
   if (!block) throw new TabularError(404, 'not found')
   const { parsed: ds } = await readDataset(entry.slug, block.file)
+  // The same declared row key the primary path reads (P16-24), so a measure's
+  // popup rows carry `_key` exactly as its owner's do.
+  const declaredRows = parseRowSearch(meta)
+  const keyColumn = 'rows' in declaredRows ? declaredRows.rows?.keyColumn ?? null : null
   const id = derivedLayerSlug(entry.slug, column)
   const ids = { id: `${INTERNAL_LAYER_ID_PREFIX}${id}`, slug: id }
   if (block.geometry === 'state') {
-    return { ...ids, geometry: 'state', ...projectStateValues(ds, block) }
+    // A measure inherits the primary block's `popupFields`/`detailFields`
+    // along with its file and key column, so it serves the same popup over
+    // the same rows — one shaded state layer's popup cannot depend on which
+    // of the file's columns is being shaded.
+    return { ...ids, geometry: 'state', ...stateValuesPayload(ds, block, keyColumn) }
   }
   const { values, count, range } = projectCountyValues(ds, block)
   return { ...ids, geometry: 'county', values, count, range }
@@ -1587,12 +1654,13 @@ export async function readInternalLayerValues(
   }
   if (parsed.block.geometry === 'state') {
     // The one fork a state layer has, and the only thing that decides it: a
-    // block with a `valueKey` is a choropleth and ships NUMBERS; one without
-    // is the popup-only layer P7-9 shipped and ships rows. Neither ships a
-    // shape — the outlines are the client's, dissolved from the county
-    // polygons it already holds (see `InternalLayerStateValues`).
+    // block with a `valueKey` is a choropleth and ships numbers AND its popup
+    // rows (2026-12-08); one without is the popup-only layer P7-9 shipped and
+    // ships rows as a FeatureCollection. Neither ships a shape — the outlines
+    // are the client's, dissolved from the county polygons it already holds
+    // (see `InternalLayerStateValues`).
     if (isValuedStateBlock(parsed.block)) {
-      return { id, slug, geometry: 'state', ...projectStateValues(ds, parsed.block) }
+      return { id, slug, geometry: 'state', ...stateValuesPayload(ds, parsed.block, keyColumn) }
     }
     return { id, slug, geometry: 'state', ...projectStateRows(ds, parsed.block, keyColumn) }
   }

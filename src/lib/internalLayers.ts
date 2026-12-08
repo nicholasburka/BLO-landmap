@@ -248,6 +248,47 @@ export interface InternalLayerValues {
    *  figure blank. Absent on a county payload, which does not report it. */
   skipped?: number
   range: { min: number; max: number } | null
+  /**
+   * A SHADED state layer's popup rows (2026-12-08) — the same unlocated rows
+   * a popup-only state layer ships, with `_state`, `_label` and the block's
+   * popup and detail columns. `[]` when the block names no popup columns.
+   *
+   * Here and not on a second request because it is the same layer: the shade
+   * and the popup are two readings of one file, and splitting them would be
+   * two round trips for one checkbox. Optional on this side of the wire for
+   * the reason `width` and `detailFields` are — a browser holding a payload
+   * from before the field existed is still holding a payload this reads, and
+   * no rows is exactly "this layer has no popup".
+   *
+   * Absent on a county payload. Read it through `stateRowsByFips`.
+   */
+  features?: StateRow[]
+}
+
+/**
+ * A shaded state layer's rows, keyed by the 2-digit FIPS that joins them to
+ * the map (2026-12-08).
+ *
+ * The counterpart of `locateStateRows`, and deliberately not it: an OVERLAY
+ * state layer needs its rows turned into polygons, because its rows are its
+ * source. A shaded one is painted on the shared `stateShapes()` collection,
+ * which is already on the style keyed by the same `_state` — so the join is a
+ * lookup at click time, and giving these rows a geometry would be building a
+ * second copy of polygons the fill is already drawing.
+ *
+ * First row wins, as everywhere else a state is keyed: the server already
+ * refuses a second row for a state, and a client that silently preferred the
+ * last one would make which popup you read depend on array order.
+ */
+export function stateRowsByFips(
+  payload: Pick<InternalLayerValues, 'features'>,
+): Map<string, Record<string, string>> {
+  const rows = new Map<string, Record<string, string>>()
+  for (const row of payload?.features ?? []) {
+    const fips = String(row?.properties?._state ?? '')
+    if (fips && !rows.has(fips)) rows.set(fips, row.properties)
+  }
+  return rows
 }
 
 export function isInternalLayerId(id: string): boolean {
@@ -303,11 +344,12 @@ export function fetchInternalLayerFeatures(slug: string): Promise<InternalFeatur
     const res = await internalFetch(`/api/layers/internal/${encodeURIComponent(slug)}`)
     if (!res.ok) throw new Error(`internal feature layer "${slug}" failed (${res.status})`)
     const body = (await res.json()) as InternalFeatureCollection
-    // A popup-only state layer ships rows; a SHADED one ships numbers and has
-    // no `features` at all, so the array decides rather than the geometry
-    // word — and a caller that asked the wrong loader for one says so below
-    // instead of getting an empty collection back.
-    if (body?.geometry === 'state' && Array.isArray(body.features)) {
+    // Both state payloads carry `features` now (2026-12-08: a shaded layer
+    // ships its popup rows beside its numbers), so `values` is what tells
+    // them apart — and a caller that asked the shaded loader's slug of this
+    // one says so below instead of getting a collection of rows it has no
+    // overlay to draw.
+    if (body?.geometry === 'state' && Array.isArray(body.features) && !('values' in body)) {
       return locateStateRows(body as unknown as InternalLayerStateRows)
     }
     if ((body?.geometry !== 'point' && body?.geometry !== 'line') || !Array.isArray(body.features)) {

@@ -68,7 +68,12 @@ import type { ToolContext } from "@/lib/mapTools";
 import {
   colorForRegistryValue,
   fetchInternalLayerFeatures,
+  fetchInternalLayerValues,
   isInternalLayerId,
+  sharedManifest,
+  slugFromLayerId,
+  stateRowsByFips,
+  type InternalLayerManifestEntry,
   type InternalFeatureLayer,
   type InternalFeatureCollection,
 } from "@/lib/internalLayers";
@@ -986,6 +991,10 @@ const STATE_CHOROPLETH_LAYER = "state-choropleth";
 /** Flatter than the county fill's 0.7: a state's wash is read THROUGH, and
  *  the counties and the basemap labels under it have to survive. */
 const STATE_CHOROPLETH_OPACITY = 0.62;
+/** What hover lifts it to. Small on purpose, unlike the popup-only wash's
+ *  0.18 → 0.38: on a choropleth the colour IS the value, so the cue has to
+ *  say "this one is under the pointer" without restating the number. */
+const STATE_CHOROPLETH_HOVER_OPACITY = 0.78;
 const TRANSPARENT: Expression = ["rgba", 0, 0, 0, 0];
 
 /** Can this canvas touch a named layer right now? `setLayoutProperty` and
@@ -1025,7 +1034,11 @@ const ensureStateChoropleth = async (): Promise<boolean> => {
   if (present()) return true;
   if (!map.value?.getLayer("county-choropleth")) return false;
   if (!map.value!.getSource(STATE_SHAPE_SOURCE)) {
-    map.value!.addSource(STATE_SHAPE_SOURCE, { type: "geojson", data: shapes });
+    // `generateId` for the reason the popup-only state overlay needs it: it
+    // is what gives each polygon the id `feature-state` keys on, which is how
+    // the hovered state lifts in the paint with no re-render. The dissolved
+    // collection carries no id of its own.
+    map.value!.addSource(STATE_SHAPE_SOURCE, { type: "geojson", data: shapes, generateId: true });
   }
   map.value!.addLayer(
     {
@@ -1034,7 +1047,12 @@ const ensureStateChoropleth = async (): Promise<boolean> => {
       source: STATE_SHAPE_SOURCE,
       paint: {
         "fill-color": TRANSPARENT,
-        "fill-opacity": STATE_CHOROPLETH_OPACITY,
+        "fill-opacity": [
+          "case",
+          ["boolean", ["feature-state", "hover"], false],
+          STATE_CHOROPLETH_HOVER_OPACITY,
+          STATE_CHOROPLETH_OPACITY,
+        ],
         // Off for the same reason the popup-only state overlay turns it off:
         // the washes are edge-to-edge, and Mapbox's fill antialiasing draws a
         // line on every polygon edge, which reads as a seam along every
@@ -1088,6 +1106,10 @@ const updateStateChoroplethColors = (): void => {
  * never opens one pays neither the dissolve nor a layer on the style. Only
  * the first selected one is drawn, because fifty translucent polygons on top
  * of fifty more is not a readable map and the legend can only read one ramp.
+ *
+ * Three things in step, so the fill cannot be half-switched: whether it is
+ * visible, what colour each state is, and whose rows its popup reads
+ * (2026-12-08).
  */
 const syncStateChoropleth = async (): Promise<void> => {
   if (!map.value) return;
@@ -1095,6 +1117,7 @@ const syncStateChoropleth = async (): Promise<void> => {
     if (map.value.getLayer(STATE_CHOROPLETH_LAYER)) {
       map.value.setLayoutProperty(STATE_CHOROPLETH_LAYER, "visibility", "none");
     }
+    detachStateChoroplethHandlers();
     return;
   }
   if (!(await ensureStateChoropleth())) return;
@@ -1102,6 +1125,185 @@ const syncStateChoropleth = async (): Promise<void> => {
   if (selectedInternalStateLayers.value.length === 0) return;
   map.value.setLayoutProperty(STATE_CHOROPLETH_LAYER, "visibility", "visible");
   updateStateChoroplethColors();
+  await syncStateChoroplethPopup();
+};
+
+// ========== the shaded state fill's popup (2026-12-08) ==========
+/**
+ * The shaded state layer the shared fill is currently answering for: which
+ * layer it is, the four fields its popup is built from, and its rows by FIPS.
+ *
+ * One object rather than three, because the three must never be half-switched:
+ * the fill is shared by whichever shaded state layer is selected first, so a
+ * selection change replaces all of it at once or a reader gets layer A's
+ * prose under layer B's shade. Null is the whole of "no popup": the handlers
+ * are detached, and they also read it, so one that is still in flight when it
+ * goes null does nothing.
+ */
+let stateChoroplethPopup: {
+  layerId: string;
+  layer: PopupLayer;
+  rows: Map<string, Record<string, string>>;
+} | null = null;
+/** The live listeners, held so they can be taken off again — `map.off` needs
+ *  the same function reference `map.on` was given. */
+let stateChoroplethHandlers: {
+  click: (e: mapboxgl.MapLayerMouseEvent) => void;
+  mousemove: (e: mapboxgl.MapLayerMouseEvent) => void;
+  mouseleave: () => void;
+  clearHover: () => void;
+} | null = null;
+
+/**
+ * Hover highlight + click popup on the shared state fill.
+ *
+ * fa50739 made a state layer with a `valueKey` a choropleth and, in doing so,
+ * took away the popup the popup-only state layer (P7-9) gives — while the
+ * block went on declaring `popupFields`/`detailFields` and the manifest went
+ * on publishing them. Nick wants both, and both is what a state map is: the
+ * shade answers "how much", the popup answers "what are the rules here".
+ *
+ * `attachStateHandlers`' three decisions hold here for the same reasons — the
+ * popup opens where you clicked (a state has no position), hover is the only
+ * cue a 300-mile shape can give, and it is the same `buildFeaturePopup` DOM
+ * so the two kinds of state layer read identically. Two things differ:
+ *
+ * - **The row is found by `_state`, not by `feature.id`.** The overlay's
+ *   source IS its rows, so an index identifies one. This fill's source is the
+ *   shared `stateShapes()` collection, whose only property is the FIPS — so
+ *   the FIPS is the join, which is also what makes switching layers a matter
+ *   of swapping one map of rows.
+ * - **No `activeEntity`.** That highlights a row in the entity rail, and a
+ *   shaded layer has no rail: it is a registry definition with a legend, and
+ *   its rows are not in `internalFeatureData`.
+ *
+ * A state with a row but no number still gets its popup, and one with a
+ * number but no row gets none: the popup is the row's business and the shade
+ * is the value's.
+ */
+const attachStateChoroplethHandlers = (m: mapboxgl.Map): void => {
+  if (stateChoroplethHandlers) return;
+  let hovered: number | string | null = null;
+  const clearHover = () => {
+    // The source check is not ceremony: unlike an overlay's, which is removed
+    // along with its layer and its handlers, this one is SHARED and outlives
+    // every single shaded state layer — so a style reload can take it away
+    // with the listeners still attached, and `removeFeatureState` throws for
+    // a source that is not on the style.
+    if (hovered !== null && m.getSource(STATE_SHAPE_SOURCE)) {
+      m.removeFeatureState({ source: STATE_SHAPE_SOURCE, id: hovered }, "hover");
+    }
+    hovered = null;
+  };
+  /** The row under the pointer, or null — which is also "not clickable". */
+  const rowAt = (e: mapboxgl.MapLayerMouseEvent) => {
+    const fips = String(e.features?.[0]?.properties?._state ?? "");
+    return stateChoroplethPopup?.rows.get(fips) ?? null;
+  };
+
+  const click = (e: mapboxgl.MapLayerMouseEvent) => {
+    const context = stateChoroplethPopup;
+    const row = rowAt(e);
+    if (!context || !row) return;
+    pointPopup?.remove();
+    pointPopup = new mapboxgl.Popup({ closeButton: true, maxWidth: "380px", className: "popup-state" })
+      .setLngLat(e.lngLat)
+      .setDOMContent(popupContent(row, context.layer))
+      .addTo(m);
+  };
+  const mousemove = (e: mapboxgl.MapLayerMouseEvent) => {
+    // A state with no row has nothing to open, so it does not light up: the
+    // lift means "there is something to read here", not "this is a polygon".
+    if (!rowAt(e)) {
+      m.getCanvas().style.cursor = "";
+      clearHover();
+      return;
+    }
+    m.getCanvas().style.cursor = "pointer";
+    const id = e.features?.[0]?.id;
+    if (id == null || id === hovered) return;
+    clearHover();
+    hovered = id;
+    m.setFeatureState({ source: STATE_SHAPE_SOURCE, id }, { hover: true });
+  };
+  const mouseleave = () => {
+    m.getCanvas().style.cursor = "";
+    clearHover();
+  };
+
+  m.on("click", STATE_CHOROPLETH_LAYER, click);
+  m.on("mousemove", STATE_CHOROPLETH_LAYER, mousemove);
+  m.on("mouseleave", STATE_CHOROPLETH_LAYER, mouseleave);
+  stateChoroplethHandlers = { click, mousemove, mouseleave, clearHover };
+};
+
+/** Nothing is attached while no shaded state layer is on — the fill is shared
+ *  and stays on the style, so listeners left behind would keep answering
+ *  clicks on a wash that is hidden. Taken off by reference, as Mapbox needs. */
+const detachStateChoroplethHandlers = (): void => {
+  const held = stateChoroplethHandlers;
+  stateChoroplethHandlers = null;
+  stateChoroplethPopup = null;
+  if (!held) return;
+  pointPopup?.remove();
+  pointPopup = null;
+  if (!map.value) return;
+  held.clearHover();
+  map.value.off("click", STATE_CHOROPLETH_LAYER, held.click);
+  map.value.off("mousemove", STATE_CHOROPLETH_LAYER, held.mousemove);
+  map.value.off("mouseleave", STATE_CHOROPLETH_LAYER, held.mouseleave);
+};
+
+/**
+ * Join the selected shaded state layer's rows to the fill.
+ *
+ * **One request per slug.** `fetchInternalLayerValues` caches the whole
+ * payload, and the rows travel in it — so this is the same promise
+ * `useMapState` already awaited for the numbers, and asking for the rows
+ * costs nothing on the wire. The numbers are in `internalStateValues`; the
+ * rows are not, deliberately, because that store is read by the paint and
+ * a map of popup text is not a number per state.
+ *
+ * The popup columns come off the MANIFEST, which `sharedManifest()` has
+ * cached too: a shaded layer is a `LayerDefinition`, and a definition carries
+ * a range and a gradient rather than a popup allowlist.
+ */
+const syncStateChoroplethPopup = async (): Promise<void> => {
+  const layerId = selectedInternalStateLayers.value[0];
+  if (!layerId || !map.value) return detachStateChoroplethHandlers();
+  // Already joined to this layer — every repaint would otherwise re-await two
+  // settled promises and rebuild the same map of rows.
+  if (stateChoroplethPopup?.layerId === layerId) return;
+  let entry: InternalLayerManifestEntry | undefined;
+  let rows: Map<string, Record<string, string>>;
+  try {
+    const [manifest, payload] = await Promise.all([
+      sharedManifest(),
+      fetchInternalLayerValues(slugFromLayerId(layerId)),
+    ]);
+    entry = manifest.find((l) => l.id === layerId);
+    rows = stateRowsByFips(payload);
+  } catch (error) {
+    console.warn("[layers] shaded state layer rows unavailable; no popup:", error instanceof Error ? error.message : error);
+    return;
+  }
+  // The reader may have switched it off, or onto another shaded state layer,
+  // while those settled.
+  if (selectedInternalStateLayers.value[0] !== layerId || !map.value) return;
+  // A layer with no popup columns ships no rows, and gets no handlers: the
+  // promise "nothing is added until it is needed" holds for these too.
+  if (!entry || rows.size === 0) return detachStateChoroplethHandlers();
+  stateChoroplethPopup = {
+    layerId,
+    layer: {
+      slug: entry.slug,
+      name: entry.name,
+      popupFields: entry.popupFields ?? [],
+      detailFields: entry.detailFields ?? [],
+    },
+    rows,
+  };
+  attachStateChoroplethHandlers(map.value);
 };
 
 // Color calculation for transportation layers
@@ -1759,9 +1961,26 @@ const focusEntity = (target: EntityRef) => {
     .addTo(map.value);
 };
 
+/**
+ * What the popup builder needs off a layer, and all it needs: a title, the
+ * two column lists, and the slug the "Open record" link is built from.
+ *
+ * Structural rather than `InternalFeatureLayer`, because the popup now has
+ * two kinds of caller (2026-12-08). An overlay layer satisfies this as it
+ * stands; a SHADED state layer is a registry definition and not an overlay at
+ * all, so it hands over the same four fields off its manifest entry instead
+ * of being dressed up as a drawn layer it is not.
+ */
+type PopupLayer = {
+  slug: string;
+  name: string;
+  popupFields: string[];
+  detailFields?: string[];
+};
+
 /** Popup DOM for a feature: fields + an in-app "Open record" link (P5-36)
  *  that routes through the SPA instead of reloading the page. */
-const popupContent = (properties: Record<string, unknown>, layer: InternalFeatureLayer): HTMLElement => {
+const popupContent = (properties: Record<string, unknown>, layer: PopupLayer): HTMLElement => {
   const label = String(properties._label ?? "");
   const el = buildFeaturePopup(properties, layer, label ? recordUrl(layer.slug, label) : undefined);
   el.addEventListener("click", (e) => {
@@ -2147,6 +2366,18 @@ onMounted(async () => {
       const hits = map.value?.queryRenderedFeatures(e.point, { layers: pointLayerIds });
       if (hits && hits.length > 0) return;
     }
+    // 2026-12-08: and a click on a shaded state that HAS a popup row is
+    // answered by the state fill's own listener, so the county under it is
+    // not also inspected. P7-9's rule for the popup-only wash, narrowed to
+    // the states that actually open something: a shaded layer with no popup
+    // columns, or one whose rows do not cover this state, leaves county
+    // inspect exactly as it was — which matters because the shade is
+    // edge-to-edge and the counties are drawn over it to be read against it.
+    if (stateChoroplethPopup && map.value?.getLayer(STATE_CHOROPLETH_LAYER)) {
+      const states = map.value.queryRenderedFeatures(e.point, { layers: [STATE_CHOROPLETH_LAYER] });
+      const fips = String(states?.[0]?.properties?._state ?? "");
+      if (fips && stateChoroplethPopup.rows.has(fips)) return;
+    }
     const features = map.value?.queryRenderedFeatures(e.point, {
       layers: ["county-choropleth"],
     });
@@ -2171,6 +2402,11 @@ onBeforeUnmount(() => {
   pointPopup?.remove();
   pointPopup = null;
   pointHandlersAttached.clear();
+  // The shared state fill's listeners go with the map, but the context they
+  // read is module-level to this instance and the next pane must not inherit
+  // a layer's rows.
+  stateChoroplethHandlers = null;
+  stateChoroplethPopup = null;
   if (props.exposeHandle) {
     delete (window as unknown as { __bloMap?: mapboxgl.Map }).__bloMap;
   }

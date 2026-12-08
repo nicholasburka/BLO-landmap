@@ -86,7 +86,25 @@ export class StubMap {
     return this.on(event, handler)
   }
 
-  off(): this {
+  /**
+   * Real mapbox-gl takes a listener OFF by reference — `off(type, layerId,
+   * listener)` removes only that function, and a different closure with the
+   * same body stays attached. The stub used to return quietly, so a canvas
+   * that "detached" its handlers kept answering every click and no test
+   * could tell (2026-12-08: the shared state fill's popup, which is attached
+   * while a shaded state layer is on and must be gone when none is).
+   */
+  off(event: string, layerOrHandler: string | Handler, maybeHandler?: Handler): this {
+    if (typeof layerOrHandler === 'string' && maybeHandler) {
+      const key = `${event}:${layerOrHandler}`
+      const kept = (this.layerHandlers.get(key) ?? []).filter(h => h !== maybeHandler)
+      if (kept.length) this.layerHandlers.set(key, kept)
+      else this.layerHandlers.delete(key)
+    } else if (typeof layerOrHandler === 'function') {
+      const kept = (this.handlers.get(event) ?? []).filter(h => h !== layerOrHandler)
+      if (kept.length) this.handlers.set(event, kept)
+      else this.handlers.delete(event)
+    }
     return this
   }
 
@@ -202,12 +220,19 @@ export class StubMap {
    *  `<source>:<id>` so a test can read what the canvas highlighted. */
   featureState = new Map<string, Record<string, unknown>>()
 
+  /** Real Mapbox THROWS for a source that is not on the style — "The source
+   *  '<id>' does not exist in the map's style." A hover highlight pointed at
+   *  the wrong source is otherwise silent: nothing lights up and nothing
+   *  complains, which is the bug the shared state fill could have shipped
+   *  (its features live in `state-shapes`, not in a per-layer source). */
   setFeatureState(target: { source: string; id: number | string }, state: Record<string, unknown>): void {
+    this.requireSource(target.source)
     const key = `${target.source}:${target.id}`
     this.featureState.set(key, { ...(this.featureState.get(key) ?? {}), ...state })
   }
 
   removeFeatureState(target: { source: string; id: number | string }, key?: string): void {
+    this.requireSource(target.source)
     const id = `${target.source}:${target.id}`
     if (!key) {
       this.featureState.delete(id)
@@ -215,6 +240,10 @@ export class StubMap {
     }
     const held = this.featureState.get(id)
     if (held) delete held[key]
+  }
+
+  private requireSource(id: string): void {
+    if (!this.sources.has(id)) throw new Error(`The source '${id}' does not exist in the map's style.`)
   }
 
   // --- viewport ----------------------------------------------------------

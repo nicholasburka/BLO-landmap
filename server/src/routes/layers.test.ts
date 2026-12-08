@@ -537,11 +537,11 @@ describe('GET /api/layers/internal/:slug (values)', () => {
   /**
    * Shaded state maps (Nick, 2026-12-08). The same route, the same geometry
    * word, a different payload — numbers keyed by the 2-digit FIPS the client's
-   * dissolved outlines are keyed by, and **no feature collection**: the
-   * outlines were never this server's to send, and a shaded layer has no popup
-   * for the rows to fill.
+   * dissolved outlines are keyed by, **and** the rows its popup is built
+   * from. What is still not here is a shape: the outlines were never this
+   * server's to send, so this is no `FeatureCollection`.
    */
-  it('serves a SHADED state layer as values keyed by state FIPS, with no features', async () => {
+  it('serves a SHADED state layer as values keyed by state FIPS, plus its popup rows', async () => {
     const auth = await ready()
     const res = await request(app).get('/api/layers/internal/supply-laws').set('Cookie', auth.cookie)
     expect(res.status).toBe(200)
@@ -555,15 +555,23 @@ describe('GET /api/layers/internal/:slug (values)', () => {
       skipped: 2,
       range: { min: 400, max: 1200 },
     })
-    expect(res.body.features).toBeUndefined()
-    expect(res.body.type).toBeUndefined()
     // Blank is not zero: Colorado is unshaded, not shaded at the bottom.
     expect(res.body.values).not.toHaveProperty('08')
+    // The popup half, unlocated and in state-name order — Colorado among
+    // them, because a state with no figure still has rules to read.
+    expect(res.body.features).toEqual([
+      { type: 'Feature', geometry: null, properties: { _state: '08', _label: 'Colorado', homes: '', enacted: '0' } },
+      { type: 'Feature', geometry: null, properties: { _state: '13', _label: 'Georgia', homes: '1200', enacted: '3' } },
+      { type: 'Feature', geometry: null, properties: { _state: '47', _label: 'Tennessee', homes: '400', enacted: '1' } },
+    ])
+    // Numbers plus rows, never a collection: there is no geometry to collect.
+    expect(res.body.type).toBeUndefined()
+    expect(res.body.bbox).toBeUndefined()
     // The same canary every other layer route carries.
     expect(JSON.stringify(res.body)).not.toContain('hidden')
   })
 
-  it('serves a shaded state layer\'s MEASURE through the same keying', async () => {
+  it('serves a shaded state layer\'s MEASURE through the same keying, with the same popup', async () => {
     const auth = await ready()
     const res = await request(app).get('/api/layers/internal/supply-laws~enacted').set('Cookie', auth.cookie)
     expect(res.status).toBe(200)
@@ -577,7 +585,37 @@ describe('GET /api/layers/internal/:slug (values)', () => {
       count: 3,
       skipped: 1,
     })
-    expect(res.body.features).toBeUndefined()
+    // A measure inherits its owner's popup columns with its file and its key
+    // column, so which column is shaded cannot change what the popup says.
+    expect(res.body.features.map((f: any) => f.properties._label)).toEqual(['Colorado', 'Georgia', 'Tennessee'])
+    expect(res.body.features[1].properties).toEqual({ _state: '13', _label: 'Georgia', homes: '1200', enacted: '3' })
+    expect(res.body.type).toBeUndefined()
+    expect(JSON.stringify(res.body)).not.toContain('hidden')
+  })
+
+  /** The decision, on the wire: the two field lists ARE the popup, so a block
+   *  that names neither has no popup to send and says so with `[]` rather
+   *  than with a stub row per state. */
+  it('serves a shaded state layer that names no popup columns with no rows', async () => {
+    const auth = await ready()
+    fake.seed(
+      'library/datasets/supply-laws/meta.json',
+      meta({
+        title: 'Projected homes from enacted supply laws',
+        status: 'published',
+        layer: {
+          geometry: 'state', file: 'supply.csv', stateKey: 'state', valueKey: 'homes',
+          dataType: 'count', unit: 'homes per year', direction: 'higher_better', popupFields: [],
+          color: '#2F6B4F', name: 'Projected homes from enacted supply laws',
+          description: 'Extra homes per year from state supply laws', source: 'A tracker', year: 2026,
+        },
+      }),
+    )
+    await request(app).post('/api/library/reindex').set('Cookie', auth.cookie).set('X-CSRF-Token', auth.csrf)
+    const res = await request(app).get('/api/layers/internal/supply-laws').set('Cookie', auth.cookie)
+    expect(res.status).toBe(200)
+    expect(res.body.values).toEqual({ '13': 1200, '47': 400 })
+    expect(res.body.features).toEqual([])
   })
 
   it('415s when the block names a column the file lacks', async () => {
