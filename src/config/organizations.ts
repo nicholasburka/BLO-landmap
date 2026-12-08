@@ -82,6 +82,21 @@ export const ORGANIZATIONS: Organization[] = [
     aliases: ['fema', 'federal emergency management agency'],
   },
   {
+    id: 'hifld',
+    label: 'DHS HIFLD',
+    aliases: ['hifld', 'homeland infrastructure foundation-level data', 'dhs geospatial management office'],
+  },
+  {
+    id: 'fcc',
+    label: 'FCC',
+    aliases: ['fcc', 'federal communications commission', 'broadband data collection'],
+  },
+  {
+    id: 'hrsa',
+    label: 'HRSA',
+    aliases: ['hrsa', 'health resources and services administration', 'hhs hrsa'],
+  },
+  {
     id: 'noaa',
     label: 'NOAA',
     aliases: ['noaa', 'national oceanic and atmospheric administration'],
