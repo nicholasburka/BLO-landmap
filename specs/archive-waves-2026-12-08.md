@@ -87,6 +87,25 @@ wetlands: wait (no open county-level extent; EPA EnviroAtlas is per HUC-12).
 Staging tree `library-staging/wave2`: `soil-productivity-nccpi-county`,
 `protected-land-county`, `national-park-units`, `building-permits-county`.
 
+## Checked 2026-12-08: the two policy datasets
+
+- **National Zoning Atlas.** Since 2026 the data is downloaded through Land
+  Use Labs, its licensing arm, as paid products (parcel reports $75; Zoning
+  API, districts, rasters, slices and "Zoning Tables" — summary statistics
+  per geographic unit, CSV — priced per unit). The public map and the Zoning
+  Snapshots stay free to view. Coverage is about 11,000 of 33,000
+  jurisdictions. Older 2023–2025 state and regional atlases are hosted by
+  Mercatus with terms unspecified. Not a free national pull; a county layer
+  would be a purchased Zoning Table or a clearly partial layer from the old
+  open state files.
+- **AEI State Housing Supply Legislative Tracker.** A single-page app whose
+  bill table is embedded in its bundle: 328 bills across 44 states (updated
+  2026-10-22) with playbook alignment, projected extra homes per year and
+  status (92 enacted, 190 failed, 40 pending). No licence or terms are
+  stated, only "Source: AEI Housing Center". A state layer (enacted aligned
+  bills, projected homes) is technically a scrape of a think tank's table;
+  it needs AEI's permission or stays internal-only with attribution.
+
 ## Not yet, and why
 
 - Hundreds of thousands of points (ECHO 2.3 M, UST 738 k, ATTAINS 534 k,
