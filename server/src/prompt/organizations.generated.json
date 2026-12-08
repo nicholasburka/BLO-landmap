@@ -261,6 +261,15 @@
     ]
   },
   {
+    "id": "aei",
+    "label": "AEI Housing Center",
+    "aliases": [
+      "aei housing center",
+      "american enterprise institute housing center",
+      "aei"
+    ]
+  },
+  {
     "id": "blo",
     "label": "Black Land Ownership (BLO)",
     "aliases": [

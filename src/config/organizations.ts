@@ -230,6 +230,11 @@ export const ORGANIZATIONS: Organization[] = [
     aliases: ['engaginglandowners', 'tele', 'tools for engaging landowners effectively'],
   },
   {
+    id: 'aei',
+    label: 'AEI Housing Center',
+    aliases: ['aei housing center', 'american enterprise institute housing center', 'aei'],
+  },
+  {
     id: 'blo',
     label: 'Black Land Ownership (BLO)',
     // The founding content load's manifests say where the material came from
