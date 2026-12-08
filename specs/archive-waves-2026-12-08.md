@@ -52,7 +52,25 @@ layers listed (measures nest under their parent), values served for every
 county layer (NRI 3,144 / OZ 2,153 / Ag 3,078), features for both point layers
 with `_key`, and `replicatedFrom`/`replicatedTo` on the paired rows.
 
-## Wave 2 — in progress 2026-12-08
+## Wave 2 — three of four pushed 2026-12-08 (7 files; production reindexed, 119 entries)
+
+| Dataset | Source | Layer | Rows | Notes |
+|---|---|---|---|---|
+| `building-permits-county` | (no source entry; `lineage.from` = the Census file) | county, units permitted per 1,000 residents (index) + units, single-family, 5+, value, change vs 2023 | 3,028 | Census BPS `co2024a.txt`, imputed series; value fields are whole dollars (checked against the national total); denominator = NRI county population; absent = no reportable permits, not zero |
+| `protected-land-county` | padus-protected-areas | county, percent of land in GAP 1–3 + federal/state/local acres | 3,220 (3,211 valued) | PAD-US 4.1 county vector analysis (CSV, 2025-03-31); matched by name (no FIPS in the file); 8 CT counties + Valdez-Cordova blank (boundary vintage); nine coastal counties exceed 100 % because marine protected areas count against land area |
+| `national-park-units` | (no source entry) | points, 437 unit centroids | 437 | NPS Land Resources Division service, last edit 2026-11-20; organization `usfws` as the nearest DOI id (no NPS id in the vocabulary) |
+
+`soil-productivity-nccpi-county` follows in its own push (one Soil Data Access
+query per state).
+
+Two defects found and fixed while checking wave 1 on the map (commits
+09d6659, b6205de, 894129d): count and currency layers now use a log colour
+ramp (five producers against a maximum of 451 painted basemap grey); applying
+a scored query turns the county fill back on after a bare first paint; and the
+county layer re-applies colours when it is added on load, so a pane whose
+values arrived before the style no longer sits selected, loaded and invisible.
+
+## Wave 2 — research (2026-12-08)
 
 Research verdicts: soil feasible now (Soil Data Access per-state SQL, NCCPI
 3.0 via `cointerp`, acreage-weighted per survey area → counties, combined
