@@ -1111,3 +1111,64 @@ describe('ordering by newest data (DW-9)', () => {
     expect((again.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('')
   })
 })
+
+/**
+ * A source the Replicate action has already copied: the archive dataset is
+ * the row to browse, so the source must not also appear, unlinked, under
+ * "External source" — see the exclusion in `allRows`.
+ */
+describe('a replicated source does not show beside its own archive copy', () => {
+  const REPLICATED: CatalogEntry[] = [
+    e({
+      slug: 'epa-npl-copy',
+      title: 'EPA NPL sites (copied)',
+      category: 'environment',
+      shape: 'areas',
+      shapeLabel: 'Areas and boundaries',
+      replicatedFrom: 'epa-npl',
+    }),
+    e({
+      slug: 'epa-npl',
+      kind: 'source',
+      title: 'Superfund NPL sites',
+      category: 'environment',
+      shape: 'areas',
+      shapeLabel: 'Areas and boundaries',
+      meta: { source: { provider: 'US EPA' } },
+      replicatedTo: 'epa-npl-copy',
+    }),
+    // Indexed, never replicated — the contrast case: this one still shows.
+    e({
+      slug: 'fema-nfhl',
+      kind: 'source',
+      title: 'FEMA flood zones',
+      category: 'environment',
+      shape: 'areas',
+      shapeLabel: 'Areas and boundaries',
+      meta: { source: { provider: 'FEMA' } },
+    }),
+  ]
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(REPLICATED))
+
+  it('leaves the replicated source out of the list entirely, while its archive copy and an un-replicated source stay', async () => {
+    const w = await mountAt('/datasets')
+    const titles = rowTitles(w)
+    expect(titles).not.toContain('Superfund NPL sites')
+    expect(titles).toContain('EPA NPL sites (copied)')
+    expect(titles).toContain('FEMA flood zones')
+  })
+
+  it('the "Where it lives" counts follow — one held, one indexed, the replicated source counted in neither', async () => {
+    const held = await mountAt('/datasets?readiness=held')
+    const indexed = await mountAt('/datasets?readiness=indexed')
+    expect(rowTitles(held)).toEqual(['EPA NPL sites (copied)'])
+    expect(rowTitles(indexed)).toEqual(['FEMA flood zones'])
+    // Not three, not held-and-indexed-both: the chip counts (held, indexed,
+    // layers, in that fixed order) agree with the two rows shown above.
+    const all = await mountAt('/datasets')
+    const counts = all.findAll('[data-testid="readiness-chips"] .chip-count').map(c => Number(c.text()))
+    expect(counts[0]).toBe(1) // held
+    expect(counts[1]).toBe(1) // indexed
+  })
+})

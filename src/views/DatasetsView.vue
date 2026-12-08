@@ -383,7 +383,15 @@ function rowForLayer(layer: ReturnType<typeof publicLayers>[number]): DatasetRow
 
 const allRows = computed<DatasetRow[]>(() => [
   ...entries.value
-    .filter(e => (e.kind === 'dataset' || e.kind === 'source') && e.status !== 'archived')
+    .filter(
+      e =>
+        (e.kind === 'dataset' || e.kind === 'source') &&
+        e.status !== 'archived' &&
+        // A replicated source's held copy IS the row to browse — showing the
+        // source too would put the same data on the page twice, unlinked, so
+        // a source with `replicatedTo` is dropped rather than badged.
+        !(e.kind === 'source' && e.replicatedTo),
+    )
     .map(rowForEntry),
   ...publicLayers().map(rowForLayer),
 ])

@@ -11,6 +11,7 @@ import { annotateAgain } from '@/lib/bulkDrop'
 import { useRoute, useRouter } from 'vue-router'
 import DatasetView, { type DatasetHostMap } from './DatasetView.vue'
 import {
+  fetchCatalog,
   fetchCatalogEntry,
   fileCatalogEntry,
   formatBytes,
@@ -51,6 +52,7 @@ import {
   shapeLabelOf,
   NOTE_STATUSES,
   type CatalogEntry,
+  type CatalogRef,
   type ProposalResponse,
   type SourceFormState,
   type SourceMeta,
@@ -513,6 +515,33 @@ watch(
       setMissing.value = resolved.missing
     } catch {
       /* fall back to the counts alone */
+    }
+  },
+  { immediate: true },
+)
+
+/**
+ * The source a hand-made import copied this dataset FROM, named.
+ *
+ * `replicatedFrom` on the row is only ever a slug — resolving it to a title
+ * calls `fetchCatalog({ archived: true })`, the same cache key
+ * `fetchMembersOfWorkingSet`/`fetchViewsOfWorkingSet` above read from, so
+ * this costs no request once anything else on the page has asked for the
+ * list. A source the library no longer has is shown as its bare slug rather
+ * than a guessed title — that IS saying all that is known.
+ */
+const replicatedFromRef = ref<CatalogRef | null>(null)
+watch(
+  () => (entry.value?.kind === 'dataset' ? entry.value.replicatedFrom ?? '' : ''),
+  async slug => {
+    replicatedFromRef.value = null
+    if (!slug) return
+    try {
+      const all = await fetchCatalog({ archived: true })
+      const found = all.find(e => e.slug === slug)
+      replicatedFromRef.value = { slug, title: found?.title || slug }
+    } catch {
+      replicatedFromRef.value = { slug, title: slug }
     }
   },
   { immediate: true },
@@ -1495,6 +1524,27 @@ async function reloadEntry(): Promise<void> {
              exists to stop. -->
         <p v-if="whenFacts.length" class="entry-dates" data-testid="entry-dates">
           <template v-for="(fact, i) in whenFacts" :key="fact">{{ i ? ' · ' : '' }}{{ fact }}</template>
+        </p>
+
+        <!-- A dataset copied from a source — the Replicate action, or a
+             hand-made import that wrote `lineage.source`. Named where we can
+             resolve it, the bare slug where we cannot. -->
+        <p
+          v-if="entry.kind === 'dataset' && replicatedFromRef"
+          class="entry-replicated blo-type-meta"
+          data-testid="replicated-from"
+        >
+          Replicated from <RouterLink :to="`/library/${replicatedFromRef.slug}`">{{ replicatedFromRef.title }}</RouterLink>
+        </p>
+        <!-- A source that the Replicate action has already copied into a
+             held dataset — this is the one place `entry.kind === 'source'`
+             says so before the source-detail block, below the fold, does. -->
+        <p
+          v-if="entry.kind === 'source' && entry.replicatedTo"
+          class="entry-replicated blo-type-meta"
+          data-testid="replicated-to"
+        >
+          Held copy: <RouterLink :to="`/library/${entry.replicatedTo}`">{{ entry.replicatedTo }}</RouterLink>
         </p>
 
         <!-- P7-7: what it ANSWERS, above what it IS. A reader deciding
@@ -2519,6 +2569,7 @@ h2 {
 .source-line,
 .source-replication,
 .entry-source,
+.entry-replicated,
 .entry-description,
 .entry-answers,
 .tab-lede,
@@ -2834,6 +2885,8 @@ h2 {
   font-size: 13px;
   color: var(--blo-stone);
 }
+
+/* Size and colour are `.blo-type-meta`'s (phase 12); nothing of its own to set. */
 
 .ref-list {
   list-style: none;

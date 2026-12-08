@@ -133,6 +133,21 @@ export interface CatalogEntry {
    * layer block, no county geometry, or no extra measures.
    */
   measureCount?: number
+  /**
+   * The dataset the Replicate action (or a hand-made import) copied this
+   * SOURCE into — `meta.source.replication.dataset`, promoted by the server
+   * only once `replication.status` is `'replicated'`. Absent for a source
+   * that is merely indexed, or only partly copied.
+   */
+  replicatedTo?: string
+  /**
+   * The source a hand-made import copied this DATASET from —
+   * `meta.lineage.source`, a plain slug. Absent for a dataset the automated
+   * Replicate action created, which records its origin differently (a
+   * pseudo-URI at `lineage.from`, built for matching an ingest plan rather
+   * than for a reader to follow).
+   */
+  replicatedFrom?: string
   /** ISO timestamp of the last (re)index — recently-updated lists. */
   updatedAt?: string
   /** P5-35 (detail responses only): the current entry this archived one points at. */

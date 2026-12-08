@@ -316,6 +316,60 @@ describe('GlobalSearch sources (P5-56, P5-64)', () => {
   })
 })
 
+describe('a replicated source does not duplicate its held copy', () => {
+  it('hides a source result when the same results page also holds its replicated dataset', async () => {
+    mockedPage.mockResolvedValue({
+      entries: [
+        { slug: 'epa-npl-copy', kind: 'dataset', title: 'EPA NPL sites (copied)', category: 'environment', status: 'published', tags: [], meta: {}, files: [], bytes: 0 },
+        {
+          slug: 'epa-npl',
+          kind: 'source',
+          title: 'EPA Superfund NPL sites',
+          category: 'environment',
+          status: 'published',
+          tags: [],
+          meta: { source: { provider: 'US EPA' } },
+          files: [],
+          bytes: 0,
+          replicatedTo: 'epa-npl-copy',
+        },
+      ] as any,
+      archivedCount: 0,
+    })
+    const w = await mountIt()
+    await w.get('[data-testid="search-trigger"]').trigger('click')
+    await typeQuery(w, 'epa')
+    expect(w.find('[data-testid="search-result-external-sources"]').exists()).toBe(false)
+    expect(w.get('[data-testid="search-result-datasets"]').text()).toContain('EPA NPL sites (copied)')
+    w.unmount()
+  })
+
+  it('still shows a replicated source when its dataset is not in the same results', async () => {
+    mockedPage.mockResolvedValue({
+      entries: [
+        {
+          slug: 'epa-npl',
+          kind: 'source',
+          title: 'EPA Superfund NPL sites',
+          category: 'environment',
+          status: 'published',
+          tags: [],
+          meta: { source: { provider: 'US EPA' } },
+          files: [],
+          bytes: 0,
+          replicatedTo: 'epa-npl-copy',
+        },
+      ] as any,
+      archivedCount: 0,
+    })
+    const w = await mountIt()
+    await w.get('[data-testid="search-trigger"]').trigger('click')
+    await typeQuery(w, 'epa')
+    expect(w.get('[data-testid="search-result-external-sources"]').text()).toContain('EPA Superfund')
+    w.unmount()
+  })
+})
+
 describe('the palette on a phone (P5-60)', () => {
   it('is full-screen, with a close button and the input at the top', async () => {
     const w = await mountIt()

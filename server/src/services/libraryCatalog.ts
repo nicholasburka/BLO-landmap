@@ -171,6 +171,25 @@ export interface CatalogEntryRow {
    * the field off, the same rule `coverage` follows.
    */
   measureCount?: number
+  /**
+   * Replicate (`recordOnOrigin` in replicate.ts) and a hand-made import each
+   * leave half of a trail — the SOURCE learns a dataset copied it, the
+   * DATASET learns which source it came from — but on two different
+   * manifests, so a browser that wants to stop showing the pair twice needs
+   * both fused onto the row exactly as `organization` and `shape` are.
+   *
+   * A SOURCE row's own dataset: `meta.source.replication.dataset`, present
+   * only once `replication.status` is `'replicated'` — `indexed` and
+   * `partial` mean no single dataset is the whole story yet.
+   */
+  replicatedTo?: string
+  /**
+   * A DATASET row's own source: the slug a hand-made import writes at
+   * `meta.lineage.source` — a plain slug, unlike the pseudo-URI
+   * `lineage.from` the automated Replicate action writes there instead,
+   * which this does NOT read.
+   */
+  replicatedFrom?: string
 }
 
 /** The later of two optional ISO times. */
@@ -194,6 +213,8 @@ function withUpdatedAt(row: CatalogEntryRow & { updated_at?: unknown }): Catalog
   const coverage = storedCoverage(entry)
   const dates = storedDates(entry)
   const measureCount = storedMeasureCount(entry)
+  const replicatedTo = storedReplicatedTo(entry)
+  const replicatedFrom = storedReplicatedFrom(entry)
   return {
     ...entry,
     readiness: readinessOf(entry),
@@ -209,6 +230,12 @@ function withUpdatedAt(row: CatalogEntryRow & { updated_at?: unknown }): Catalog
     // DW-1: same reason, for the same list projection — see `measureCount`'s
     // own docblock on `CatalogEntryRow`.
     ...(measureCount ? { measureCount } : {}),
+    // Same reason again: a browser that must stop showing a replicated
+    // source and its archive copy as two unrelated rows cannot be one of the
+    // callers that has to ask for the whole manifest to find out they are
+    // the same thing.
+    ...(replicatedTo ? { replicatedTo } : {}),
+    ...(replicatedFrom ? { replicatedFrom } : {}),
   }
 }
 
@@ -237,6 +264,40 @@ function storedMeasureCount(row: Pick<CatalogEntryRow, 'kind' | 'meta'>): number
     const valueKey = (item as Record<string, unknown>).valueKey
     return typeof valueKey === 'string' && valueKey.trim().length > 0
   }).length
+}
+
+/**
+ * A source row's own dataset: `meta.source.replication.dataset`, exactly as
+ * `replicate.ts`'s `recordOnOrigin` writes it, and ONLY when
+ * `replication.status` is `'replicated'` — `indexed` (nothing copied) and
+ * `partial` (a slice, not the whole thing) both mean there is no one dataset
+ * to point at yet.
+ */
+function storedReplicatedTo(row: Pick<CatalogEntryRow, 'kind' | 'meta'>): string {
+  if (row.kind !== 'source') return ''
+  const source = row.meta?.source
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return ''
+  const replication = (source as Record<string, unknown>).replication
+  if (!replication || typeof replication !== 'object' || Array.isArray(replication)) return ''
+  const block = replication as Record<string, unknown>
+  if (block.status !== 'replicated') return ''
+  const dataset = block.dataset
+  return typeof dataset === 'string' && dataset.trim() ? dataset.trim() : ''
+}
+
+/**
+ * A dataset row's own source: `meta.lineage.source`, the slug a hand-made
+ * import writes. Deliberately NOT `lineage.from` — the automated Replicate
+ * action writes that instead, and it is a pseudo-URI (`source:<slug>` or a
+ * bare URL) built for `markReplicatedPlans`' matching, not a clean slug a
+ * page can link to.
+ */
+function storedReplicatedFrom(row: Pick<CatalogEntryRow, 'kind' | 'meta'>): string {
+  if (row.kind !== 'dataset') return ''
+  const lineage = row.meta?.lineage
+  if (!lineage || typeof lineage !== 'object' || Array.isArray(lineage)) return ''
+  const source = (lineage as Record<string, unknown>).source
+  return typeof source === 'string' && source.trim() ? source.trim() : ''
 }
 
 /**

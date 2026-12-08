@@ -205,8 +205,13 @@ async function runSearch(): Promise<void> {
     ])
     if (id !== requestId) return
     const byLayerId = new Map(layers.map(l => [l.id, l]))
+    // A replicated source and its held copy answering the same query would
+    // otherwise show as two unrelated rows — so when a result page holds
+    // both, the source (its archive copy is the one to open) drops out.
+    const datasetSlugsInResults = new Set(page.entries.filter(e => e.kind === 'dataset').map(e => e.slug))
     const grouped = new Map<SearchResult['group'], SearchResult[]>()
     for (const entry of page.entries) {
+      if (entry.kind === 'source' && entry.replicatedTo && datasetSlugsInResults.has(entry.replicatedTo)) continue
       const r = toResult(entry, byLayerId)
       if (!r) continue
       const list = grouped.get(r.group) ?? []

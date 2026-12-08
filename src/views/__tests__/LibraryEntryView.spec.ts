@@ -470,6 +470,36 @@ describe('LibraryEntryView Source block (P5-56)', () => {
   })
 })
 
+describe('a replicated dataset and its source link to each other (replicatedFrom / replicatedTo)', () => {
+  it('names the source a dataset was replicated from, resolved off the shared catalog — or the bare slug when it cannot be', async () => {
+    mockedEntry.mockResolvedValue(entry({ slug: 'epa-npl-copy', title: 'EPA NPL sites (copied)', replicatedFrom: 'epa-npl' }))
+    mockedCatalog.mockResolvedValue([sourceEntry()])
+    const w = await mountAt('/library/epa-npl-copy')
+    const line = w.get('[data-testid="replicated-from"]')
+    expect(line.text()).toBe('Replicated from EPA Superfund NPL sites')
+    expect(line.get('a').attributes('href')).toBe('/library/epa-npl')
+    // Only the slug is known: a reader is told exactly that, not a guess.
+    mockedEntry.mockResolvedValue(entry({ slug: 'orphaned-copy', title: 'Orphaned copy', replicatedFrom: 'gone-source' }))
+    mockedCatalog.mockResolvedValue([])
+    const gone = await mountAt('/library/orphaned-copy')
+    const goneLine = gone.get('[data-testid="replicated-from"]')
+    expect(goneLine.text()).toBe('Replicated from gone-source')
+    expect(goneLine.get('a').attributes('href')).toBe('/library/gone-source')
+  })
+
+  it('links a source to the archive copy the Replicate action made of it', async () => {
+    mockedEntry.mockResolvedValue(sourceEntry({ replicatedTo: 'npl-sites' }))
+    const w = await mountAt('/library/epa-npl')
+    const line = w.get('[data-testid="replicated-to"]')
+    expect(line.text()).toBe('Held copy: npl-sites')
+    expect(line.get('a').attributes('href')).toBe('/library/npl-sites')
+    // Not shown at all for a source that has not been replicated.
+    mockedEntry.mockResolvedValue(sourceEntry())
+    const plain = await mountAt('/library/epa-npl')
+    expect(plain.find('[data-testid="replicated-to"]').exists()).toBe(false)
+  })
+})
+
 describe('LibraryEntryView "This is a data source" (P5-56)', () => {
   beforeEach(() => {
     mockedFile.mockReset()

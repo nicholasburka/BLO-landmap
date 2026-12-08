@@ -1255,6 +1255,111 @@ describe('reindexCatalog — measureCount (DW-1)', () => {
   })
 })
 
+describe('reindexCatalog — replicatedTo / replicatedFrom', () => {
+  it('promotes the dataset a replicated source names, onto the row like shape and coverage', async () => {
+    fake.seed(
+      'library/sources/epa-npl/meta.json',
+      JSON.stringify({
+        title: 'EPA Superfund NPL sites',
+        status: 'published',
+        source: { provider: 'US EPA', replication: { status: 'replicated', dataset: 'epa-npl-copy' } },
+      }),
+    )
+    await reindexCatalog()
+    expect(await getCatalogEntry('epa-npl')).toMatchObject({ replicatedTo: 'epa-npl-copy' })
+    // A fold like `shape`/`coverage`/`measureCount`, recomputed on every read
+    // — never frozen into the manifest the row carries.
+    expect((await getCatalogEntry('epa-npl'))!.meta.replicatedTo).toBeUndefined()
+  })
+
+  it('leaves replicatedTo off a source that is only indexed, or only partly copied', async () => {
+    fake.seed(
+      'library/sources/indexed-only/meta.json',
+      JSON.stringify({ title: 'Indexed only', status: 'published', source: { provider: 'EPA', replication: { status: 'indexed' } } }),
+    )
+    fake.seed(
+      'library/sources/partly-copied/meta.json',
+      JSON.stringify({
+        title: 'Partly copied',
+        status: 'published',
+        source: { provider: 'EPA', replication: { status: 'partial', slices: ['slice-a'] } },
+      }),
+    )
+    await reindexCatalog()
+    expect((await getCatalogEntry('indexed-only'))!.replicatedTo).toBeUndefined()
+    expect((await getCatalogEntry('partly-copied'))!.replicatedTo).toBeUndefined()
+  })
+
+  it('promotes the source slug a hand-made import names at lineage.source, onto the DATASET row', async () => {
+    fake.seed(
+      'library/datasets/epa-npl-copy/meta.json',
+      JSON.stringify({ title: 'EPA NPL sites (copied)', status: 'needs-review', lineage: { source: 'epa-npl', fetchedAt: '2026-12-08T00:00:00Z' } }),
+    )
+    await reindexCatalog()
+    expect(await getCatalogEntry('epa-npl-copy')).toMatchObject({ replicatedFrom: 'epa-npl' })
+    expect((await getCatalogEntry('epa-npl-copy'))!.meta.replicatedFrom).toBeUndefined()
+  })
+
+  it('leaves replicatedFrom off a dataset whose lineage only names the automated Replicate action\'s pseudo-URI', async () => {
+    // `replicate.ts`'s own convention: `lineage.from` is `source:<slug>` or a
+    // bare URL, built for `markReplicatedPlans`' matching — not the clean
+    // slug `replicatedFrom` reads.
+    fake.seed(
+      'library/datasets/replicated-by-button/meta.json',
+      JSON.stringify({ title: 'Replicated by the button', status: 'needs-review', lineage: { from: 'source:epa-npl', fetchedAt: '2026-12-08T00:00:00Z' } }),
+    )
+    await reindexCatalog()
+    expect((await getCatalogEntry('replicated-by-button'))!.replicatedFrom).toBeUndefined()
+  })
+
+  it('is absent on the kind each field does not apply to, even carrying the other kind’s block', async () => {
+    // A dataset with an object `source` block (not the plain provenance
+    // string most datasets carry) must not answer `replicatedTo` — that
+    // question belongs to a SOURCE row. And a source naming a `lineage` of
+    // its own must not answer `replicatedFrom` — that belongs to a DATASET.
+    fake.seed(
+      'library/datasets/dataset-with-source-block/meta.json',
+      JSON.stringify({
+        title: 'Dataset with a source block',
+        status: 'needs-review',
+        source: { provider: 'EPA', replication: { status: 'replicated', dataset: 'somewhere' } },
+      }),
+    )
+    fake.seed(
+      'library/sources/source-with-lineage/meta.json',
+      JSON.stringify({ title: 'Source with lineage', status: 'published', lineage: { source: 'somewhere-else' } }),
+    )
+    await reindexCatalog()
+    expect((await getCatalogEntry('dataset-with-source-block'))!.replicatedTo).toBeUndefined()
+    expect((await getCatalogEntry('source-with-lineage'))!.replicatedFrom).toBeUndefined()
+  })
+
+  it('sends both on a LIST row too, where the manifest itself is cut down', async () => {
+    fake.seed(
+      'library/sources/epa-npl/meta.json',
+      JSON.stringify({
+        title: 'EPA Superfund NPL sites',
+        status: 'published',
+        source: { provider: 'US EPA', replication: { status: 'replicated', dataset: 'epa-npl-copy' } },
+      }),
+    )
+    fake.seed(
+      'library/datasets/epa-npl-copy/meta.json',
+      JSON.stringify({ title: 'EPA NPL sites (copied)', status: 'needs-review', lineage: { source: 'epa-npl', fetchedAt: '2026-12-08T00:00:00Z' } }),
+    )
+    await reindexCatalog()
+    const { entries } = await searchCatalogPage({})
+    const source = entries.find(e => e.slug === 'epa-npl')!
+    const dataset = entries.find(e => e.slug === 'epa-npl-copy')!
+    expect(source.replicatedTo).toBe('epa-npl-copy')
+    expect(dataset.replicatedFrom).toBe('epa-npl')
+    // The projection really did cut the manifest: the full replication block,
+    // which `replicatedTo` was read from, is cut down to `provider`.
+    expect(Object.keys(source.meta.source as object)).toEqual(['provider'])
+    expect(dataset.meta.lineage).toBeUndefined()
+  })
+})
+
 describe('list rows carry the new words (P6-1, P6-2, P6-19)', () => {
   it('sends them on a LIST row, where the manifest itself is cut down', async () => {
     fake.seed('library/sources/epa-npl/meta.json', JSON.stringify(NPL))
