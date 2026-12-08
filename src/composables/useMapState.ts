@@ -758,6 +758,10 @@ export function useMapState(init: MapStateInit = {}) {
     if (input.only !== undefined) only.value = input.only ? [...input.only] : null
 
     showDiversityChoropleth.value = true
+    // A scored selection means the county fill must show. A pane that opened
+    // bare (`applyBare` turned the fill off) and then received its real layer
+    // once the manifest arrived stayed invisible without this (2026-12-08).
+    showDiversityChoropleth.value = true
     repaint()
     for (const hook of queryHooks) hook(input)
   }

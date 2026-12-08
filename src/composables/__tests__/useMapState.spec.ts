@@ -242,6 +242,19 @@ describe('useMapState — a page\'s own filtered rows (P6-10)', () => {
  * default could not be changed; a pane had to be able to ask for something
  * else, and that is this.
  */
+describe('useMapState — a scored query after a bare start (2026-12-08)', () => {
+  it('turns the choropleth back on when the real layer arrives after a bare first paint', () => {
+    const state = useMapState()
+    state.query.applyBare({ points: [] })
+    expect(state.layers.diversityChoropleth.value).toBe(false)
+
+    // The Map tab's first apply runs before the manifest; the second runs after.
+    state.applyQueryState({ layers: [{ layerId: 'pct_Black', weight: 5 }], filters: [], regionStates: [], limit: null })
+    expect(state.layers.demographic.value).toEqual(['pct_Black'])
+    expect(state.layers.diversityChoropleth.value).toBe(true)
+  })
+})
+
 describe('useMapState — a county layer switched on after a bare start (2026-12-08)', () => {
   it('brings the choropleth back, and takes it down again with the last one', () => {
     const state = useMapState()
