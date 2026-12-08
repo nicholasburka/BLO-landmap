@@ -167,6 +167,11 @@ export interface SourceReplication {
   slices?: (string | SourceSlice)[]
   /** Slug of the dataset entry holding it, when status is `replicated`. */
   dataset?: string
+  /** Further dataset entries the same source feeds (a second cut of the same
+   *  file), when status is `replicated`. */
+  also?: string[]
+  /** YYYY-MM-DD the held copy was made. */
+  replicatedAt?: string
 }
 
 /**
@@ -233,7 +238,7 @@ const TOP_LEVEL_KEYS = [
 const ACCESS_KEYS = ['type', 'url', 'docs', 'auth', 'format', 'notes'] as const
 const FIELD_KEYS = ['name', 'description'] as const
 const PLACE_QUERY_KEYS = ['by', 'radiusMiles', 'fipsField', 'fipsMatch', 'fipsType', 'geoField', 'template'] as const
-const REPLICATION_KEYS = ['status', 'slices', 'dataset'] as const
+const REPLICATION_KEYS = ['status', 'slices', 'dataset', 'also', 'replicatedAt'] as const
 const LAST_ERROR_KEYS = ['at', 'code', 'text'] as const
 const SLICE_KEYS = ['cacheKey', 'place', 'count', 'fetchedAt', 'adapter', 'dataset'] as const
 
@@ -477,6 +482,13 @@ function cleanReplication(value: unknown, dropped: string[]): SourceReplication 
   if (slices) out.slices = slices
   const dataset = cleanString(value.dataset)
   if (dataset) out.dataset = dataset
+  const also = cleanStringList(value.also, SOURCE_LIST_MAX, 'replication.also', dropped)
+  if (also) out.also = also
+  const replicatedAt = cleanString(value.replicatedAt)
+  if (replicatedAt) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(replicatedAt)) out.replicatedAt = replicatedAt
+    else dropped.push(`replication.replicatedAt "${replicatedAt}" (expected YYYY-MM-DD)`)
+  }
   return out
 }
 

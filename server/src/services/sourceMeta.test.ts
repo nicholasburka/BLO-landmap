@@ -148,6 +148,23 @@ describe('parseSourceMeta — enums', () => {
     }
   })
 
+  it('keeps the replication date and the further datasets a source also feeds', () => {
+    const out = parseSourceMeta({
+      provider: 'X',
+      replication: { status: 'replicated', dataset: 'qcew-manufacturing-county', also: ['labor-market-county'], replicatedAt: '2026-12-08' },
+    })
+    expect(out.source?.replication).toEqual({
+      status: 'replicated',
+      dataset: 'qcew-manufacturing-county',
+      also: ['labor-market-county'],
+      replicatedAt: '2026-12-08',
+    })
+    expect(out.dropped).toEqual([])
+    const bad = parseSourceMeta({ provider: 'X', replication: { status: 'replicated', dataset: 'a', replicatedAt: 'yesterday' } })
+    expect(bad.source?.replication).toEqual({ status: 'replicated', dataset: 'a' })
+    expect(bad.dropped).toEqual(['replication.replicatedAt "yesterday" (expected YYYY-MM-DD)'])
+  })
+
   it('drops a bad replication status (the block then means nothing) and keeps a good one with its slices', () => {
     const bad = parseSourceMeta({ provider: 'X', replication: { status: 'cached' } })
     expect(bad.source?.replication).toBeUndefined()
