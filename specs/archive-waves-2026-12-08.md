@@ -52,7 +52,7 @@ layers listed (measures nest under their parent), values served for every
 county layer (NRI 3,144 / OZ 2,153 / Ag 3,078), features for both point layers
 with `_key`, and `replicatedFrom`/`replicatedTo` on the paired rows.
 
-## Wave 2 — three of four pushed 2026-12-08 (7 files; production reindexed, 119 entries)
+## Wave 2 — pushed 2026-12-08 (10 files over two pushes; production reindexed, 120 entries)
 
 | Dataset | Source | Layer | Rows | Notes |
 |---|---|---|---|---|
@@ -60,8 +60,10 @@ with `_key`, and `replicatedFrom`/`replicatedTo` on the paired rows.
 | `protected-land-county` | padus-protected-areas | county, percent of land in GAP 1–3 + federal/state/local acres | 3,220 (3,211 valued) | PAD-US 4.1 county vector analysis (CSV, 2025-03-31); matched by name (no FIPS in the file); 8 CT counties + Valdez-Cordova blank (boundary vintage); nine coastal counties exceed 100 % because marine protected areas count against land area |
 | `national-park-units` | (no source entry) | points, 437 unit centroids | 437 | NPS Land Resources Division service, last edit 2026-11-20; organization `usfws` as the nearest DOI id (no NPS id in the vocabulary) |
 
-`soil-productivity-nccpi-county` follows in its own push (one Soil Data Access
-query per state).
+| `soil-productivity-nccpi-county` | usda-nccpi-soil-productivity | county, NCCPI 3.0 (0–1, acreage-weighted) | 3,142 (3,131 valued) | one Soil Data Access SQL per state (51), survey areas → counties through SDA's own `laoverlap` table (no name parsing); 2,393 single / 353 combined / 385 partial surveys; the per-crop submodels exist for only ~12 states and were left out; `published` blank on purpose (a continuously refreshed mirror; snapshot 2026-10-26). Pushed 2026-12-08 (3 files; production 120 entries). Grundy County, Iowa tops it at 0.902 |
+
+Wave 2 is complete: four datasets, two of them with a source entry linked
+both ways.
 
 Two defects found and fixed while checking wave 1 on the map (commits
 09d6659, b6205de, 894129d): count and currency layers now use a log colour
