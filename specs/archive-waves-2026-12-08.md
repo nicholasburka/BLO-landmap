@@ -119,6 +119,17 @@ in the popup rather than a shaded map. A shaded state choropleth would be a
 small feature (server: value fields on the state block; client: fill the
 dissolved state polygons the way counties are filled).
 
+## Coverage assessment and the next wave (2026-12-08)
+
+Published for the team: https://claude.ai/code/artifact/04de6e76-8515-4ef6-85db-173f5f4c85d8
+— five personas, a coverage-by-question matrix, strengths, weaknesses and a
+ranked next wave: agriculture census second cut (land value, land in farms,
+farm sizes, total producers); BLS LAUS unemployment and QCEW all-industry;
+FEMA disaster declarations by county; FCC broadband by county; ACS held with a
+key; hospitals and shortage areas; county roll-ups of the EPA point sets; the
+heirs' property act by state once shading lands; wetlands last. Parcels and
+zoning stay purchases.
+
 ## Not yet, and why
 
 - Hundreds of thousands of points (ECHO 2.3 M, UST 738 k, ATTAINS 534 k,
