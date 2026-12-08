@@ -23,7 +23,7 @@ describe('internal layers prompt context (P5-26)', () => {
   // bullet says which geometry it is, so the model does not offer to weight it.
   it('lists a line layer as show_layer-only, named as a line', () => {
     const text = renderInternalLayersContext([county, line])
-    expect(text).toContain('- Point, line and state layers cannot be scored or filtered')
+    expect(text).toContain('- Point, line and popup-only state layers cannot be scored or filtered')
     expect(text).toContain('**Transmission lines** (id: `internal-transmission`) — line layer (show with show_layer) · Lines carrying load')
   })
 
@@ -41,7 +41,27 @@ describe('internal layers prompt context (P5-26)', () => {
     expect(text).not.toMatch(/reveal everything/)
   })
 
-  it('internalCountyIds returns only county ids', () => {
+  /**
+   * Shaded state maps (Nick, 2026-12-08). A state layer with a `valueKey` is
+   * the other case entirely: `set_query_state` can draw it, so it is listed
+   * with its value fields like a county layer — and the bullet above says the
+   * one thing that is still not true of it, that it cannot be weighed into a
+   * county score.
+   */
+  it('lists a SHADED state layer with its value fields, as set_query_state can draw it', () => {
+    const shaded = { ...state, id: 'internal-supply-laws', slug: 'supply-laws', name: 'Projected homes', valueKey: 'homes', dataType: 'count' as const, unit: 'homes per year' }
+    const text = renderInternalLayersContext([county, shaded])
+    expect(text).toContain('**Projected homes** (id: `internal-supply-laws`) — state layer · Type: count · Unit: homes per year · Direction: higher_better · Range: data-derived · Who issues the permit')
+    expect(text).toContain('- A shaded state layer is one number per state')
+    expect(text).not.toContain('internal-supply-laws`) — state layer (show with show_layer)')
+  })
+
+  it('internalCountyIds returns every SHADED id — county, and a state layer with a valueKey', () => {
     expect([...internalCountyIds([county, point, line, state])]).toEqual(['internal-target-index'])
+    const shaded = { ...state, id: 'internal-supply-laws', slug: 'supply-laws', valueKey: 'homes' }
+    expect([...internalCountyIds([county, point, line, state, shaded])]).toEqual([
+      'internal-target-index',
+      'internal-supply-laws',
+    ])
   })
 })

@@ -124,6 +124,20 @@ export interface MapLayerState {
   internalDefinitions: Ref<LayerDefinition[]>
   pointDefinitions: Ref<InternalFeatureLayer[]>
   internalValues: Ref<Record<string, Record<string, number>>>
+  /**
+   * A shaded state layer's numbers, keyed by layer id then by 2-digit state
+   * FIPS (Nick, 2026-12-08).
+   *
+   * Its own store and NOT a few more keys in `internalValues`, which is the
+   * one decision in here worth reading twice. `internalValues` is one of the
+   * `DataMaps` the county scoring engine reads, and `getAllGeoIds` unions
+   * every key of every layer in it to decide which counties exist — so a
+   * state layer's `"13"` would have entered the ranking as a county, and the
+   * engine's missing-data penalty would have divided every real county's
+   * composite by a term that can never have a value. Separate stores cannot
+   * do either.
+   */
+  stateValues: Ref<Record<string, Record<string, number>>>
   pointData: Ref<Record<string, InternalFeatureCollection>>
   activeEntity: Ref<EntityRef | null>
   /**
@@ -268,6 +282,9 @@ export function useMapState(init: MapStateInit = {}) {
   const internalLayers = ref<LayerDefinition[]>([])
   const selectedInternalLayers = ref<string[]>([])
   const internalLayerValues = ref<Record<string, Record<string, number>>>({})
+  /** Shaded state layers' numbers, by layer id then 2-digit state FIPS. Kept
+   *  apart from the county values on purpose — see `MapLayerState.stateValues`. */
+  const internalStateValues = ref<Record<string, Record<string, number>>>({})
   // P5-24: internal point layers — overlays with their own map sources; never
   // part of the scoring query.
   const internalFeatureLayers = ref<InternalFeatureLayer[]>([])
@@ -320,6 +337,20 @@ export function useMapState(init: MapStateInit = {}) {
   // --- Derivations -------------------------------------------------------
 
   // Computed property to track ALL selected layers across categories
+  /**
+   * Is this selected library layer a STATE layer (Nick, 2026-12-08)?
+   *
+   * A shaded state layer rides in `selectedInternalLayers` beside the county
+   * ones, because to a reader it is the same kind of thing — one shaded
+   * library layer with a legend — and every list, headline and legend reads
+   * that array. What it is NOT is a term in a county score: it has one number
+   * per state, so no county has a value for it, and the scoring engine's
+   * missing-data penalty divides by the total declared weight. Weighing it
+   * would quietly halve every county's composite.
+   */
+  const isStateLayerId = (layerId: string): boolean =>
+    internalLayers.value.some(l => l.id === layerId && l.geometry === 'state')
+
   const allSelectedLayers = computed(() => {
     const layers = [
       ...selectedDemographicLayers.value,
@@ -327,7 +358,8 @@ export function useMapState(init: MapStateInit = {}) {
       ...selectedHousingLayers.value,
       ...selectedEquityLayers.value,
       ...selectedTransportationLayers.value,
-      ...selectedInternalLayers.value,
+      // Shaded state layers are deliberately not here — see `isStateLayerId`.
+      ...selectedInternalLayers.value.filter(id => !isStateLayerId(id)),
     ].filter(layerId =>
       // Exclude BLO combined scores from multi-layer computation
       layerId !== 'combined_scores' && layerId !== 'combined_scores_v2'
@@ -771,14 +803,24 @@ export function useMapState(init: MapStateInit = {}) {
   // on first toggle (or on saved-view restore); everything torn down on logout
   // so the public map is byte-identical to today.
 
+  /**
+   * One shaded layer's numbers, fetched once and filed by geography.
+   *
+   * The same route and the same loader for both — a county layer's values
+   * come back keyed by GEOID, a state layer's by 2-digit FIPS, and the
+   * payload's own `geometry` says which. The STORE is what differs, and it
+   * has to (see `MapLayerState.stateValues`).
+   */
   const ensureInternalLayerValues = async (layerId: string): Promise<void> => {
-    if (internalLayerValues.value[layerId]) return
+    const state = isStateLayerId(layerId)
+    const store = state ? internalStateValues : internalLayerValues
+    if (store.value[layerId]) return
     try {
       const loaded = await fetchInternalLayerValues(slugFromLayerId(layerId))
       // Still logged in and still registered? (logout may have raced the fetch)
       if (!internalLayers.value.some(l => l.id === layerId)) return
       applyLayerRange(layerId, loaded.range)
-      internalLayerValues.value = { ...internalLayerValues.value, [layerId]: loaded.values }
+      store.value = { ...store.value, [layerId]: loaded.values }
       repaint()
     } catch (err) {
       console.warn('[layers] internal layer values failed:', err instanceof Error ? err.message : err)
@@ -913,6 +955,7 @@ export function useMapState(init: MapStateInit = {}) {
     selectedInternalLayers.value = []
     internalLayers.value = []
     internalLayerValues.value = {}
+    internalStateValues.value = {}
     unregisterInternalLayers(instanceId)
     if (clearCache) clearInternalLayerCache()
     if (hadSelection) repaint()
@@ -935,6 +978,7 @@ export function useMapState(init: MapStateInit = {}) {
     internalDefinitions: internalLayers,
     pointDefinitions: internalFeatureLayers,
     internalValues: internalLayerValues,
+    stateValues: internalStateValues,
     pointData: internalFeatureData,
     activeEntity,
     viewport,

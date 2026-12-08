@@ -119,15 +119,37 @@ export class StubMap {
     return this.layers.get(id)
   }
 
-  addLayer(layer: any): void {
-    this.layers.set(layer.id, {
+  /**
+   * `beforeId` is honoured, because a caller that passes one is making a
+   * claim about the DRAW ORDER and a stub that ignored it would let that
+   * claim ship untested — the shaded state fill goes under the county fill
+   * (Nick, 2026-12-08), and "under" is the whole of what the argument buys.
+   *
+   * `layers` is a Map, so insertion order IS the draw order (see `moveLayer`)
+   * and inserting means rebuilding it with the new entry in that position.
+   * An unknown `beforeId` appends, which is what real Mapbox does not do — it
+   * throws — but a stub that threw here would fail a canvas whose style had
+   * reloaded under it, which is not the thing being tested.
+   */
+  addLayer(layer: any, beforeId?: string): void {
+    const entry: StubLayer = {
       id: layer.id,
       type: layer.type,
       source: layer.source,
       visibility: layer.layout?.visibility ?? 'visible',
       paint: { ...(layer.paint ?? {}) },
       filter: layer.filter,
-    })
+    }
+    if (beforeId && this.layers.has(beforeId) && !this.layers.has(layer.id)) {
+      const existing = [...this.layers.entries()]
+      this.layers.clear()
+      for (const [id, kept] of existing) {
+        if (id === beforeId) this.layers.set(entry.id, entry)
+        this.layers.set(id, kept)
+      }
+      return
+    }
+    this.layers.set(entry.id, entry)
   }
 
   removeLayer(id: string): void {

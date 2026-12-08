@@ -43,9 +43,12 @@ import { coversEndYear, coversLabel, dataDateLabel, layerDatesOf, publishedLabel
  * What this layer IS, which is what decides the swatch's shape and whether
  * the row can carry a weight.
  *
- * `scored` is a county choropleth (a gradient, so no swatch colour);
- * `point`/`line`/`state` are the drawn geometries; `site` is one of the EPA
- * site overlays, which draw as dots and score in nothing.
+ * `scored` is a CHOROPLETH — a county layer, or a shaded state layer (Nick,
+ * 2026-12-08) — which is a gradient and so carries no swatch colour; the
+ * `geometry` field beside it says which geography. `point`/`line`/`state` are
+ * the drawn geometries, so `state` is a kind for a popup-only state layer and
+ * a `geometry` for a shaded one; `site` is one of the EPA site overlays,
+ * which draw as dots and score in nothing.
  */
 export type RowLayerKind = 'scored' | 'point' | 'line' | 'state' | 'site'
 
@@ -141,7 +144,10 @@ export function toRowLayer(def: LayerDefinition): RowLayer {
   return {
     id: def.id,
     name: def.name,
-    geometry: 'county',
+    // The layer's own geography, which for a shaded state layer is `state`
+    // (Nick, 2026-12-08). Absent has always meant county, and every public
+    // definition leaves it absent.
+    geometry: def.geometry ?? 'county',
     ...rowDatesOf(def),
     description: def.description,
     source: def.source,

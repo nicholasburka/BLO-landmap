@@ -256,7 +256,15 @@ function storedMeasureCount(row: Pick<CatalogEntryRow, 'kind' | 'meta'>): number
   if (!isShapedKind(row.kind)) return 0
   const layer = row.meta?.layer
   if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return 0
-  if ((layer as Record<string, unknown>).geometry !== 'county') return 0
+  // The two geometries whose extra columns can be measures: a county layer,
+  // and a state layer that declared a `valueKey` and so shades (Nick,
+  // 2026-12-08). A popup-only state layer's extra columns are popupFields.
+  const block = layer as Record<string, unknown>
+  const geometry = block.geometry ?? 'county'
+  const shades =
+    geometry === 'county' ||
+    (geometry === 'state' && typeof block.valueKey === 'string' && block.valueKey.trim().length > 0)
+  if (!shades) return 0
   const raw = row.meta?.measures
   if (!Array.isArray(raw)) return 0
   return raw.filter(item => {

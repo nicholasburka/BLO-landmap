@@ -19,15 +19,19 @@ export const INTERNAL_LAYER_ID_PREFIX = 'internal-'
  *  (P5-24), lines (P7-3) or states (P7-9). */
 export type LayerGeometry = 'county' | 'point' | 'line' | 'state'
 
-/** The geometries the map draws as overlays rather than as the scored
- *  choropleth — points, lines and states, none of which score.
+/** The geometries the map can draw as overlays rather than as a choropleth —
+ *  points, lines and states.
  *
- *  A state is in here and not with `county` despite also being drawn on
- *  geometry it does not carry, because of what the map DOES with it: it is a
- *  shape you hover, click and read a popup on, which is the point and line
- *  path end to end. The only thing it shares with a county layer is that the
- *  polygons come from this bundle — and `fetchInternalLayerFeatures` settles
- *  that before the canvas ever sees the layer. */
+ *  A state is in here and not only with `county` despite also being drawn on
+ *  geometry it does not carry, because of what the map DOES with it: a
+ *  popup-only state layer is a shape you hover, click and read a popup on,
+ *  which is the point and line path end to end. The only thing it shares with
+ *  a county layer is that the polygons come from this bundle — and
+ *  `fetchInternalLayerFeatures` settles that before the canvas ever sees it.
+ *
+ *  A state layer that declares a `valueKey` is the other case, and it is NOT
+ *  an overlay: it shades, it has a legend, and it is registered as a
+ *  `LayerDefinition` like a county layer. `isShadedLayer` is the fork. */
 export type FeatureGeometry = 'point' | 'line' | 'state'
 
 export interface InternalLayerManifestEntry {
@@ -35,6 +39,17 @@ export interface InternalLayerManifestEntry {
   slug: string
   geometry: LayerGeometry
   name: string
+  /**
+   * The column this layer's numbers come from, or null when it has none.
+   *
+   * The one field that says whether a `state` entry SHADES or pops up (Nick,
+   * 2026-12-08) — every other field a shaded state layer carries, a
+   * popup-only one carries too, at its default. Optional on this side of the
+   * wire for the same reason `width` and `detailFields` are: a manifest a
+   * browser is holding from before the field existed is still a manifest this
+   * reads, and an absent `valueKey` is exactly "this layer does not shade".
+   */
+  valueKey?: string | null
   dataType: DataType
   unit: string
   direction: Direction
@@ -170,12 +185,32 @@ export interface InternalFeatureCollection {
  *  rather than drawn as whatever the fallback happens to be. */
 const DRAWN_GEOMETRIES: readonly FeatureGeometry[] = ['point', 'line', 'state']
 
-/** The manifest entries the map draws as overlays — points, lines and states,
- *  in the manifest's own order, so a mixed library lists as one group. */
+/**
+ * Does the map SHADE this layer, or DRAW it?
+ *
+ * The one question that decides which half of the UI a layer belongs to, and
+ * the one place it is asked. A county layer has always been shaded; a state
+ * layer joined it the day it declared a `valueKey` (Nick, 2026-12-08: *"we
+ * should also definitely be able to do shaded state maps"*).
+ *
+ * The two halves are exclusive on purpose. A shaded state layer that was also
+ * an overlay would be TWO checkboxes for one layer — one in the library list
+ * and one under the drawn geometries — and the reader would have no way to
+ * know they were the same thing. So a state layer is a choropleth with a
+ * legend, or a wash with a popup, never both.
+ */
+export function isShadedLayer(entry: Pick<InternalLayerManifestEntry, 'geometry' | 'valueKey'>): boolean {
+  return entry.geometry === 'county' || (entry.geometry === 'state' && !!entry.valueKey)
+}
+
+/** The manifest entries the map draws as overlays — points, lines and
+ *  popup-only states, in the manifest's own order, so a mixed library lists as
+ *  one group. A state layer that shades is a choropleth and is registered as
+ *  a definition instead; see `isShadedLayer`. */
 export function featureLayersFrom(manifest: InternalLayerManifestEntry[]): InternalFeatureLayer[] {
   return manifest
     .filter((e): e is InternalLayerManifestEntry & { geometry: FeatureGeometry } =>
-      (DRAWN_GEOMETRIES as readonly string[]).includes(e.geometry))
+      (DRAWN_GEOMETRIES as readonly string[]).includes(e.geometry) && !isShadedLayer(e))
     .map(e => ({
       id: e.id,
       slug: e.slug,
@@ -195,12 +230,23 @@ export function featureLayersFrom(manifest: InternalLayerManifestEntry[]): Inter
     }))
 }
 
+/**
+ * One shaded layer's numbers.
+ *
+ * `geometry` says what the keys ARE: `'county'` keys by 5-digit GEOID,
+ * `'state'` by the 2-digit FIPS a county GEOID begins with — which is what
+ * `stateGeometry`'s dissolved outlines are keyed by, so the join needs no
+ * translation at either end (Nick, 2026-12-08).
+ */
 export interface InternalLayerValues {
   id: string
   slug: string
-  geometry: 'county'
+  geometry: 'county' | 'state'
   values: Record<string, number>
   count: number
+  /** State layers: rows that named no state, named one twice, or left the
+   *  figure blank. Absent on a county payload, which does not report it. */
+  skipped?: number
   range: { min: number; max: number } | null
 }
 
@@ -257,7 +303,13 @@ export function fetchInternalLayerFeatures(slug: string): Promise<InternalFeatur
     const res = await internalFetch(`/api/layers/internal/${encodeURIComponent(slug)}`)
     if (!res.ok) throw new Error(`internal feature layer "${slug}" failed (${res.status})`)
     const body = (await res.json()) as InternalFeatureCollection
-    if (body?.geometry === 'state') return locateStateRows(body as unknown as InternalLayerStateRows)
+    // A popup-only state layer ships rows; a SHADED one ships numbers and has
+    // no `features` at all, so the array decides rather than the geometry
+    // word — and a caller that asked the wrong loader for one says so below
+    // instead of getting an empty collection back.
+    if (body?.geometry === 'state' && Array.isArray(body.features)) {
+      return locateStateRows(body as unknown as InternalLayerStateRows)
+    }
     if ((body?.geometry !== 'point' && body?.geometry !== 'line') || !Array.isArray(body.features)) {
       throw new Error(`internal layer "${slug}" is not a point, line or state layer`)
     }
@@ -420,6 +472,10 @@ export function toLayerDefinition(entry: InternalLayerManifestEntry): LayerDefin
     id: entry.id,
     name: entry.name,
     category: 'internal',
+    // A shaded state layer's numbers are one per state, and the canvas needs
+    // to know that to paint it on the right fill (Nick, 2026-12-08). Only
+    // `'state'` travels: absent means county, which is what it always meant.
+    geometry: entry.geometry === 'state' ? 'state' : 'county',
     dataType: entry.dataType,
     direction: entry.direction,
     unit: entry.unit,
@@ -485,7 +541,10 @@ export function registerInternalLayers(
   entries: InternalLayerManifestEntry[],
   owner: string = DEFAULT_OWNER,
 ): LayerDefinition[] {
-  const defs = entries.filter(e => e.geometry === 'county').map(toLayerDefinition)
+  // Everything the map SHADES becomes a definition — county layers, and the
+  // state layers that declared a `valueKey`. A definition is what carries a
+  // `range`, a `direction` and a gradient, which is what a legend reads.
+  const defs = entries.filter(isShadedLayer).map(toLayerDefinition)
   const ids = new Set(defs.map(d => d.id))
   releaseInternalLayers(owner, ids)
   if (ids.size > 0) registrations.set(owner, ids)

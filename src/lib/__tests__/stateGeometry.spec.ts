@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const fetchCounties = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useMapData', () => ({ fetchCountiesGeoJSON: fetchCounties }))
 
-import { dissolveStateOutlines, stateOutlines, clearStateOutlines, type StateOutlineGeometry } from '../stateGeometry'
+import { dissolveStateOutlines, stateOutlines, stateShapes, clearStateOutlines, type StateOutlineGeometry } from '../stateGeometry'
 import type { CountiesGeoJSON } from '@/types/mapTypes'
 
 /**
@@ -174,5 +174,51 @@ describe('stateOutlines', () => {
     fetchCounties.mockResolvedValueOnce(grid)
     expect((await stateOutlines()).byFips.size).toBe(2)
     expect(fetchCounties).toHaveBeenCalledTimes(2)
+  })
+})
+
+/**
+ * The same dissolve, as a FeatureCollection — what the shaded-state
+ * choropleth takes as its Mapbox source (Nick, 2026-12-08).
+ *
+ * Two caches, one dissolve: the map keyed by FIPS is what a popup-only state
+ * layer joins its rows against, the collection is what a fill layer draws, and
+ * neither may be a second pass over the county polygons.
+ */
+describe('stateShapes', () => {
+  beforeEach(() => {
+    clearStateOutlines()
+    fetchCounties.mockReset()
+    fetchCounties.mockResolvedValue(grid)
+  })
+  afterEach(() => clearStateOutlines())
+
+  it('is the dissolved outlines as one collection, keyed by the FIPS a GEOID begins with', async () => {
+    const shapes = await stateShapes()
+    expect(shapes.type).toBe('FeatureCollection')
+    expect(shapes.features.map(f => f.properties._state)).toEqual(['10', '20'])
+    // The outline itself, not a copy of it reshaped — the same object the
+    // popup path joins rows to, so a state can never disagree with itself.
+    const { byFips } = await stateOutlines()
+    expect(shapes.features[0].geometry).toBe(byFips.get('10'))
+    // `_state` is the ONLY property: this source is shared by every shaded
+    // state layer, so anything layer-specific on it would be stale the moment
+    // a second layer went on.
+    expect(Object.keys(shapes.features[0].properties)).toEqual(['_state'])
+  })
+
+  it('builds once per session and dissolves nothing twice', async () => {
+    const first = await stateShapes()
+    expect(await stateShapes()).toBe(first)
+    // One county download for the collection AND the outlines map.
+    await stateOutlines()
+    expect(fetchCounties).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries after a failed download rather than caching the error', async () => {
+    fetchCounties.mockRejectedValueOnce(new Error('offline'))
+    await expect(stateShapes()).rejects.toThrow('offline')
+    fetchCounties.mockResolvedValueOnce(grid)
+    expect((await stateShapes()).features).toHaveLength(2)
   })
 })

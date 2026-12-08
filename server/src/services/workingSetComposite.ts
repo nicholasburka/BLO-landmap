@@ -309,7 +309,10 @@ function declaredRangeOf(meta: unknown, slug: string): { min: number; max: numbe
   }
   const parsed = parseLayerBlock(m)
   if ('error' in parsed) return null
-  return parsed.block.geometry === 'county' ? parsed.block.range : null
+  // Either block that carries numbers pins a range — a county layer, or a
+  // state layer that shades (Nick, 2026-12-08).
+  if (parsed.block.geometry === 'county') return parsed.block.range
+  return parsed.block.geometry === 'state' && parsed.block.valueKey ? parsed.block.range : null
 }
 
 /** One term's county numbers, its name, and its input record. */
@@ -337,8 +340,8 @@ async function resolveTerm(term: CompositeTerm): Promise<ResolvedTerm> {
   if (layer.geometry !== 'county') {
     throw new CompositeError(
       400,
-      `“${term.layer}” is a ${layer.geometry} layer: it has features, not county values, so there is ` +
-        `nothing to weigh. An index is over county layers.`,
+      `“${term.layer}” is a ${layer.geometry} layer, so it has no county values to weigh. ` +
+        `An index is over county layers.`,
     )
   }
   return {

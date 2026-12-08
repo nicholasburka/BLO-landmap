@@ -460,11 +460,15 @@ export async function runWorkingSetProximity(input: ProximityInput): Promise<Pro
   const rows = rowsOf(parsed, cols)
 
   const layer = await readInternalLayerValues(toSlug)
-  if (layer.geometry === 'county') {
+  // A layer whose payload is NUMBERS has nothing to measure a distance to —
+  // a county layer, and (Nick, 2026-12-08) a state layer that shades rather
+  // than draws. Asked of the payload rather than of the geometry word,
+  // because `state` is now both.
+  if (!('features' in layer)) {
     throw new ProximityError(
       400,
-      `“${layerId}” is a county layer: it has values, not features, so there is nothing to measure a ` +
-        `distance to. Proximity needs a point or line layer.`,
+      `“${layerId}” is a ${layer.geometry} layer: it has values, not features, so there is nothing to ` +
+        `measure a distance to. Proximity needs a point or line layer.`,
     )
   }
   const targets = prepareTargets(targetsFromFeatures(layer.features))

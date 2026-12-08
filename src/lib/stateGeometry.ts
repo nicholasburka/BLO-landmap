@@ -179,7 +179,61 @@ export function stateOutlines(): Promise<StateOutlines> {
   return outlinesRequest
 }
 
-/** Test seam: forget the dissolve. */
+/**
+ * One state, as a map feature: the dissolved outline plus the one property
+ * that joins it to a number.
+ *
+ * `_state` is the 2-digit FIPS, the same key `projectStateValues` writes and
+ * the same two digits every county GEOID begins with. It is the only property
+ * on the feature, deliberately: this collection is a SHAPE SOURCE shared by
+ * every shaded state layer, so anything layer-specific on it would be stale
+ * the moment a second layer went on.
+ */
+export interface StateShapeFeature {
+  type: 'Feature'
+  geometry: StateOutlineGeometry
+  properties: { _state: string }
+}
+
+export interface StateShapeCollection {
+  type: 'FeatureCollection'
+  features: StateShapeFeature[]
+}
+
+let shapesRequest: Promise<StateShapeCollection> | null = null
+
+/**
+ * The state polygons as one FeatureCollection, built once per session.
+ *
+ * The shaded-state choropleth (Nick, 2026-12-08) needs the outlines as a
+ * Mapbox source rather than as a lookup, and it needs them to be the SAME
+ * polygons a popup-only state layer draws — so this wraps `stateOutlines()`
+ * rather than dissolving a second time. Two caches, one dissolve: the map
+ * keyed by FIPS is what `locateStateRows` joins rows against, this collection
+ * is what a fill layer takes as its data, and both come off one pass over the
+ * county polygons.
+ *
+ * Ordered by FIPS so the source is byte-stable across calls — a `Map`'s
+ * insertion order is the county file's, which is not a promise worth relying
+ * on when the result is cached and compared in tests.
+ */
+export function stateShapes(): Promise<StateShapeCollection> {
+  shapesRequest ??= stateOutlines()
+    .then(({ byFips }) => ({
+      type: 'FeatureCollection' as const,
+      features: [...byFips.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([fips, geometry]) => ({ type: 'Feature' as const, geometry, properties: { _state: fips } })),
+    }))
+    .catch(error => {
+      shapesRequest = null
+      throw error
+    })
+  return shapesRequest
+}
+
+/** Test seam: forget the dissolve, and the collection built from it. */
 export function clearStateOutlines(): void {
   outlinesRequest = null
+  shapesRequest = null
 }

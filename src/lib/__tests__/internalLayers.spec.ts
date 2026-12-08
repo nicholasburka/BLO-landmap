@@ -21,6 +21,7 @@ import {
   fetchInternalLayerValues,
   fetchInternalLayerFeatures,
   featureLayersFrom,
+  isShadedLayer,
   clearInternalLayerCache,
   mapHrefForInternalLayer,
   mapHrefForInternalLayerId,
@@ -415,6 +416,108 @@ describe('overlay layers — points (P5-24), lines (P7-3) and states (P7-9)', ()
       mockedFetch.mockResolvedValueOnce(jsonResponse(rows))
       expect((await fetchInternalLayerFeatures('permits')).count).toBe(2)
     })
+  })
+})
+
+/**
+ * Shaded state maps (Nick, 2026-12-08): *"we should also definitely be able to
+ * do shaded state maps."*
+ *
+ * One optional field on the manifest entry — `valueKey` — moves a state layer
+ * from the drawn half of the UI to the shaded half. These are the assertions
+ * about that fork, which is the only place the two cases differ on this side.
+ */
+describe('shaded state layers', () => {
+  const popupOnly: InternalLayerManifestEntry = {
+    ...entry,
+    id: 'internal-permits',
+    slug: 'permits',
+    geometry: 'state',
+    name: 'Permitting by state',
+    color: '#2f855a',
+    popupFields: ['Authority'],
+    detailFields: ['Process'],
+  }
+  const shaded: InternalLayerManifestEntry = {
+    ...popupOnly,
+    id: 'internal-supply-laws',
+    slug: 'supply-laws',
+    name: 'Projected homes from enacted supply laws',
+    valueKey: 'homes',
+    dataType: 'count',
+    unit: 'homes per year',
+    direction: 'higher_better',
+    range: { min: 0, max: 5000 },
+    detailFields: [],
+  }
+
+  it('is shaded only when a state entry declares a valueKey', () => {
+    expect(isShadedLayer(shaded)).toBe(true)
+    expect(isShadedLayer(popupOnly)).toBe(false)
+    // A county layer has always been shaded, named column or not — and a
+    // manifest from before the field existed still reads as one.
+    expect(isShadedLayer(entry)).toBe(true)
+    expect(isShadedLayer({ ...popupOnly, valueKey: null })).toBe(false)
+    expect(isShadedLayer({ ...popupOnly, valueKey: '' })).toBe(false)
+  })
+
+  /**
+   * The two halves are exclusive, and that is the point: one layer with two
+   * checkboxes — one in the library list, one under the drawn geometries —
+   * would give the reader no way to know they were the same thing.
+   */
+  it('registers as a definition and is NOT an overlay', () => {
+    expect(registerInternalLayers([shaded]).map(d => d.id)).toEqual(['internal-supply-laws'])
+    expect(featureLayersFrom([shaded])).toEqual([])
+    // The popup-only one beside it is unchanged: an overlay, never a definition.
+    expect(featureLayersFrom([popupOnly]).map(l => l.id)).toEqual(['internal-permits'])
+    expect(registerInternalLayers([popupOnly]).map(d => d.id)).toEqual([])
+  })
+
+  it('carries geometry, dataType, direction and range into the definition', () => {
+    const def = toLayerDefinition(shaded)
+    expect(def).toMatchObject({
+      id: 'internal-supply-laws',
+      category: 'internal',
+      geometry: 'state',
+      dataType: 'count',
+      unit: 'homes per year',
+      direction: 'higher_better',
+      dataKey: 'supply-laws',
+    })
+    expect(def.range).toEqual({ min: 0, max: 5000 })
+    // The same gradient a county layer of this direction gets: a reader
+    // comparing a state wash with a county choropleth must be reading one
+    // scale, not two.
+    expect(def.gradient.css).toContain('31, 122, 46')
+    // And a county layer still says county — absent has always meant that.
+    expect(toLayerDefinition(entry).geometry).toBe('county')
+  })
+
+  it('fetches its values keyed by 2-digit state FIPS, through the county loader', async () => {
+    const body = {
+      id: 'internal-supply-laws',
+      slug: 'supply-laws',
+      geometry: 'state',
+      values: { '13': 1200, '47': 400 },
+      count: 2,
+      skipped: 2,
+      range: { min: 400, max: 1200 },
+    }
+    mockedFetch.mockResolvedValueOnce(jsonResponse(body))
+    const loaded = await fetchInternalLayerValues('supply-laws')
+    expect(loaded).toEqual(body)
+    expect(loaded.geometry).toBe('state')
+    // Same per-slug promise cache as a county layer's.
+    expect(await fetchInternalLayerValues('supply-laws')).toBe(loaded)
+    expect(mockedFetch).toHaveBeenCalledTimes(1)
+  })
+
+  /** A shaded state layer has no rows, so the overlay loader must say so
+   *  rather than hand back an empty collection it would then draw nothing of. */
+  it('is refused by the feature loader, which has no features to read', async () => {
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ id: 'internal-supply-laws', slug: 'supply-laws', geometry: 'state', values: { '13': 1 }, count: 1 }))
+    await expect(fetchInternalLayerFeatures('supply-laws')).rejects.toThrow(/not a point, line or state layer/)
   })
 })
 

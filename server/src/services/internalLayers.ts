@@ -68,14 +68,26 @@ export interface LayerBlockCommon {
   year: number | string
 }
 
-export interface CountyLayerBlock extends LayerBlockCommon {
-  geometry: 'county'
-  geoKey: string
-  valueKey: string
+/**
+ * The four fields that describe a layer's NUMBERS: what a value means, what
+ * to call it, which end of the scale is good, and the scale to draw it on.
+ *
+ * Shared by `county` and — since "we should also definitely be able to do
+ * shaded state maps" (Nick, 2026-12-08) — by a `state` layer that declares a
+ * `valueKey`. One interface and one parser, so the two geometries cannot
+ * drift into two spellings of the same idea.
+ */
+export interface LayerValueFields {
   dataType: LayerDataType
   unit: string
   direction: LayerDirection
   range: { min: number; max: number } | null
+}
+
+export interface CountyLayerBlock extends LayerBlockCommon, LayerValueFields {
+  geometry: 'county'
+  geoKey: string
+  valueKey: string
 }
 
 export interface PointLayerBlock extends LayerBlockCommon {
@@ -132,8 +144,22 @@ export interface LineLayerBlock extends LayerBlockCommon {
  * number, a day count. `detailFields` are paragraphs, rendered as prose under
  * them, which is what a permitting process actually is. One list would have
  * had to guess which a column was from its length.
+ *
+ * ## `valueKey`: the state layer that SHADES (Nick, 2026-12-08)
+ *
+ * *"We should also definitely be able to do shaded state maps."* A state
+ * layer that names a `valueKey` carries one number per state and is drawn the
+ * way a county layer is drawn — a choropleth over the same `LayerValueFields`
+ * and the same colour ramp — instead of as a wash you click for a popup. The
+ * field is **optional**, and that is the whole switch: a block without it is
+ * the popup-only layer P7-9 shipped, unchanged down to the payload.
+ *
+ * It is the same word the county block uses, deliberately. A state layer's
+ * numbers are keyed by 2-digit FIPS rather than by GEOID, which is a fact
+ * about the key column (`stateKey`) and not about the value column — so there
+ * is nothing for a second spelling to say.
  */
-export interface StateLayerBlock extends LayerBlockCommon {
+export interface StateLayerBlock extends LayerBlockCommon, LayerValueFields {
   geometry: 'state'
   stateKey: string
   /** Null takes the state's own name from the canonical table. */
@@ -144,6 +170,19 @@ export interface StateLayerBlock extends LayerBlockCommon {
   /** Columns rendered as prose rather than as a list row. */
   detailFields: string[]
   color: string | null
+  /** The numeric column that shades the states, or null for a popup-only
+   *  state layer. See the docblock above. */
+  valueKey: string | null
+}
+
+/** A state layer that shades — the one shape `projectStateValues` reads and
+ *  the manifest publishes real `LayerValueFields` for. */
+export type ValuedStateLayerBlock = StateLayerBlock & { valueKey: string }
+
+/** A state layer that shades, as a type guard, so no caller re-states the
+ *  `geometry === 'state' && !!valueKey` pair. */
+export function isValuedStateBlock(block: LayerBlock): block is ValuedStateLayerBlock {
+  return block.geometry === 'state' && !!block.valueKey
 }
 
 export type LayerBlock = CountyLayerBlock | PointLayerBlock | LineLayerBlock | StateLayerBlock
@@ -160,6 +199,19 @@ export interface InternalLayerManifestEntry {
   slug: string
   geometry: LayerGeometry
   name: string
+  /**
+   * The column this layer's numbers come from, or null when it has none.
+   *
+   * The ONE field that says whether a `state` entry shades or pops up, and
+   * the reason it is on the wire at all: the client cannot read the block, and
+   * every other field a shaded state layer carries (`dataType`, `direction`,
+   * a `range`) is a field a popup-only one carries too, at its default. Set
+   * on a county entry as well, where it has always been true and simply had
+   * nowhere to be said.
+   *
+   * A column NAME, like `popupFields` and `detailFields` — never a value.
+   */
+  valueKey: string | null
   dataType: LayerDataType
   unit: string
   direction: LayerDirection
@@ -258,13 +310,19 @@ export const DERIVED_LAYER_SEPARATOR = '~'
  * year) is inherited, because it is the same file: repeating it would be two
  * places to be wrong.
  *
- * County-shaped only, deliberately. A point or line layer's extra columns are
- * popup fields; calling them measures would promise a choropleth we cannot
- * draw from them.
+ * **Shaped like the primary block, and only shapes that shade.** A county
+ * layer's measures are county values; a shaded state layer's are state values
+ * (Nick, 2026-12-08), because one file with one number per state has the same
+ * other-columns problem CEJST has and the same answer. A point or line layer's
+ * extra columns are popup fields, and a POPUP-ONLY state layer's are too:
+ * calling either a measure would promise a choropleth we cannot draw from
+ * them. The gate is therefore "can this block shade", not "is it a county".
  */
+export type MeasureBlock = CountyLayerBlock | ValuedStateLayerBlock
+
 export function parseMeasures(
   meta: Record<string, unknown>,
-): { measures: CountyLayerBlock[] } | { error: string } {
+): { measures: MeasureBlock[] } | { error: string } {
   const raw = meta.measures
   if (raw === undefined || raw === null) return { measures: [] }
   if (!Array.isArray(raw)) return { error: 'layer.measures must be a list' }
@@ -272,16 +330,23 @@ export function parseMeasures(
 
   const primary = parseLayerBlock(meta)
   if ('error' in primary) return { error: `measures need a valid layer block first: ${primary.error}` }
-  if (primary.block.geometry !== 'county') {
+  if (primary.block.geometry === 'state' && !primary.block.valueKey) {
     return {
       error:
-        `measures are county values, but this layer is "${primary.block.geometry}" — ` +
+        'measures are the other columns a SHADED layer could be drawn from, and this state layer ' +
+        'declares no valueKey — a popup-only state layer\'s extra columns are popupFields',
+    }
+  }
+  if (primary.block.geometry !== 'county' && !isValuedStateBlock(primary.block)) {
+    return {
+      error:
+        `measures are county or state values, but this layer is "${primary.block.geometry}" — ` +
         'extra columns on a point or line layer are popupFields',
     }
   }
   const base = primary.block
 
-  const measures: CountyLayerBlock[] = []
+  const measures: MeasureBlock[] = []
   const seen = new Set<string>([base.valueKey])
   for (const [i, item] of raw.entries()) {
     if (!isPlainObject(item)) return { error: `measures[${i}] must be an object` }
@@ -305,7 +370,7 @@ export function parseMeasures(
       },
     })
     if ('error' in merged) return { error: `measures[${i}]: ${merged.error}` }
-    measures.push(merged.block as CountyLayerBlock)
+    measures.push(merged.block as MeasureBlock)
   }
   return { measures }
 }
@@ -423,6 +488,9 @@ function derivedLayersOf(
       slug: id,
       geometry: 'county',
       name: column.label ?? column.id,
+      // The derived column the values were written into — the composite's
+      // own "value column", stored rather than read out of a file.
+      valueKey: column.id,
       // A 0-100 index prints as a bare number to one decimal, which is what
       // `index` means to the client's formatter.
       dataType: 'index',
@@ -578,6 +646,36 @@ export interface InternalLayerValues {
   range: { min: number; max: number } | null
 }
 
+/**
+ * A shaded state layer's payload (Nick, 2026-12-08).
+ *
+ * Deliberately the county payload with a different key and one extra number,
+ * because that is all it is: `values` is keyed by **2-digit state FIPS** —
+ * what a county GEOID begins with, and therefore what the outlines the client
+ * dissolves are keyed by — where a county layer's is keyed by the 5-digit
+ * GEOID. `geometry` says which, so one client loader reads both.
+ *
+ * `skipped` is here and not on the county payload for the same reason
+ * `projectStateRows` reports it: a state is a quarter of a continent, and a
+ * row that named no state (or named one twice) is a hole in the map worth
+ * counting rather than a row quietly dropped.
+ *
+ * **No feature collection.** A popup-only state layer ships rows, because its
+ * popup is its whole point. A shaded one ships numbers, because the shade is:
+ * the outlines were never this server's to send (the client dissolves them
+ * from the county polygons it already holds), so there is nothing a feature
+ * collection would add here but the popup fields of a layer that has no popup.
+ */
+export interface InternalLayerStateValues {
+  id: string
+  slug: string
+  geometry: 'state'
+  values: Record<string, number>
+  count: number
+  skipped: number
+  range: { min: number; max: number } | null
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
@@ -599,7 +697,12 @@ function parseFeatureFields(
   raw: Record<string, unknown>,
   { labelRequired = true }: { labelRequired?: boolean } = {},
 ): FeatureFields<string | null> | { error: string } {
-  if (!nonEmptyString(raw.labelKey) && (labelRequired || raw.labelKey !== undefined)) {
+  // `null` is read as "not named", exactly as absent is. It is what the state
+  // block's own type means by `labelKey: string | null` ("take the state's own
+  // name"), and `parseMeasures` re-parses a base block it has already parsed —
+  // so a `null` that came back out of this function has to go back in.
+  const named = raw.labelKey !== undefined && raw.labelKey !== null
+  if (!nonEmptyString(raw.labelKey) && (labelRequired || named)) {
     return { error: 'layer.labelKey is required (the column shown as the feature title)' }
   }
   const popupFields = raw.popupFields ?? []
@@ -613,6 +716,41 @@ function parseFeatureFields(
     labelKey: nonEmptyString(raw.labelKey) ? raw.labelKey.trim() : null,
     popupFields: [...new Set((popupFields as string[]).map(f => f.trim()))],
     color: typeof raw.color === 'string' ? raw.color.toLowerCase() : null,
+  }
+}
+
+/**
+ * The four fields that describe a layer's numbers, validated once.
+ *
+ * Called by the `county` branch and by the `state` branch, so a shaded state
+ * layer is validated by exactly the rules a county layer is — including the
+ * two defaults (`index`, `higher_better`) that have been the county block's
+ * since P5-18, and `min < max`, which is what stops a range from dividing by
+ * zero in the colour ramp.
+ */
+function parseValueFields(raw: Record<string, unknown>): LayerValueFields | { error: string } {
+  const dataType = raw.dataType ?? 'index'
+  if (!(LAYER_DATA_TYPES as readonly unknown[]).includes(dataType)) {
+    return { error: `layer.dataType must be one of ${LAYER_DATA_TYPES.join(', ')}` }
+  }
+  const direction = raw.direction ?? 'higher_better'
+  if (direction !== 'higher_better' && direction !== 'lower_better') {
+    return { error: 'layer.direction must be higher_better or lower_better' }
+  }
+  let range: LayerValueFields['range'] = null
+  if (raw.range !== undefined && raw.range !== null) {
+    if (!isPlainObject(raw.range)) return { error: 'layer.range must be { min, max }' }
+    const { min, max } = raw.range
+    if (typeof min !== 'number' || typeof max !== 'number' || !Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
+      return { error: 'layer.range must be { min, max } numbers with min < max' }
+    }
+    range = { min, max }
+  }
+  return {
+    dataType: dataType as LayerDataType,
+    unit: typeof raw.unit === 'string' ? raw.unit : '',
+    direction,
+    range,
   }
 }
 
@@ -674,7 +812,25 @@ export function parseLayerBlock(meta: Record<string, unknown>): { block: LayerBl
     // and line blocks also have.
     const popup = new Set(shared.popupFields)
     const detailFields = [...new Set((detail as string[]).map(f => f.trim()))].filter(f => !popup.has(f))
-    return { block: { ...common, geometry: 'state', stateKey: raw.stateKey.trim(), ...shared, detailFields } }
+    // The one field that makes a state layer a choropleth. Absent is the
+    // popup-only layer P7-9 shipped; present must still be a column name,
+    // rather than `true` or a number, because the projection reads it.
+    if (raw.valueKey !== undefined && raw.valueKey !== null && !nonEmptyString(raw.valueKey)) {
+      return { error: 'layer.valueKey must be the name of the numeric column to shade the states by' }
+    }
+    const values = parseValueFields(raw)
+    if ('error' in values) return values
+    return {
+      block: {
+        ...common,
+        geometry: 'state',
+        stateKey: raw.stateKey.trim(),
+        ...shared,
+        detailFields,
+        valueKey: nonEmptyString(raw.valueKey) ? raw.valueKey.trim() : null,
+        ...values,
+      },
+    }
   }
 
   if (geometry === 'point') {
@@ -688,24 +844,8 @@ export function parseLayerBlock(meta: Record<string, unknown>): { block: LayerBl
   if (!nonEmptyString(raw.geoKey)) return { error: 'layer.geoKey is required (the GEOID column)' }
   if (!nonEmptyString(raw.valueKey)) return { error: 'layer.valueKey is required (the numeric column to map)' }
 
-  const dataType = raw.dataType ?? 'index'
-  if (!(LAYER_DATA_TYPES as readonly unknown[]).includes(dataType)) {
-    return { error: `layer.dataType must be one of ${LAYER_DATA_TYPES.join(', ')}` }
-  }
-  const direction = raw.direction ?? 'higher_better'
-  if (direction !== 'higher_better' && direction !== 'lower_better') {
-    return { error: 'layer.direction must be higher_better or lower_better' }
-  }
-
-  let range: CountyLayerBlock['range'] = null
-  if (raw.range !== undefined && raw.range !== null) {
-    if (!isPlainObject(raw.range)) return { error: 'layer.range must be { min, max }' }
-    const { min, max } = raw.range
-    if (typeof min !== 'number' || typeof max !== 'number' || !Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
-      return { error: 'layer.range must be { min, max } numbers with min < max' }
-    }
-    range = { min, max }
-  }
+  const values = parseValueFields(raw)
+  if ('error' in values) return values
 
   return {
     block: {
@@ -713,10 +853,7 @@ export function parseLayerBlock(meta: Record<string, unknown>): { block: LayerBl
       geometry: 'county',
       geoKey: raw.geoKey.trim(),
       valueKey: raw.valueKey.trim(),
-      dataType: dataType as LayerDataType,
-      unit: typeof raw.unit === 'string' ? raw.unit : '',
-      direction,
-      range,
+      ...values,
     },
   }
 }
@@ -1074,6 +1211,62 @@ export function projectStateRows(
   return { type: 'FeatureCollection', features, count: features.length, skipped, bbox: null }
 }
 
+/**
+ * Project a parsed table to `{ state FIPS → number }` for a shaded state map
+ * (Nick, 2026-12-08).
+ *
+ * `projectCountyValues`' rules, over `stateFipsFor` instead of
+ * `normalizeGeoId`, plus the one rule only a state layer has:
+ *
+ * - **the cell must name a state.** Postal code, name or FIPS, never a guess
+ *   — `projectStateRows`' reason verbatim, and a 5-digit county GEOID lands
+ *   here as "no state" on purpose.
+ * - **one state, one number.** A second row for a state is skipped rather
+ *   than overwriting the first, so which row you read cannot depend on file
+ *   order. The popup projection makes exactly the same promise.
+ * - **blank is not zero.** `toNumber` returns null for an empty cell and the
+ *   row is skipped, so a state with no figure is unshaded rather than shaded
+ *   as the bottom of the scale. §5 of DATA-AND-DEPLOY is explicit about this,
+ *   and the first state dataset leans on it: AEI leaves
+ *   `projected_extra_homes_per_year` blank, never 0, where a state's enacted
+ *   bills carry no projection.
+ *
+ * The range is the declared one when the block pins one, and otherwise the
+ * observed spread — the county rule, so the two cannot disagree.
+ */
+export function projectStateValues(
+  ds: ParsedDataset,
+  block: ValuedStateLayerBlock,
+): { values: Record<string, number>; count: number; skipped: number; range: { min: number; max: number } | null } {
+  const names = new Set(ds.columns.map(c => c.name))
+  for (const key of [block.stateKey, block.valueKey]) {
+    if (!names.has(key)) throw new TabularError(415, `layer column "${key}" is not in the file (columns: ${[...names].join(', ')})`)
+  }
+  const values: Record<string, number> = {}
+  let skipped = 0
+  for (const row of ds.rows) {
+    const fips = stateFipsFor(row[block.stateKey] ?? '')
+    const value = toNumber(row[block.valueKey] ?? '')
+    if (!fips || value === null || Object.prototype.hasOwnProperty.call(values, fips)) {
+      skipped++
+      continue
+    }
+    values[fips] = value
+  }
+  const count = Object.keys(values).length
+  let min = Infinity
+  let max = -Infinity
+  for (const v of Object.values(values)) {
+    if (v < min) min = v
+    if (v > max) max = v
+  }
+  // A single state, or fifty identical ones, is a span of zero — which would
+  // divide by zero in the ramp. One unit wide instead, as the county
+  // projection has always done.
+  const computed = count > 0 && min < max ? { min, max } : count > 0 ? { min, max: min + 1 } : null
+  return { values, count, skipped, range: block.range ?? computed }
+}
+
 /** The extent of a line layer's rows, without building the payload — the
  *  point layer's P5-77 rule, so "Show on map" opens on the corridor. */
 export function lineLayerBounds(ds: ParsedDataset, block: LineLayerBlock): LayerBounds | null {
@@ -1185,6 +1378,36 @@ async function boundsForFeatureLayer(
   }
 }
 
+/**
+ * What a manifest entry publishes about a layer's NUMBERS.
+ *
+ * The block's own four fields plus its value column when the layer shades —
+ * a county layer, or a state layer that named a `valueKey` (Nick,
+ * 2026-12-08) — and otherwise the defaults every geometry without numbers has
+ * carried since P5-24: a point, a line and the popup-only state layer P7-9
+ * shipped all published `count` / `higher_better` / no range before this and
+ * still do.
+ */
+function valueFieldsOf(block: LayerBlock): LayerValueFields & { valueKey: string | null } {
+  if (block.geometry === 'county' || isValuedStateBlock(block)) {
+    const { valueKey, dataType, unit, direction, range } = block
+    return { valueKey, dataType, unit, direction, range }
+  }
+  return { valueKey: null, dataType: 'count', unit: '', direction: 'higher_better', range: null }
+}
+
+/**
+ * Does the map SHADE this entry, or draw it?
+ *
+ * The one place the question is answered server-side, so a saved view, the
+ * chat prompt and the manifest cannot disagree about which list a layer
+ * belongs in. `county` has always been the shaded half; a state layer joined
+ * it the day it declared a `valueKey` (Nick, 2026-12-08).
+ */
+export function isShadedLayerEntry(entry: Pick<InternalLayerManifestEntry, 'geometry' | 'valueKey'>): boolean {
+  return entry.geometry === 'county' || (entry.geometry === 'state' && !!entry.valueKey)
+}
+
 /** Published datasets with a valid layer block, from the catalog index (plus
  *  one cached file read per point or line layer, for its frame). */
 export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]> {
@@ -1227,10 +1450,7 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
       slug: row.slug,
       geometry: b.geometry,
       name: b.name,
-      dataType: b.geometry === 'county' ? b.dataType : 'count',
-      unit: b.geometry === 'county' ? b.unit : '',
-      direction: b.geometry === 'county' ? b.direction : 'higher_better',
-      range: b.geometry === 'county' ? b.range : null,
+      ...valueFieldsOf(b),
       description: b.description,
       source: b.source,
       organization,
@@ -1247,10 +1467,11 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
     }
     layers.push(entry)
 
-    // P9-0: the file's other measures, each its own county layer. Same id
-    // shape as a set's derived column (`<slug>~<column>`) because it is the
-    // same idea — a value that lives inside something else — and the client
-    // needs no new code to draw one.
+    // P9-0: the file's other measures, each its own layer of the primary
+    // block's geometry — county, or a shaded state (Nick, 2026-12-08). Same
+    // id shape as a set's derived column (`<slug>~<column>`) because it is
+    // the same idea — a value that lives inside something else — and the
+    // client needs no new code to draw one.
     const extra = parseMeasures(meta)
     if ('error' in extra) {
       if (!warned.has(row.slug)) {
@@ -1266,11 +1487,14 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
           slug: id,
           name: m.name,
           description: m.description,
+          valueKey: m.valueKey,
           dataType: m.dataType,
           unit: m.unit,
           direction: m.direction,
           range: m.range,
           color: null,
+          // A measure is a number, never a popup: a shaded state layer's own
+          // entry keeps its `popupFields`, and its measures carry none.
           popupFields: [],
           detailFields: [],
           width: null,
@@ -1302,16 +1526,18 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
 /** Values for one layer. Unknown, unpublished, and blockless slugs all 404
  *  identically — the manifest is the only discovery surface. */
 /**
- * P9-0: one of a dataset file's other measures, read as a county layer.
+ * P9-0: one of a dataset file's other measures, read as its primary block's
+ * geometry — a county layer, or a shaded state one (Nick, 2026-12-08).
  *
  * The same file and the same key column as the primary block — only the value
- * column differs — so this is `projectCountyValues` over a block the manifest
- * already described. Nothing here parses a second file or invents a shape.
+ * column differs — so this is the primary block's own projection over a block
+ * the manifest already described. Nothing here parses a second file or
+ * invents a shape.
  */
 async function measureValues(
   entry: { slug: string; status: string; meta: unknown },
   column: string,
-): Promise<InternalLayerValues> {
+): Promise<InternalLayerValues | InternalLayerStateValues> {
   if (entry.status !== 'published') throw new TabularError(404, 'not found')
   const meta = isPlainObject(entry.meta) ? entry.meta : {}
   const found = parseMeasures(meta)
@@ -1320,13 +1546,17 @@ async function measureValues(
   if (!block) throw new TabularError(404, 'not found')
   const { parsed: ds } = await readDataset(entry.slug, block.file)
   const id = derivedLayerSlug(entry.slug, column)
+  const ids = { id: `${INTERNAL_LAYER_ID_PREFIX}${id}`, slug: id }
+  if (block.geometry === 'state') {
+    return { ...ids, geometry: 'state', ...projectStateValues(ds, block) }
+  }
   const { values, count, range } = projectCountyValues(ds, block)
-  return { id: `${INTERNAL_LAYER_ID_PREFIX}${id}`, slug: id, geometry: 'county', values, count, range }
+  return { ...ids, geometry: 'county', values, count, range }
 }
 
 export async function readInternalLayerValues(
   slug: string,
-): Promise<InternalLayerValues | InternalLayerPoints | InternalLayerLines | InternalLayerStates> {
+): Promise<InternalLayerValues | InternalLayerStateValues | InternalLayerPoints | InternalLayerLines | InternalLayerStates> {
   // `<owner>~<column>` is a value that lives inside something else. Two kinds
   // share the shape, and the OWNER says which: a working set's derived index
   // (P7-8), or one of a dataset file's other measures (P9-0). Routing on the
@@ -1356,6 +1586,14 @@ export async function readInternalLayerValues(
     return { id, slug, geometry: 'line', ...projectLineFeatures(ds, parsed.block, keyColumn) }
   }
   if (parsed.block.geometry === 'state') {
+    // The one fork a state layer has, and the only thing that decides it: a
+    // block with a `valueKey` is a choropleth and ships NUMBERS; one without
+    // is the popup-only layer P7-9 shipped and ships rows. Neither ships a
+    // shape — the outlines are the client's, dissolved from the county
+    // polygons it already holds (see `InternalLayerStateValues`).
+    if (isValuedStateBlock(parsed.block)) {
+      return { id, slug, geometry: 'state', ...projectStateValues(ds, parsed.block) }
+    }
     return { id, slug, geometry: 'state', ...projectStateRows(ds, parsed.block, keyColumn) }
   }
   const { values, count, range } = projectCountyValues(ds, parsed.block)

@@ -107,6 +107,46 @@ describe('LayerControls — internal section (P5-18)', () => {
     expect(w.find('[data-testid="internal-layers"] input[type="range"]').exists()).toBe(true)
   })
 
+  /**
+   * Shaded state maps (Nick, 2026-12-08). It lists in the Internal section
+   * like a county layer — same toggle, same event — with one difference the
+   * reader can act on: no weight slider, because a layer carrying one number
+   * per state is not a term in a county score and a slider that cannot change
+   * the answer is worse than no slider.
+   */
+  it('lists a shaded state layer with its geography word, and gives it no weight slider', async () => {
+    const stateDef: LayerDefinition = {
+      ...internalDef,
+      id: 'internal-supply-laws',
+      name: 'Projected homes',
+      geometry: 'state',
+      dataType: 'count',
+      unit: 'homes per year',
+      dataKey: 'supply-laws',
+    }
+    const w = mount(LayerControls, {
+      props: {
+        ...baseProps,
+        internalLayers: [stateDef, internalDef],
+        selectedInternalLayers: ['internal-supply-laws', 'internal-target-index'],
+        showScoringControls: true,
+      },
+      ...mountOpts,
+    })
+    const rows = w.findAll('[data-testid="internal-layers"] .layer-row')
+    expect(rows[0].text()).toContain('Projected homes')
+    expect(rows[0].get('.layer-row-shape').text()).toBe('state')
+    expect(rows[0].find('input[type="range"]').exists()).toBe(false)
+    // The county layer beside it keeps its slider.
+    expect(rows[1].get('.layer-row-shape').text()).toBe('county')
+    expect(rows[1].find('input[type="range"]').exists()).toBe(true)
+    // A choropleth either way, so neither carries a swatch.
+    expect(rows[0].find('[data-testid="layer-row-swatch"]').exists()).toBe(false)
+
+    await rows[0].get('input[type="checkbox"]').trigger('change')
+    expect(w.emitted('toggle-internal')).toEqual([['internal-supply-laws']])
+  })
+
   it('lists point layers with a swatch inside the Internal section and emits toggle-internal-point (P5-24)', async () => {
     const w = mount(LayerControls, {
       props: {

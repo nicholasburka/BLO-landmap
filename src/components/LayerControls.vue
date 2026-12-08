@@ -403,11 +403,19 @@ const isLayerSelected = (layerId: string): boolean => {
   )
 }
 
+/** A shaded state layer (Nick, 2026-12-08). Selected like a county layer, and
+ *  deliberately not a term in the county score: it carries one number per
+ *  state, so no county has a value for it. */
+const isStateLayer = (layerId: string): boolean =>
+  (props.internalLayers ?? []).some(l => l.id === layerId && l.geometry === 'state')
+
 /** Does this row show weight and direction: scoring on, and this layer in
  *  the score. The question spans every selection array, which is why the row
- *  itself cannot answer it. */
+ *  itself cannot answer it — and a shaded state layer is the one selected
+ *  layer that is in none of them, so a slider here would offer to weight a
+ *  layer the score cannot see. */
 const scoringFor = (layerId: string): boolean =>
-  !!props.showScoringControls && isLayerSelected(layerId)
+  !!props.showScoringControls && isLayerSelected(layerId) && !isStateLayer(layerId)
 
 const getWeight = (layerId: string): number => {
   return props.layerWeights?.[layerId] ?? 5

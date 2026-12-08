@@ -72,6 +72,7 @@ import {
   type InternalFeatureLayer,
   type InternalFeatureCollection,
 } from "@/lib/internalLayers";
+import { stateShapes } from "@/lib/stateGeometry";
 import {
   addFeatureLayerToMap,
   removeFeatureLayerFromMap,
@@ -204,11 +205,37 @@ const {
   internalDefinitions: internalLayers,
   pointDefinitions: internalFeatureLayers,
   internalValues: internalLayerValues,
+  stateValues: internalStateValues,
   pointData: internalFeatureData,
   activeEntity,
   viewport: mapViewport,
   all: allSelectedLayers,
 } = props.layers;
+
+/**
+ * One selection list, two fills (Nick, 2026-12-08: *"we should also
+ * definitely be able to do shaded state maps"*).
+ *
+ * A shaded state layer is selected exactly like a county layer — same array,
+ * same toggle, same legend — and then drawn on a different polygon. Splitting
+ * the array here rather than in the state is what keeps that true: the pane,
+ * the headline and `LensLegend` all read `layers.internal` whole, and only the
+ * paint cares which geography a layer's numbers are keyed by.
+ *
+ * It matters for the COUNTY fill too, not just the new one: without the split,
+ * switching a state wash on made the county selection length 2, which is
+ * neither "one layer, paint its ramp" nor "two layers, paint the composite" —
+ * so every county went transparent.
+ */
+const selectedInternalStateLayers = computed(() =>
+  selectedInternalLayers.value.filter((id) =>
+    internalLayers.value.some((l) => l.id === id && l.geometry === "state"),
+  ),
+);
+const selectedInternalCountyLayers = computed(() => {
+  const states = new Set(selectedInternalStateLayers.value);
+  return selectedInternalLayers.value.filter((id) => !states.has(id));
+});
 const {
   demographic: demographicLayers,
   economic: economicLayers,
@@ -348,7 +375,10 @@ const updateChoroplethVisibility = () => {
     selectedHousingLayers.value.length > 0 ||
     selectedEquityLayers.value.length > 0 ||
     selectedTransportationLayers.value.length > 0 ||
-    selectedInternalLayers.value.length > 0;
+    // The COUNTY-shaped library layers only: a shaded state layer draws on
+    // its own fill, and a county choropleth with nothing county-shaped in it
+    // is the grey wash MW-4 exists to stop.
+    selectedInternalCountyLayers.value.length > 0;
 
   const visibility =
     showContaminationChoropleth.value || (showDiversityChoropleth.value && hasScoredSelection)
@@ -547,6 +577,10 @@ const addCountyChoroplethLayer = () => {
   // Agriculture, 2026-12-08) showed the layer selected, loaded and invisible.
   updateChoroplethVisibility();
   updateChoroplethColors();
+  // Same reason, for the fill that has to be inserted UNDER this one: every
+  // `syncStateChoropleth` that arrived before `county-choropleth` existed did
+  // nothing on purpose, so this is where that state is applied.
+  void syncStateChoropleth();
 };
 
 /** The checkbox on a contamination row. No longer waits for the map: the
@@ -638,7 +672,7 @@ const updateChoroplethColors = () => {
     selectedHousingLayers.value.length > 0 ||
     selectedEquityLayers.value.length > 0 ||
     selectedTransportationLayers.value.length > 0 ||
-    selectedInternalLayers.value.length > 0 ||
+    selectedInternalCountyLayers.value.length > 0 ||
     showContaminationChoropleth.value
   ) {
     // Check if we should use multi-layer combined scoring
@@ -698,8 +732,8 @@ const updateChoroplethColors = () => {
             finalColor = getColorForEquityLayer(geoID, selectedEquityLayers.value[0]);
           } else if (selectedTransportationLayers.value.length === 1) {
             finalColor = getColorForTransportationLayer(geoID, selectedTransportationLayers.value[0]);
-          } else if (selectedInternalLayers.value.length === 1) {
-            finalColor = getColorForInternalLayer(geoID, selectedInternalLayers.value[0]);
+          } else if (selectedInternalCountyLayers.value.length === 1) {
+            finalColor = getColorForInternalLayer(geoID, selectedInternalCountyLayers.value[0]);
           } else if (showContaminationChoropleth.value && allSelectedLayers.value.length === 1) {
             // Single contamination layer selected
             finalColor = colors.contaminationColor;
@@ -928,6 +962,131 @@ const getColorForInternalLayer = (
   const def = LAYER_REGISTRY[layerId];
   if (!def) return [0, 0, 0, 0];
   return colorForRegistryValue(def, internalLayerValues.value[layerId]?.[geoID]);
+};
+
+// ========== the state choropleth (Nick, 2026-12-08) ==========
+/**
+ * *"We should also definitely be able to do shaded state maps."*
+ *
+ * A second fill, on the state polygons `stateGeometry` dissolves from the
+ * county file this canvas has already downloaded. Deliberately NOT a variant
+ * of the county fill: the two sources have different features, so one layer
+ * could not carry both, and deliberately not a variant of the popup-only
+ * state overlay either — that one is per-layer (its source IS the layer's
+ * rows) where this one is a shared shape source every shaded state layer is
+ * painted onto in turn.
+ *
+ * It sits UNDER the county fill, which is the one piece of stacking that
+ * matters: a state is a quarter of a continent, so a reader who has both on
+ * is reading the counties against the state as context. Mapbox appends unless
+ * told otherwise, so the `beforeId` is load-bearing.
+ */
+const STATE_SHAPE_SOURCE = "state-shapes";
+const STATE_CHOROPLETH_LAYER = "state-choropleth";
+/** Flatter than the county fill's 0.7: a state's wash is read THROUGH, and
+ *  the counties and the basemap labels under it have to survive. */
+const STATE_CHOROPLETH_OPACITY = 0.62;
+const TRANSPARENT: Expression = ["rgba", 0, 0, 0, 0];
+
+/** Can this canvas touch a named layer right now? `setLayoutProperty` and
+ *  `setPaintProperty` both throw on an unloaded style or an absent layer
+ *  (P9-1b), and both are reached from a watcher. */
+const canPaint = (layerId: string): boolean =>
+  !!map.value && map.value.isStyleLoaded() && !!map.value.getLayer(layerId);
+
+/**
+ * Put the state fill on the style, dissolving the outlines the first time.
+ *
+ * Idempotent and re-entrant: the dissolve is one shared promise, and the
+ * source/layer checks are re-made after the await, so two repaints racing the
+ * first toggle add one layer between them. Returns false — doing nothing —
+ * whenever the county fill is not up yet, because that is both the polygons'
+ * own source and the layer this one has to be inserted under.
+ */
+const ensureStateChoropleth = async (): Promise<boolean> => {
+  if (!canPaint("county-choropleth")) return false;
+  if (map.value!.getLayer(STATE_CHOROPLETH_LAYER)) return true;
+  let shapes;
+  try {
+    shapes = await stateShapes();
+  } catch (error) {
+    console.warn("[layers] state outlines unavailable; no state layer drawn:", error);
+    return false;
+  }
+  // The style can have reloaded, or the canvas gone away, while that ran.
+  if (!canPaint("county-choropleth")) return false;
+  if (map.value!.getLayer(STATE_CHOROPLETH_LAYER)) return true;
+  if (!map.value!.getSource(STATE_SHAPE_SOURCE)) {
+    map.value!.addSource(STATE_SHAPE_SOURCE, { type: "geojson", data: shapes });
+  }
+  map.value!.addLayer(
+    {
+      id: STATE_CHOROPLETH_LAYER,
+      type: "fill",
+      source: STATE_SHAPE_SOURCE,
+      paint: {
+        "fill-color": TRANSPARENT,
+        "fill-opacity": STATE_CHOROPLETH_OPACITY,
+        // Off for the same reason the popup-only state overlay turns it off:
+        // the washes are edge-to-edge, and Mapbox's fill antialiasing draws a
+        // line on every polygon edge, which reads as a seam along every
+        // shared state line.
+        "fill-antialias": false,
+      },
+      layout: { visibility: "none" },
+    },
+    "county-choropleth",
+  );
+  return true;
+};
+
+/**
+ * Paint the selected state layer, through the same ramp a county layer uses.
+ *
+ * `colorForRegistryValue` and nothing of its own: the log ramp for counts and
+ * currency, the 0.8 curve, the direction — a state layer and a county layer
+ * of the same `dataType` have to read as the same scale, or the two cannot be
+ * compared on one map. A state with no value paints transparent, which is what
+ * "blank is not zero" looks like on the map.
+ */
+const updateStateChoroplethColors = (): void => {
+  if (!canPaint(STATE_CHOROPLETH_LAYER)) return;
+  const layerId = selectedInternalStateLayers.value[0];
+  const def = layerId ? LAYER_REGISTRY[layerId] : undefined;
+  const values = layerId ? internalStateValues.value[layerId] : undefined;
+  const cases = Object.entries(values ?? {}).flatMap(([fips, value]) =>
+    def ? [fips, ["rgba", ...colorForRegistryValue(def, value)]] : [],
+  );
+  // A `match` with no cases is not a valid expression, so an empty layer
+  // paints the flat transparent the fill was added with.
+  const expression: Expression = cases.length
+    ? (["match", ["get", "_state"], ...cases, TRANSPARENT] as Expression)
+    : TRANSPARENT;
+  map.value!.setPaintProperty(STATE_CHOROPLETH_LAYER, "fill-color", expression);
+};
+
+/**
+ * Reflect the state selection on the style — the state fill's counterpart to
+ * `updateChoroplethVisibility`, and called from the same repaint hook.
+ *
+ * Nothing is added until a shaded state layer is actually on: a reader who
+ * never opens one pays neither the dissolve nor a layer on the style. Only
+ * the first selected one is drawn, because fifty translucent polygons on top
+ * of fifty more is not a readable map and the legend can only read one ramp.
+ */
+const syncStateChoropleth = async (): Promise<void> => {
+  if (!map.value) return;
+  if (selectedInternalStateLayers.value.length === 0) {
+    if (canPaint(STATE_CHOROPLETH_LAYER)) {
+      map.value.setLayoutProperty(STATE_CHOROPLETH_LAYER, "visibility", "none");
+    }
+    return;
+  }
+  if (!(await ensureStateChoropleth())) return;
+  // Still selected? The reader may have switched it off while the dissolve ran.
+  if (selectedInternalStateLayers.value.length === 0) return;
+  map.value.setLayoutProperty(STATE_CHOROPLETH_LAYER, "visibility", "visible");
+  updateStateChoroplethColors();
 };
 
 // Color calculation for transportation layers
@@ -1837,6 +1996,10 @@ onMounted(async () => {
   releaseRepaint = props.query.onRepaint(() => {
     updateChoroplethVisibility();
     updateChoroplethColors();
+    // The state fill's own half. Async because the first shaded state layer
+    // has to dissolve the outlines; a toggle still repaints the county fill
+    // as synchronously as it ever did.
+    void syncStateChoropleth();
   });
 
   // P5-87: the county files go out first and nothing awaits them here. The
@@ -1921,6 +2084,10 @@ onMounted(async () => {
     // second copy of it that read the flag alone — the copy was how a pane
     // whose selection was empty still got a county layer on its first paint.
     updateChoroplethVisibility();
+    // And a shaded state layer the state already had on when this canvas
+    // mounted — a deep link, or a pane closed and opened again. It can only
+    // happen now: the polygons are dissolved from the county file.
+    void syncStateChoropleth();
 
     // Whatever the host wanted framed before the polygons existed.
     applyFit(props.fit);

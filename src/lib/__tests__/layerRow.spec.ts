@@ -130,6 +130,16 @@ describe('toRowLayer — a registry definition (DW-5)', () => {
     })
   })
 
+  /** Shaded state maps (Nick, 2026-12-08). A choropleth either way — so the
+   *  kind stays `scored` and the row carries no swatch — but the geography
+   *  word is the one thing in the row that says which polygon it draws on. */
+  it('prints `state` for a shaded state layer, and `county` when nothing says otherwise', () => {
+    expect(toRowLayer({ ...COUNTY, geometry: 'state' })).toMatchObject({ geometry: 'state', kind: 'scored' })
+    expect(toRowLayer({ ...COUNTY, geometry: 'state' }).color).toBeUndefined()
+    const { geometry: _dropped, ...noGeometry } = COUNTY
+    expect(toRowLayer(noGeometry).geometry).toBe('county')
+  })
+
   /** A measure is a COLUMN of a dataset and has no entry of its own, so its
    *  About link is its dataset's — read off DW-1's `parent` rather than
    *  guessed out of the id. */

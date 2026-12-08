@@ -19,7 +19,7 @@
  */
 import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { type: 'json' }
 import siteLayerRegistry from '../prompt/siteLayers.generated.json' with { type: 'json' }
-import { listInternalLayers } from './internalLayers.js'
+import { isShadedLayerEntry, listInternalLayers } from './internalLayers.js'
 
 /** Most scoring layers one state may name. */
 export const VIEW_LAYERS_MAX = 20
@@ -108,13 +108,18 @@ export async function parseMapState(
   const requireScoredLayer = options.requireScoredLayer !== false
 
   const internal = await listInternalLayers()
+  // The SHADED half — a county layer, or a state layer that declared a
+  // `valueKey` (Nick, 2026-12-08). `isShadedLayerEntry` is the one place that
+  // line is drawn, so a saved view cannot file a layer in the list the map
+  // does not toggle it from.
   const countyIds = new Set<string>([
     ...PUBLIC_LAYER_IDS,
-    ...internal.filter(l => l.geometry === 'county').map(l => l.id),
+    ...internal.filter(isShadedLayerEntry).map(l => l.id),
   ])
-  // Overlays — point and line (P7-3). Neither can be scored, and both ride
-  // in the state's `pointLayers` list, which is the stored key.
-  const pointIds = new Map(internal.filter(l => l.geometry !== 'county').map(l => [l.id, l.name]))
+  // Overlays — point, line (P7-3) and the popup-only state layer (P7-9).
+  // None can be scored, and all ride in the state's `pointLayers` list,
+  // which is the stored key.
+  const pointIds = new Map(internal.filter(l => !isShadedLayerEntry(l)).map(l => [l.id, l.name]))
 
   if (!Array.isArray(raw.layers)) return { error: 'a map view needs a layers list' }
   if (raw.layers.length === 0 && requireScoredLayer) return { error: 'a map view needs at least one layer' }

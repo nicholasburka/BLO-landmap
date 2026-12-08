@@ -173,6 +173,41 @@ beforeEach(async () => {
   // published, state block with no state column named → invalid, skipped
   fake.seed('library/datasets/states-bad/states.csv', 'ST,v\nGA,1\n')
   fake.seed('library/datasets/states-bad/meta.json', meta({ title: 'States (bad)', status: 'published', layer: { geometry: 'state', name: 'States (bad)' } }))
+
+  // published, SHADED state geometry (Nick, 2026-12-08) — the same geometry
+  // with a `valueKey`, so it ships numbers instead of rows. Colorado's figure
+  // is blank, never zero, which is what the first state dataset does.
+  fake.seed(
+    'library/datasets/supply-laws/supply.csv',
+    'state,homes,enacted,secret\n' +
+      'GA,1200,3,hidden\n' +
+      'Tennessee,400,1,hidden\n' +
+      'CO,,0,hidden\n' +
+      'Freedonia,99,9,hidden\n',
+  )
+  fake.seed(
+    'library/datasets/supply-laws/meta.json',
+    meta({
+      title: 'Projected homes from enacted supply laws',
+      status: 'published',
+      layer: {
+        geometry: 'state',
+        file: 'supply.csv',
+        stateKey: 'state',
+        valueKey: 'homes',
+        dataType: 'count',
+        unit: 'homes per year',
+        direction: 'higher_better',
+        popupFields: ['homes', 'enacted'],
+        color: '#2F6B4F',
+        name: 'Projected homes from enacted supply laws',
+        description: 'Extra homes per year from state supply laws',
+        source: 'A tracker',
+        year: 2026,
+      },
+      measures: [{ valueKey: 'enacted', name: 'Supply laws enacted', dataType: 'count' }],
+    }),
+  )
 })
 
 afterEach(async () => {
@@ -217,7 +252,7 @@ describe('GET /api/layers/internal (manifest)', () => {
     const auth = await ready()
     const res = await request(app).get('/api/layers/internal').set('Cookie', auth.cookie)
     expect(res.status).toBe(200)
-    expect(res.body.layers.map((l: any) => l.slug)).toEqual(['orgs-hq', 'orgs-nowhere', 'permits', 'target-index', 'transmission', 'two-files'])
+    expect(res.body.layers.map((l: any) => l.slug)).toEqual(['orgs-hq', 'orgs-nowhere', 'permits', 'supply-laws', 'supply-laws~enacted', 'target-index', 'transmission', 'two-files'])
     const target = res.body.layers.find((l: any) => l.slug === 'target-index')
     expect(target).toMatchObject({
       id: 'internal-target-index',
@@ -318,6 +353,49 @@ describe('GET /api/layers/internal (manifest)', () => {
     })
     expect(bySlug('states-bad')).toBeUndefined()
     warn.mockRestore()
+  })
+
+  /**
+   * Shaded state maps (Nick, 2026-12-08). The entry a popup-only state layer
+   * publishes is `count` / `higher_better` / no range, because it has no
+   * numbers; a shaded one publishes the block's own four, which is what makes
+   * the legend read "homes per year" and the ramp use the right scale.
+   */
+  it('publishes a shaded state layer\'s own value fields, and nests its measure under it', async () => {
+    const auth = await ready()
+    const res = await request(app).get('/api/layers/internal').set('Cookie', auth.cookie)
+    const bySlug = (slug: string) => res.body.layers.find((l: { slug: string }) => l.slug === slug)
+
+    expect(bySlug('supply-laws')).toMatchObject({
+      id: 'internal-supply-laws',
+      geometry: 'state',
+      valueKey: 'homes',
+      dataType: 'count',
+      unit: 'homes per year',
+      direction: 'higher_better',
+      // Undeclared: the values route computes one from the data, as it does
+      // for a county layer.
+      range: null,
+      // A shaded state layer keeps its popup allowlist — names only.
+      popupFields: ['homes', 'enacted'],
+      bbox: null,
+    })
+    // The popup-only state layer beside it says nothing about numbers.
+    expect(bySlug('permits')).toMatchObject({ valueKey: null, dataType: 'count', unit: '', range: null })
+
+    // DW-1: the measure, under its dataset, with the geometry it inherited.
+    expect(bySlug('supply-laws~enacted')).toMatchObject({
+      id: 'internal-supply-laws~enacted',
+      geometry: 'state',
+      name: 'Supply laws enacted',
+      valueKey: 'enacted',
+      dataType: 'count',
+      parent: 'internal-supply-laws',
+      origin: 'dataset',
+      // A measure is a number, never a popup.
+      popupFields: [],
+      detailFields: [],
+    })
   })
 
   it('reframes a point layer after an external push + reindex', async () => {
@@ -454,6 +532,52 @@ describe('GET /api/layers/internal/:slug (values)', () => {
     ])
     // The same canary the point and line routes carry.
     expect(JSON.stringify(res.body)).not.toContain('hidden')
+  })
+
+  /**
+   * Shaded state maps (Nick, 2026-12-08). The same route, the same geometry
+   * word, a different payload — numbers keyed by the 2-digit FIPS the client's
+   * dissolved outlines are keyed by, and **no feature collection**: the
+   * outlines were never this server's to send, and a shaded layer has no popup
+   * for the rows to fill.
+   */
+  it('serves a SHADED state layer as values keyed by state FIPS, with no features', async () => {
+    const auth = await ready()
+    const res = await request(app).get('/api/layers/internal/supply-laws').set('Cookie', auth.cookie)
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({
+      id: 'internal-supply-laws',
+      slug: 'supply-laws',
+      geometry: 'state',
+      values: { '13': 1200, '47': 400 },
+      count: 2,
+      // Colorado's figure is blank (never zero) and Freedonia names no state.
+      skipped: 2,
+      range: { min: 400, max: 1200 },
+    })
+    expect(res.body.features).toBeUndefined()
+    expect(res.body.type).toBeUndefined()
+    // Blank is not zero: Colorado is unshaded, not shaded at the bottom.
+    expect(res.body.values).not.toHaveProperty('08')
+    // The same canary every other layer route carries.
+    expect(JSON.stringify(res.body)).not.toContain('hidden')
+  })
+
+  it('serves a shaded state layer\'s MEASURE through the same keying', async () => {
+    const auth = await ready()
+    const res = await request(app).get('/api/layers/internal/supply-laws~enacted').set('Cookie', auth.cookie)
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({
+      id: 'internal-supply-laws~enacted',
+      slug: 'supply-laws~enacted',
+      geometry: 'state',
+      // Colorado has a real 0 in this column, so it IS shaded here — the
+      // blank-is-not-zero rule is about the cell, not about the state.
+      values: { '13': 3, '47': 1, '08': 0 },
+      count: 3,
+      skipped: 1,
+    })
+    expect(res.body.features).toBeUndefined()
   })
 
   it('415s when the block names a column the file lacks', async () => {

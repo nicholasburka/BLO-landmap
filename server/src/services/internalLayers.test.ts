@@ -16,6 +16,7 @@ const {
   lineLayerBounds,
   parseLinePath,
   projectStateRows,
+  projectStateValues,
   LAYER_MAX_VALUES,
   LAYER_MAX_FEATURES,
   LAYER_MAX_VERTICES,
@@ -714,6 +715,13 @@ describe('state layers (P7-9)', () => {
         // 'Authority' is a popup field, so it is not also prose.
         detailFields: ['Process'],
         color: '#2f855a',
+        // No valueKey: this is a popup-only state layer, and the four value
+        // fields sit at the same defaults a county block gets.
+        valueKey: null,
+        dataType: 'index',
+        unit: '',
+        direction: 'higher_better',
+        range: null,
       },
     })
   })
@@ -836,5 +844,187 @@ describe('state layers (P7-9)', () => {
     const out = projectStateRows(counties, block)
     expect(out.count).toBe(0)
     expect(out.skipped).toBe(2)
+  })
+})
+
+/**
+ * Shaded state maps (Nick, 2026-12-08): *"we should also definitely be able to
+ * do shaded state maps."*
+ *
+ * One optional field — `valueKey` — turns the popup-only state layer above
+ * into a choropleth, and nothing else about the block changes. So these
+ * assertions are about the fork: that the value fields are validated by the
+ * county rules, that the projection keys by 2-digit FIPS, and that a block
+ * WITHOUT the field is still exactly the layer P7-9 shipped.
+ */
+describe('shaded state layers — layer.valueKey', () => {
+  const shaded = {
+    geometry: 'state',
+    stateKey: 'state',
+    valueKey: 'homes',
+    dataType: 'count',
+    unit: 'homes per year',
+    direction: 'higher_better',
+    popupFields: ['homes', 'enacted'],
+    name: 'Projected homes from enacted supply laws',
+    description: 'Extra homes per year from state supply laws.',
+    source: 'A tracker',
+    year: 2026,
+  }
+
+  it('keeps the four value fields off the block when no valueKey is declared', () => {
+    const { block: popupOnly } = parseLayerBlock({ layer: { ...shaded, valueKey: undefined, dataType: undefined } }) as any
+    expect(popupOnly.valueKey).toBeNull()
+    // The county block's own defaults, because it is the county block's parser.
+    expect(popupOnly).toMatchObject({ dataType: 'index', direction: 'higher_better', range: null })
+  })
+
+  it('reads valueKey, dataType, unit, direction and range off a state block', () => {
+    const r = parseLayerBlock({ layer: { ...shaded, range: { min: 0, max: 5000 } } })
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.block).toMatchObject({
+      geometry: 'state',
+      stateKey: 'state',
+      valueKey: 'homes',
+      dataType: 'count',
+      unit: 'homes per year',
+      direction: 'higher_better',
+      range: { min: 0, max: 5000 },
+      // A shaded state layer keeps its popup allowlist: the block says what
+      // it reads, and the shade is one of the columns it reads.
+      popupFields: ['homes', 'enacted'],
+    })
+  })
+
+  // The same four messages a county block gets, from the same parser — a
+  // manifest author must not have to learn two sets of rules.
+  it.each([
+    [{ ...shaded, valueKey: '   ' }, /valueKey/],
+    [{ ...shaded, valueKey: 7 }, /valueKey/],
+    [{ ...shaded, dataType: 'money' }, /dataType/],
+    [{ ...shaded, direction: 'up' }, /direction/],
+    [{ ...shaded, range: { min: 5, max: 1 } }, /range/],
+    [{ ...shaded, range: 'wide' }, /range/],
+  ])('rejects %j naming the field', (layer, re) => {
+    const r = parseLayerBlock({ layer } as any)
+    expect('error' in r).toBe(true)
+    if ('error' in r) expect(r.error).toMatch(re)
+  })
+
+  const block = (parseLayerBlock({ layer: shaded }) as any).block
+  // The first state dataset's own shape: a USPS code, a figure that is BLANK
+  // (never zero) where the publisher has none, and two spellings besides.
+  const ds = parseTabular(
+    Buffer.from(
+      'state,homes,enacted\n' +
+        'GA,1200,3\n' +
+        'Tennessee,400,1\n' +
+        '28,50,2\n' +
+        '1.0,25,1\n' +
+        'Georgia,99,9\n' +
+        'Freedonia,500,1\n' +
+        'CO,,0\n',
+    ),
+    'homes.csv',
+  )
+
+  it('keys by 2-digit FIPS from every spelling of a state', () => {
+    const out = projectStateValues(ds, block)
+    expect(out.values).toEqual({ '01': 25, '13': 1200, '28': 50, '47': 400 })
+    expect(out.count).toBe(4)
+  })
+
+  /**
+   * §5 of DATA-AND-DEPLOY: blank is not zero. Colorado's figure is empty, so
+   * Colorado is UNSHADED — it is not shaded as the bottom of the scale, which
+   * would read as "no homes projected" rather than "no projection".
+   */
+  it('skips a blank figure rather than shading the state zero', () => {
+    const out = projectStateValues(ds, block)
+    expect(out.values).not.toHaveProperty('08')
+    // Blank Colorado, a second Georgia, and a row that names no state.
+    expect(out.skipped).toBe(3)
+  })
+
+  it('keeps the first row for a state, so file order cannot decide the number', () => {
+    const out = projectStateValues(ds, block)
+    expect(out.values['13']).toBe(1200)
+  })
+
+  it('computes the range from the data, and yields to a declared one', () => {
+    expect(projectStateValues(ds, block).range).toEqual({ min: 25, max: 1200 })
+    const declared = (parseLayerBlock({ layer: { ...shaded, range: { min: 0, max: 5000 } } }) as any).block
+    expect(projectStateValues(ds, declared).range).toEqual({ min: 0, max: 5000 })
+  })
+
+  it('widens a single state to one unit, so the ramp never divides by zero', () => {
+    const one = parseTabular(Buffer.from('state,homes,enacted\nGA,1200,3\n'), 'one.csv')
+    expect(projectStateValues(one, block).range).toEqual({ min: 1200, max: 1201 })
+    const none = parseTabular(Buffer.from('state,homes,enacted\nFreedonia,1,0\n'), 'none.csv')
+    expect(projectStateValues(none, block)).toEqual({ values: {}, count: 0, skipped: 1, range: null })
+  })
+
+  it('415s when the state column or the value column is not in the file', () => {
+    const wrongState = (parseLayerBlock({ layer: { ...shaded, stateKey: 'Nope', popupFields: [] } }) as any).block
+    expect(() => projectStateValues(ds, wrongState)).toThrow(/Nope/)
+    expect(() => projectStateValues(ds, wrongState)).toThrow(TabularError)
+    const wrongValue = (parseLayerBlock({ layer: { ...shaded, valueKey: 'Missing', popupFields: [] } }) as any).block
+    expect(() => projectStateValues(ds, wrongValue)).toThrow(/Missing/)
+  })
+
+  // Same refusal as the popup projection's, and the same reason: a state
+  // layer pointed at a county column is a block to fix, not a file to
+  // reinterpret.
+  it('skips a 5-digit county GEOID instead of taking its prefix', () => {
+    const counties = parseTabular(Buffer.from('state,homes,enacted\n01001,5,1\n01003,7,1\n'), 'counties.csv')
+    const out = projectStateValues(counties, block)
+    expect(out.count).toBe(0)
+    expect(out.skipped).toBe(2)
+  })
+
+  describe('measures', () => {
+    it('accepts a shaded state base and inherits its geometry and key column', () => {
+      const r = parseMeasures({
+        layer: { ...shaded, file: 'homes.csv' },
+        measures: [{ valueKey: 'enacted', name: 'Supply laws enacted', dataType: 'count' }],
+      })
+      expect('error' in r).toBe(false)
+      if ('error' in r) return
+      expect(r.measures).toHaveLength(1)
+      expect(r.measures[0]).toMatchObject({
+        geometry: 'state',
+        valueKey: 'enacted',
+        name: 'Supply laws enacted',
+        dataType: 'count',
+        file: 'homes.csv',
+      })
+      // The base's own key column, inherited — same file, same key.
+      expect((r.measures[0] as any).stateKey).toBe('state')
+      // `labelKey: null` comes back out of the base block and has to go back
+      // in: a popup title a state layer never needed is not an error.
+      expect((r.measures[0] as any).labelKey).toBeNull()
+    })
+
+    it('projects a state measure through the same FIPS keying', () => {
+      const r = parseMeasures({
+        layer: shaded,
+        measures: [{ valueKey: 'enacted', name: 'Supply laws enacted', dataType: 'count' }],
+      })
+      if ('error' in r) throw new Error(r.error)
+      const out = projectStateValues(ds, r.measures[0] as any)
+      expect(out.values).toEqual({ '01': 1, '13': 3, '28': 2, '47': 1, '08': 0 })
+    })
+
+    it('refuses measures on a POPUP-ONLY state layer, and says why', () => {
+      const r = parseMeasures({
+        layer: { ...shaded, valueKey: undefined },
+        measures: [{ valueKey: 'enacted', name: 'Supply laws enacted', dataType: 'count' }],
+      })
+      expect('error' in r).toBe(true)
+      if (!('error' in r)) return
+      expect(r.error).toMatch(/valueKey/)
+      expect(r.error).toMatch(/popupFields/)
+    })
   })
 })

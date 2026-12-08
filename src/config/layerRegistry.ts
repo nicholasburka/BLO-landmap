@@ -36,6 +36,18 @@ export interface LayerDefinition {
   id: string
   name: string
   category: LayerCategory
+  /**
+   * The geography this layer's numbers are keyed by — `'county'` for all 26
+   * public layers and every internal county layer, `'state'` for a shaded
+   * state layer (Nick, 2026-12-08: *"we should also definitely be able to do
+   * shaded state maps"*).
+   *
+   * Absent means `'county'`, which is what every definition in this file is
+   * and what every definition was before a state layer could be one. It is
+   * the field that decides which fill the canvas paints a layer on and which
+   * word a row prints — never whether the layer is internal.
+   */
+  geometry?: 'county' | 'state'
   dataType: DataType
   /** Semantic direction — describes what the metric means, used for LLM context and UI labels.
    *  NOT used as a scoring default (scoring defaults to neutral). */

@@ -6,6 +6,7 @@ vi.mock('@/lib/apiBase', () => ({
   API_URL: '',
 }))
 
+import { nextTick } from 'vue'
 import { useMapState } from '../useMapState'
 import {
   DEMOGRAPHIC_LAYERS,
@@ -14,11 +15,13 @@ import {
 } from '@/config/layerConfig'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import {
+  clearInternalLayerCache,
   featureLayersFrom,
   registerInternalLayers,
   unregisterInternalLayers,
   type InternalLayerManifestEntry,
 } from '@/lib/internalLayers'
+import { internalFetch } from '@/lib/apiBase'
 
 /**
  * P6-10. Two maps can be alive in one session now — the public map, the chat
@@ -271,6 +274,118 @@ describe('useMapState — a county layer switched on after a bare start (2026-12
     state.layers.toggle.internal('internal-target-index')
     expect(state.layers.internal.value).toEqual([])
     expect(state.layers.diversityChoropleth.value).toBe(false)
+  })
+})
+
+/**
+ * Shaded state maps (Nick, 2026-12-08).
+ *
+ * A shaded state layer is selected exactly like a county layer and then drawn
+ * on a different polygon. These are the two halves of that sentence: the
+ * toggle and the selection list are shared, and the VALUES are not.
+ */
+describe('useMapState — a shaded state layer (2026-12-08)', () => {
+  const SHADED: InternalLayerManifestEntry = {
+    ...ENTRY,
+    id: 'internal-supply-laws',
+    slug: 'supply-laws',
+    name: 'Projected homes from enacted supply laws',
+    geometry: 'state',
+    valueKey: 'homes',
+    dataType: 'count',
+    unit: 'homes per year',
+    range: null,
+    file: 'supply.csv',
+  }
+
+  function shadedState() {
+    const state = useMapState()
+    state.layers.internalDefinitions.value = registerInternalLayers([ENTRY, SHADED], state.instanceId)
+    state.layers.pointDefinitions.value = featureLayersFrom([ENTRY, SHADED])
+    return state
+  }
+
+  beforeEach(() => {
+    clearInternalLayerCache()
+    vi.mocked(internalFetch).mockReset()
+  })
+
+  it('is a definition and not an overlay, so one layer is one checkbox', () => {
+    const state = shadedState()
+    expect(state.layers.internalDefinitions.value.map(d => d.id)).toEqual([
+      'internal-target-index',
+      'internal-supply-laws',
+    ])
+    expect(state.layers.internalDefinitions.value[1].geometry).toBe('state')
+    expect(state.layers.pointDefinitions.value).toEqual([])
+  })
+
+  it('toggles through the county path — the same list and the same fill flag', () => {
+    const state = shadedState()
+    state.query.applyBare({ points: [] })
+
+    state.layers.toggle.internal('internal-supply-laws')
+    expect(state.layers.internal.value).toEqual(['internal-supply-laws'])
+
+    state.layers.toggle.internal('internal-supply-laws')
+    expect(state.layers.internal.value).toEqual([])
+  })
+
+  /**
+   * The one thing a state layer must NOT join: the county score.
+   *
+   * It has one number per state, so no county has a value for it, and the
+   * engine divides by the TOTAL declared weight — weighing it would quietly
+   * halve every county's composite. `all` is the scoring query's own list.
+   */
+  it('stays out of the county scoring query, while a county layer joins it', () => {
+    const state = shadedState()
+    state.layers.toggle.internal('internal-supply-laws')
+    expect(state.layers.all.value).toEqual([])
+
+    state.layers.toggle.internal('internal-target-index')
+    expect(state.layers.internal.value).toEqual(['internal-supply-laws', 'internal-target-index'])
+    expect(state.layers.all.value).toEqual(['internal-target-index'])
+  })
+
+  /**
+   * And the reason the stores are separate: `getAllGeoIds` unions every key of
+   * every layer in `internalValues` to decide which counties exist, so a
+   * state FIPS in there would enter the county ranking as a county.
+   */
+  it('files its numbers in stateValues, never in the county values the engine reads', async () => {
+    const state = shadedState()
+    vi.mocked(internalFetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'internal-supply-laws',
+          slug: 'supply-laws',
+          geometry: 'state',
+          values: { '13': 1200, '47': 400 },
+          count: 2,
+          skipped: 2,
+          range: { min: 400, max: 1200 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    await state.ensureInternalLayerValues('internal-supply-laws')
+    await nextTick()
+
+    expect(state.layers.stateValues.value['internal-supply-laws']).toEqual({ '13': 1200, '47': 400 })
+    expect(state.layers.internalValues.value).toEqual({})
+    // The range the data reported, applied to the definition so the ramp has
+    // a scale — exactly as a county layer's is.
+    expect(LAYER_REGISTRY['internal-supply-laws'].range).toEqual({ min: 400, max: 1200 })
+  })
+
+  it('drops its numbers on teardown, with everything else internal', async () => {
+    const state = shadedState()
+    state.layers.stateValues.value = { 'internal-supply-laws': { '13': 1200 } }
+    state.teardownInternalLayers()
+    expect(state.layers.stateValues.value).toEqual({})
+    expect(state.layers.internal.value).toEqual([])
   })
 })
 

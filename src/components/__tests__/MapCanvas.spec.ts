@@ -734,6 +734,189 @@ describe('MapCanvas — state layers (P7-9)', () => {
 })
 
 /**
+ * Shaded state maps (Nick, 2026-12-08): *"we should also definitely be able to
+ * do shaded state maps."*
+ *
+ * A second fill, on the state polygons dissolved from the county file this
+ * canvas already downloaded. Four things to hold: it is not there until a
+ * shaded state layer is on, it sits UNDER the county fill, it is coloured
+ * through the same ramp a county layer uses, and the popup-only state layer
+ * beside it is untouched.
+ */
+describe('MapCanvas — a shaded state layer (2026-12-08)', () => {
+  /** The shaded layer, the popup-only one from P7-9, and a county layer — so
+   *  each assertion can be made against the other two. */
+  const MANIFEST = [
+    {
+      id: 'internal-supply-laws', slug: 'supply-laws', geometry: 'state', name: 'Projected homes',
+      valueKey: 'homes', dataType: 'count', unit: 'homes per year', direction: 'higher_better', range: null,
+      description: 'Extra homes per year', source: 'A tracker', year: 2026, file: 'supply.csv',
+      color: '#2f6b4f', popupFields: ['homes'], detailFields: [], width: null, bbox: null, updatedAt: null,
+    },
+    {
+      id: 'internal-permits', slug: 'permits', geometry: 'state', name: 'Permitting by state',
+      dataType: 'count', unit: '', direction: 'higher_better', range: null,
+      description: 'Who issues the permit', source: 'BLO research', year: 2026, file: 'permits.csv',
+      color: '#2f855a', popupFields: ['Authority'], detailFields: ['Process'], width: null, bbox: null, updatedAt: null,
+    },
+    {
+      id: 'internal-target-index', slug: 'target-index', geometry: 'county', name: 'Target index',
+      valueKey: 'score', dataType: 'index', unit: '', direction: 'higher_better', range: null,
+      description: 'Where to look first', source: 'BLO internal', year: 2026, file: 'data.csv',
+      color: null, popupFields: [], detailFields: [], width: null, bbox: null, updatedAt: null,
+    },
+  ]
+
+  /** Georgia and Mississippi have counties in the fixture; Wyoming does not,
+   *  and its number therefore paints nothing rather than inventing a shape. */
+  const VALUES = {
+    id: 'internal-supply-laws', slug: 'supply-laws', geometry: 'state',
+    values: { '13': 1200, '28': 400, '56': 90 }, count: 3, skipped: 1,
+    range: { min: 400, max: 1200 },
+  }
+  const COUNTY_VALUES = {
+    id: 'internal-target-index', slug: 'target-index', geometry: 'county',
+    values: { '13121': 80, '28033': 20 }, count: 2, range: { min: 20, max: 80 },
+  }
+  const ROWS = {
+    id: 'internal-permits', slug: 'permits', geometry: 'state', type: 'FeatureCollection',
+    count: 1, skipped: 0, bbox: null,
+    features: [{ type: 'Feature', geometry: null, properties: { _state: '13', _label: 'Georgia', Authority: 'Georgia EPD', Process: 'Apply.' } }],
+  }
+
+  const jsonOk = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
+
+  async function mountInternal() {
+    auth.internalUser.value = { username: 'maria', displayName: 'Maria' }
+    api.internalFetch.mockImplementation(async (path: string) => {
+      if (path === '/api/layers/internal') return jsonOk({ layers: MANIFEST })
+      if (path === '/api/layers/internal/supply-laws') return jsonOk(VALUES)
+      if (path === '/api/layers/internal/target-index') return jsonOk(COUNTY_VALUES)
+      if (path === '/api/layers/internal/permits') return jsonOk(ROWS)
+      throw new Error(`unexpected internal fetch: ${path}`)
+    })
+    const mounted = await mountCanvas()
+    await mounted.state.loadInternalLayers()
+    await flushPromises()
+    return mounted
+  }
+
+  /** Switch a shaded layer on and let the dissolve, the fetch and the paint
+   *  all settle — on microtasks only, never on a clock. */
+  async function settle() {
+    for (let i = 0; i < 20; i++) await flushPromises()
+    await nextTick()
+    await flushPromises()
+  }
+
+  it('adds no state fill at all until a shaded state layer is selected', async () => {
+    const { map } = await mountInternal()
+    await settle()
+    expect(map.getLayer('state-choropleth')).toBeUndefined()
+    expect(map.getSource('state-shapes')).toBeUndefined()
+  })
+
+  it('paints the states from the layer\'s values, through the county ramp', async () => {
+    const { map, state } = await mountInternal()
+    state.toggleInternalLayer('internal-supply-laws')
+    await settle()
+
+    const fill = map.getLayer('state-choropleth')
+    expect(fill).toBeTruthy()
+    expect(fill!.type).toBe('fill')
+    expect(fill!.visibility).toBe('visible')
+    expect(fill!.source).toBe('state-shapes')
+
+    // The shared shape source: the dissolved outlines, keyed by the 2-digit
+    // FIPS a county GEOID begins with. Wyoming has no county in the fixture.
+    const shapes = (map.sources.get('state-shapes') as any).data
+    expect(shapes.features.map((f: any) => f.properties._state)).toEqual(['13', '28'])
+    expect(shapes.features.every((f: any) => f.geometry.type === 'Polygon')).toBe(true)
+
+    // A `match` on `_state`, one case per state WITH a number.
+    const expression = fill!.paint['fill-color'] as unknown[]
+    expect(expression[0]).toBe('match')
+    expect(expression[1]).toEqual(['get', '_state'])
+    const cases = expression.slice(2, -1)
+    expect(cases.filter((c, i) => i % 2 === 0)).toEqual(['13', '28', '56'])
+    // Georgia is the top of the range and Mississippi the bottom, on the
+    // pale-grey → BLO-green ramp `colorForRegistryValue` draws.
+    const ga = cases[1] as [string, number, number, number, number]
+    const ms = cases[3] as [string, number, number, number, number]
+    expect(ga[0]).toBe('rgba')
+    expect(ga[2]).toBeLessThan(ms[2])
+    // A state with no value falls through to the transparent default.
+    expect(expression[expression.length - 1]).toEqual(['rgba', 0, 0, 0, 0])
+  })
+
+  /** The one piece of stacking that matters: a state is a quarter of a
+   *  continent, so a reader with both on is reading the counties against the
+   *  state as context, not under it. */
+  it('sits under the county fill', async () => {
+    const { map, state } = await mountInternal()
+    state.toggleInternalLayer('internal-supply-laws')
+    await settle()
+    const stack = [...map.layers.keys()]
+    expect(stack.indexOf('state-choropleth')).toBeGreaterThanOrEqual(0)
+    expect(stack.indexOf('state-choropleth')).toBeLessThan(stack.indexOf('county-choropleth'))
+  })
+
+  it('hides the fill when the layer is switched off, and brings it back on', async () => {
+    const { map, state } = await mountInternal()
+    state.toggleInternalLayer('internal-supply-laws')
+    await settle()
+    expect(map.getLayer('state-choropleth')!.visibility).toBe('visible')
+
+    state.toggleInternalLayer('internal-supply-laws')
+    await settle()
+    expect(map.getLayer('state-choropleth')!.visibility).toBe('none')
+    // The layer stays on the style, ready for the next toggle — the paint is
+    // off, the source is not gone (the county fill's own rule).
+    expect(map.getSource('state-shapes')).toBeTruthy()
+
+    state.toggleInternalLayer('internal-supply-laws')
+    await settle()
+    expect(map.getLayer('state-choropleth')!.visibility).toBe('visible')
+  })
+
+  /**
+   * The regression this split exists for. A state wash made the library
+   * selection two layers long, which is neither "one layer, paint its ramp"
+   * nor "two layers, paint the composite" — so every county went transparent.
+   */
+  it('leaves the county choropleth painting its own layer underneath', async () => {
+    const { map, state } = await mountInternal()
+    state.toggleInternalLayer('internal-target-index')
+    await settle()
+    const countyOnly = map.getLayer('county-choropleth')!.paint['fill-color']
+
+    state.toggleInternalLayer('internal-supply-laws')
+    await settle()
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('visible')
+    expect(map.getLayer('county-choropleth')!.paint['fill-color']).toEqual(countyOnly)
+    expect(map.getLayer('state-choropleth')!.visibility).toBe('visible')
+  })
+
+  /** P7-9's layer is untouched: it is an overlay, it draws its own per-layer
+   *  source and fill, and it does not reach the shared state fill at all. */
+  it('leaves a popup-only state layer on the overlay path', async () => {
+    const { map, state } = await mountInternal()
+    // It is not even offered as a definition — one layer, one checkbox.
+    expect(state.layers.internalDefinitions.value.map(d => d.id)).toEqual([
+      'internal-supply-laws',
+      'internal-target-index',
+    ])
+    expect(state.layers.pointDefinitions.value.map(l => l.id)).toEqual(['internal-permits'])
+
+    state.toggleInternalFeatureLayer('internal-permits')
+    await settle()
+    expect(map.getLayer('internal-permits-fill')!.paint['fill-color']).toBe('#2f855a')
+    expect(map.getLayer('internal-permits-outline')).toBeTruthy()
+    expect(map.getLayer('state-choropleth')).toBeUndefined()
+  })
+})
+
+/**
  * MW-4. A county choropleth with no county layer in it.
  *
  * `showDiversityChoropleth` starts true, because the public map starts on the

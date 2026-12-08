@@ -472,9 +472,24 @@ const ROLLUP_PREFIX = 'rollup:'
  * question about length and crossings, not containment, and a wrong answer
  * dressed as a count is worse than no answer.
  */
+/**
+ * Is this id a COUNTY layer — one an index can actually weigh?
+ *
+ * `!!LAYER_REGISTRY[id]` used to be the whole test, and it was right while
+ * every registry definition was county-shaped. A shaded state layer is a
+ * definition too now (Nick, 2026-12-08) and carries one number per state, so
+ * the index builder refuses it by name — which makes counting it here the
+ * exact defect the comment in `couldWeigh` was written about: a reader sent
+ * to a control that will say no.
+ */
+function isCountyLayerId(layerId: string): boolean {
+  const def = LAYER_REGISTRY[layerId]
+  return !!def && def.geometry !== 'state'
+}
+
 const analysableLayers = computed(() => {
   const ids = set.value?.layers ?? []
-  const county = ids.filter(id => !!LAYER_REGISTRY[id]).map(id => ({ id, name: layerName(id) }))
+  const county = ids.filter(isCountyLayerId).map(id => ({ id, name: layerName(id) }))
   const points = map.state.layers.pointDefinitions.value
     .filter(def => ids.includes(def.id) && def.geometry === 'point')
     .map(def => ({ id: `${ROLLUP_PREFIX}${def.id}`, name: `${def.name} — counted by county` }))
@@ -540,7 +555,7 @@ const couldWeigh = computed(() => {
   // could be ranked together", and sent the reader to a control that would
   // refuse them for having fewer than two. A point layer has features, not
   // values; nothing in the registry has features, so this is the whole test.
-  const indexable = (set.value?.layers ?? []).filter(id => !!LAYER_REGISTRY[id])
+  const indexable = (set.value?.layers ?? []).filter(isCountyLayerId)
   return indexable.length >= 2
 })
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
@@ -13,7 +13,7 @@ import LensHeader from '../LensHeader.vue'
 import SetLayerList from '../SetLayerList.vue'
 import SaveAsSetControl from '../SaveAsSetControl.vue'
 import { useMapState, type MapState } from '@/composables/useMapState'
-import { featureLayersFrom, toLayerDefinition, type InternalLayerManifestEntry } from '@/lib/internalLayers'
+import { featureLayersFrom, registerInternalLayers, unregisterInternalLayers, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 
 /**
  * MW-4. The pane's own Lens: what this map is showing, and what else the
@@ -77,6 +77,11 @@ beforeEach(() => {
   state = useMapState()
 })
 
+afterEach(() => {
+  // Nothing internal may outlive the session, and a session here is a test.
+  unregisterInternalLayers()
+})
+
 /** Put a manifest into this map's state, the way `loadInternalLayers` does. */
 function withManifest(entries: InternalLayerManifestEntry[]): void {
   // Both converters `loadInternalLayers` uses, so every field a row reads —
@@ -84,9 +89,12 @@ function withManifest(entries: InternalLayerManifestEntry[]): void {
   // one the app would have. A hand-rolled definition is how this spec came to
   // cover a list that showed no dates at all.
   state.layers.pointDefinitions.value = featureLayersFrom(entries)
-  state.layers.internalDefinitions.value = entries
-    .filter(e => e.geometry === 'county')
-    .map(toLayerDefinition)
+  // `registerInternalLayers` and not `toLayerDefinition` over a filter of its
+  // own: it is the function `loadInternalLayers` calls, so it draws the same
+  // shaded/drawn split the app does (a state layer with a `valueKey` is a
+  // definition — Nick, 2026-12-08) AND puts the definitions in the registry,
+  // which is where `LensLegend` reads a layer's name and gradient from.
+  state.layers.internalDefinitions.value = registerInternalLayers(entries, state.instanceId)
 }
 
 function lens(extra: Record<string, unknown> = {}) {
@@ -425,6 +433,81 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
     expect(header.find('.lens-hd-descriptor').exists()).toBe(true)
     expect(w.find('.lens-hd-clear').exists()).toBe(false)
     expect(w.text()).not.toContain('Clear')
+  })
+})
+
+/**
+ * Shaded state maps (Nick, 2026-12-08).
+ *
+ * A shaded state layer is the county-layer treatment end to end: the headline
+ * names it, `LensLegend` reads its gradient and its date, and the library list
+ * offers it one checkbox with its measures nested under it. No copy in this
+ * pane changed to make that true — which is the assertion.
+ */
+describe('PaneLens — a shaded state layer (2026-12-08)', () => {
+  const SHADED: InternalLayerManifestEntry = {
+    ...COUNTY,
+    id: 'internal-supply-laws',
+    slug: 'supply-laws',
+    name: 'Projected homes',
+    geometry: 'state',
+    valueKey: 'homes',
+    dataType: 'count',
+    unit: 'homes per year',
+    range: null,
+    dates: { covers: '2023/2026' },
+    popupFields: ['homes'],
+  }
+
+  it('is named by the headline and read by the legend, like a county layer', async () => {
+    withManifest([SHADED])
+    state.query.applyBare({ points: [] })
+    const w = lens()
+    await nextTick()
+    expect(w.find('[data-testid="pane-lens-legend"]').exists()).toBe(false)
+
+    state.toggleInternalLayer('internal-supply-laws')
+    await nextTick()
+
+    expect(showing(w)).toBe('Projected homes')
+    const legend = w.get('[data-testid="pane-lens-legend"]')
+    expect(legend.text()).toContain('Projected homes')
+    // P7-10's line, from the layer's own `dates` block.
+    expect(legend.get('[data-testid="legend-when"]').text()).toBe('Data from 2023–2026')
+    expect(legend.text()).toContain('Lower')
+    expect(legend.text()).toContain('Higher')
+  })
+
+  it('is one row in the library list, with its measures nested under it', async () => {
+    const MEASURE: InternalLayerManifestEntry = {
+      ...SHADED,
+      id: 'internal-supply-laws~enacted',
+      slug: 'supply-laws~enacted',
+      name: 'Supply laws enacted',
+      valueKey: 'enacted',
+      parent: 'internal-supply-laws',
+      origin: 'dataset',
+      popupFields: [],
+    }
+    withManifest([SHADED, MEASURE, ENTRY])
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+
+    const list = w.findAllComponents(SetLayerList)[0]
+    // The shaded state layer and its measure are library layers; it is NOT
+    // also an overlay, so the point layer is the only drawn one.
+    expect(list.props('ids')).toEqual([
+      'internal-supply-laws',
+      'internal-supply-laws~enacted',
+      'internal-sites',
+    ])
+    // DW-1's nesting: the measure is behind its dataset's disclosure.
+    expect(list.text()).toContain('Projected homes')
+    expect(list.text()).toContain('1 measure')
+    expect(list.text()).not.toContain('Supply laws enacted')
+
+    // And the row says which geography it draws on.
+    expect(list.text()).toContain('state')
   })
 })
 
