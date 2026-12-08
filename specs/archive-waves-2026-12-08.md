@@ -127,7 +127,12 @@ every reindex. Server half live after the next `railway up`.
 | `wetlands-county` | usfws-national-wetlands-inventory (`partial` → `replicated`) | county, wetland share of county land (vegetated classes; open water separate) + 9 measures | 3,220 | No county table exists anywhere (EnviroAtlas is HUC-12; NRI county figures unpublished; NLCD needs raster work). Built from the NWI REST layer's `outStatistics` sum of ACRES grouped by WETLAND_TYPE per county polygon, one polite request per county (1.2 s pause, cached, resumable, `--assemble`). Intersects, not clip: a polygon straddling a line counts in full on both sides, so coastal shares exceed 100 (San Francisco's open water 843 %). Run in flight; vintage 1977/2026, service dated 2026-09-25. |
 
 The public map's resting headline names a shaded state layer that is the only
-thing on (6bfe99e); the pane already did through its scored list.
+thing on (6bfe99e); the pane already did through its scored list. Shaded state
+layers pop up as well as shade (5dae19a): the valued-state payload carries its
+rows (`features`, unlocated, only when the block names popup or detail
+columns; measures inherit them), the client joins them to the shared fill by
+`_state`, hover lifts the fill, click opens the P7-9 popup and no longer
+inspects the county under it. Checked in a real browser on the AEI deep link.
 
 ## Checked 2026-12-08: the two policy datasets
 
