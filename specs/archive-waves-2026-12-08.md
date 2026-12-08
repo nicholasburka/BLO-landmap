@@ -119,6 +119,16 @@ measure. Source manifests also now keep `replication.also` and
 `replication.replicatedAt` (677abd6) instead of dropping them with a warning on
 every reindex. Server half live after the next `railway up`.
 
+## Wave 5 (2026-12-08, in progress)
+
+| Dataset | Source | Layer | Rows | Notes |
+|---|---|---|---|---|
+| `heirs-property-act-state` | uniform-law-commission-uphpa (new) | shaded state, years in force of the Uniform Partition of Heirs Property Act (0 where not enacted — a true zero) + `enacted`; popup carries year, effective date, citation, version, notes | 52 (50 + DC + USVI) | 27 jurisdictions enacted 2011–2026; CA/DC/MD/VA widened it to all partitions, IA narrowed it; NC and KY 2026 bills confirmed NOT enacted; MN ch. 558A excluded (no buyout, no in-kind preference). ULC's page is a Power BI embed, so the table is hand-transcribed from one official page per row, cached; the script re-checks the ULC HTML each run. Pushed as wave5a (3 files; production 131). The `years` data type formats a calendar year as "2012.0 yrs", so `year_enacted` is popup-only until a calendar-year type exists. |
+| `wetlands-county` | usfws-national-wetlands-inventory (`partial` → `replicated`) | county, wetland share of county land (vegetated classes; open water separate) + 9 measures | 3,220 | No county table exists anywhere (EnviroAtlas is HUC-12; NRI county figures unpublished; NLCD needs raster work). Built from the NWI REST layer's `outStatistics` sum of ACRES grouped by WETLAND_TYPE per county polygon, one polite request per county (1.2 s pause, cached, resumable, `--assemble`). Intersects, not clip: a polygon straddling a line counts in full on both sides, so coastal shares exceed 100 (San Francisco's open water 843 %). Run in flight; vintage 1977/2026, service dated 2026-09-25. |
+
+The public map's resting headline names a shaded state layer that is the only
+thing on (6bfe99e); the pane already did through its scored list.
+
 ## Checked 2026-12-08: the two policy datasets
 
 - **National Zoning Atlas.** Since 2026 the data is downloaded through Land
