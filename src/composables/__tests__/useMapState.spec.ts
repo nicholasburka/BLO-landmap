@@ -242,6 +242,25 @@ describe('useMapState — a page\'s own filtered rows (P6-10)', () => {
  * default could not be changed; a pane had to be able to ask for something
  * else, and that is this.
  */
+describe('useMapState — a county layer switched on after a bare start (2026-12-08)', () => {
+  it('brings the choropleth back, and takes it down again with the last one', () => {
+    const state = useMapState()
+    state.layers.internalDefinitions.value = registerInternalLayers([ENTRY], state.instanceId)
+    state.query.applyBare({ points: [] })
+    expect(state.layers.diversityChoropleth.value).toBe(false)
+
+    // The pane's Layers list calls exactly this; before the fix the values
+    // loaded and the county fill stayed `visibility: none`.
+    state.layers.toggle.internal('internal-target-index')
+    expect(state.layers.internal.value).toEqual(['internal-target-index'])
+    expect(state.layers.diversityChoropleth.value).toBe(true)
+
+    state.layers.toggle.internal('internal-target-index')
+    expect(state.layers.internal.value).toEqual([])
+    expect(state.layers.diversityChoropleth.value).toBe(false)
+  })
+})
+
 describe('useMapState — a bare start (MW-4)', () => {
   const POINT: InternalLayerManifestEntry = { ...ENTRY, id: 'internal-sites', slug: 'sites', name: 'Sites', geometry: 'point', file: 'sites.csv' }
 

@@ -204,10 +204,12 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
   it('keeps the list behind a disclosure, so the panel starts the size of its answer', async () => {
     withManifest([ENTRY])
     const w = lens()
+    expect(w.get('[data-testid="pane-lens-layers-toggle"]').text()).toBe('Show layers')
     await nextTick()
     expect(w.find('[data-testid="pane-lens-layers"]').exists()).toBe(false)
 
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    expect(w.get('[data-testid="pane-lens-layers-toggle"]').text()).toBe('Hide layers')
     expect(w.find('[data-testid="pane-lens-layers"]').exists()).toBe(true)
     expect(w.get('[data-testid="pane-lens-layers-toggle"]').attributes('aria-expanded')).toBe('true')
   })

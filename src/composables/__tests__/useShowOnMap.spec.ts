@@ -462,6 +462,33 @@ describe('useShowOnMap — a bare start for a point-only view (MW-4)', () => {
  * the five hosts reach it — so the hook has to pass through, and expanding a
  * shut pane has to apply the page's selection on the way.
  */
+describe('useShowOnMap — open() does its own sync (2026-12-08)', () => {
+  it('fetches the manifest when the pane opens after the selection changed silently', async () => {
+    // A phone-width mount: open() can only record the wish. Widening opens the
+    // pane and the watcher syncs an EMPTY selection; the entry then arrives
+    // through a plain closure nothing reactive tracks. Before the fix the
+    // second open() only applied an unclassifiable id — the Map tab stayed
+    // bare with no manifest request at all.
+    const viewport = stubViewportWidth(800)
+    mockedManifest.mockResolvedValue([COUNTY_LAYER])
+    let ids: string[] = []
+    const map = await host({ layers: () => ids })
+    map.open()
+    expect(map.isOpen.value).toBe(false)
+
+    viewport.resize(1280)
+    await flushPromises()
+    expect(map.isOpen.value).toBe(true)
+    expect(map.state.layers.internal.value).toEqual([])
+
+    ids = ['internal-flood']
+    map.open()
+    await flushPromises()
+    expect(mockedManifest).toHaveBeenCalled()
+    expect(map.state.layers.internal.value).toEqual(['internal-flood'])
+  })
+})
+
 describe('useShowOnMap — expanding (MW-1)', () => {
   it('passes the route hook through to the pane', async () => {
     const writes: boolean[] = []

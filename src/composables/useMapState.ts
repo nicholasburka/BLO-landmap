@@ -791,6 +791,10 @@ export function useMapState(init: MapStateInit = {}) {
     } else {
       selectedInternalLayers.value.splice(idx, 1)
     }
+    // The one line its sibling toggles always had. Without it a county layer
+    // switched on from a pane that opened bare (`applyBare` turns the
+    // choropleth off) loads its values and stays invisible (2026-12-08).
+    showDiversityChoropleth.value = allSelectedLayers.value.length > 0 || selectedDemographicLayers.value.length > 0
     repaint()
   }
 

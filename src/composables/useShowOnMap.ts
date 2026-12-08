@@ -198,7 +198,14 @@ export function useShowOnMap(selection: MapSelection, options: ShowOnMapOptions 
     focus.value = options?.focus ?? null
     pane.open()
     // `isOpen` stays false on a phone, where today's link stands instead.
-    if (pane.isOpen.value) apply()
+    // `apply()` paints what is classifiable now; `sync()` fetches the manifest
+    // an `internal-…` id needs and applies again — opening must not depend on
+    // the watcher below noticing a change that may already have happened
+    // (a Map tab opened on a fresh load stayed bare, 2026-12-08).
+    if (pane.isOpen.value) {
+      apply()
+      void sync()
+    }
   }
 
   function close(): void {
@@ -218,7 +225,10 @@ export function useShowOnMap(selection: MapSelection, options: ShowOnMapOptions 
   function expand(): void {
     const wasOpen = pane.isOpen.value
     pane.expand()
-    if (!wasOpen && pane.isOpen.value) apply()
+    if (!wasOpen && pane.isOpen.value) {
+      apply()
+      void sync()
+    }
   }
 
   // P9-1: when the manifest lands, the classification above changes, so the

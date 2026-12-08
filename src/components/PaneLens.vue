@@ -55,7 +55,7 @@
       data-testid="pane-lens-layers-toggle"
       :aria-expanded="layersOpen"
       @click="layersOpen = !layersOpen"
-    >Layers</button>
+    >{{ layersOpen ? 'Hide layers' : 'Show layers' }}</button>
 
     <div v-if="layersOpen" class="pane-lens-layers" data-testid="pane-lens-layers">
       <div class="pane-lens-index">
