@@ -849,6 +849,26 @@ describe('MapCanvas — a shaded state layer (2026-12-08)', () => {
     expect(expression[expression.length - 1]).toEqual(['rgba', 0, 0, 0, 0])
   })
 
+  /** Real Mapbox: `isStyleLoaded()` reads false while any source is still
+   *  loading — the counties on a first paint, then the state shapes — while
+   *  `addLayer` and set*Property already work. A deep link's values arrive in
+   *  that window, so a sync or a paint gated on `isStyleLoaded()` is skipped
+   *  and never retried: the values that would repaint it have already
+   *  arrived (seen in the browser 2026-12-08: fill visible, opacity 0.62,
+   *  colour transparent; a second toggle painted it). */
+  it('adds and paints the first shaded state layer while the style is still settling', async () => {
+    const { map, state } = await mountInternal()
+    map.settling = true
+    state.toggleInternalLayer('internal-supply-laws')
+    await settle()
+    expect(map.isStyleLoaded()).toBe(false)
+    const fill = map.getLayer('state-choropleth')!
+    expect(fill.visibility).toBe('visible')
+    const expression = fill.paint['fill-color'] as unknown[]
+    expect(expression[0]).toBe('match')
+    expect(expression.slice(2, -1).filter((c, i) => i % 2 === 0)).toEqual(['13', '28', '56'])
+  })
+
   /** The one piece of stacking that matters: a state is a quarter of a
    *  continent, so a reader with both on is reading the counties against the
    *  state as context, not under it. */

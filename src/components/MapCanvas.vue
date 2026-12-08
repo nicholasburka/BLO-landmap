@@ -1004,8 +1004,16 @@ const canPaint = (layerId: string): boolean =>
  * own source and the layer this one has to be inserted under.
  */
 const ensureStateChoropleth = async (): Promise<boolean> => {
-  if (!canPaint("county-choropleth")) return false;
-  if (map.value!.getLayer(STATE_CHOROPLETH_LAYER)) return true;
+  // Presence, not `canPaint`: Mapbox's `isStyleLoaded()` reads false while
+  // any source settles — the counties on first paint, then the state shapes
+  // this very function adds — and a sync that waited for it was the one that
+  // never came back: a deep link's values arrived during the first, the
+  // counties-ready sync painted an empty fill, and the retry found the style
+  // "not loaded" again (2026-12-08). What the state fill needs is the county
+  // fill to sit under; the counties-ready path syncs again once it exists.
+  const present = (): boolean => !!map.value && !!map.value.getLayer(STATE_CHOROPLETH_LAYER);
+  if (present()) return true;
+  if (!map.value?.getLayer("county-choropleth")) return false;
   let shapes;
   try {
     shapes = await stateShapes();
@@ -1014,8 +1022,8 @@ const ensureStateChoropleth = async (): Promise<boolean> => {
     return false;
   }
   // The style can have reloaded, or the canvas gone away, while that ran.
-  if (!canPaint("county-choropleth")) return false;
-  if (map.value!.getLayer(STATE_CHOROPLETH_LAYER)) return true;
+  if (present()) return true;
+  if (!map.value?.getLayer("county-choropleth")) return false;
   if (!map.value!.getSource(STATE_SHAPE_SOURCE)) {
     map.value!.addSource(STATE_SHAPE_SOURCE, { type: "geojson", data: shapes });
   }
@@ -1050,7 +1058,14 @@ const ensureStateChoropleth = async (): Promise<boolean> => {
  * "blank is not zero" looks like on the map.
  */
 const updateStateChoroplethColors = (): void => {
-  if (!canPaint(STATE_CHOROPLETH_LAYER)) return;
+  // Not `canPaint`: this runs right after `ensureStateChoropleth` put the
+  // layer on the style, and Mapbox's `isStyleLoaded()` reads false from then
+  // until the next render — a paint skipped here is never retried, because
+  // the values that would have triggered a repaint already arrived. The
+  // layer's presence is the only gate `setPaintProperty` needs; 894129d made
+  // the county fill the same way. (Seen on the first shaded state layer of a
+  // session, 2026-12-08: layer visible, opacity 0.62, fill transparent.)
+  if (!map.value?.getLayer(STATE_CHOROPLETH_LAYER)) return;
   const layerId = selectedInternalStateLayers.value[0];
   const def = layerId ? LAYER_REGISTRY[layerId] : undefined;
   const values = layerId ? internalStateValues.value[layerId] : undefined;
@@ -1077,7 +1092,7 @@ const updateStateChoroplethColors = (): void => {
 const syncStateChoropleth = async (): Promise<void> => {
   if (!map.value) return;
   if (selectedInternalStateLayers.value.length === 0) {
-    if (canPaint(STATE_CHOROPLETH_LAYER)) {
+    if (map.value.getLayer(STATE_CHOROPLETH_LAYER)) {
       map.value.setLayoutProperty(STATE_CHOROPLETH_LAYER, "visibility", "none");
     }
     return;

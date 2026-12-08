@@ -49,6 +49,13 @@ export class StubMap {
   jumps: { center: [number, number]; zoom: number }[] = []
   removed = false
   styleLoaded = true
+  /** Real Mapbox: `isStyleLoaded()` reads false while any source is still
+   *  loading (from `addSource` until a later render), while `addLayer`,
+   *  `setPaintProperty` and `setLayoutProperty` already work — they check
+   *  only that the style JSON loaded. A test sets this to model the gap;
+   *  nothing clears it, which is the point: a paint that waits for it never
+   *  happens. */
+  settling = false
   /** Features `queryRenderedFeatures` should answer with, per layer id. */
   rendered = new Map<string, any[]>()
 
@@ -100,7 +107,7 @@ export class StubMap {
 
   // --- style -------------------------------------------------------------
   isStyleLoaded(): boolean {
-    return this.styleLoaded
+    return this.styleLoaded && !this.settling
   }
 
   getSource(id: string): any {
