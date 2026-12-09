@@ -67,6 +67,11 @@
       :has-active-filters="query.filters.value.length > 0"
     />
 
+    <!-- RU-3: the county one of these overlays is narrowed to, and the way
+         out. Under the legend because the legend is where a reader asks what
+         the map currently is. -->
+    <CountyFilterChip :layers="layers" />
+
     <!-- What to draw next. A disclosure rather than a tab strip: the Lens on
          the public map has three tabs because it has three KINDS of thing to
          say; here there are two, and one of them is only reached on purpose. -->
@@ -156,6 +161,7 @@ import { computed, ref } from 'vue'
 import LensHeader from '@/components/LensHeader.vue'
 import LensLegend from '@/components/LensLegend.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
+import CountyFilterChip from '@/components/CountyFilterChip.vue'
 import SaveAsSetControl from '@/components/SaveAsSetControl.vue'
 import type { MapLayerState, MapQueryState } from '@/composables/useMapState'
 import type { MapFocus } from '@/lib/mapDeepLinks'

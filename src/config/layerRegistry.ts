@@ -95,11 +95,15 @@ export interface LayerDefinition {
    *  measures, by `toLayerDefinition`, off the manifest entry's own field. */
   parent?: string
   /** DW-1: `'working-set'` for a composite column, `'dataset'` for an
-   *  internal dataset's primary layer or one of its measures, and absent on
-   *  every public registry layer — grouping treats an absent `origin` the
-   *  same as `'dataset'`, which is what every layer was before this field
-   *  existed. */
-  origin?: 'dataset' | 'working-set'
+   *  internal dataset's primary layer or one of its measures, `'rollup'` for
+   *  a point or line layer's per-county roll-up (RU-2), and absent on every
+   *  public registry layer — grouping treats an absent `origin` the same as
+   *  `'dataset'`, which is what every layer was before this field existed.
+   *
+   *  An OPEN string, deliberately: this bundle can meet a newer server, and a
+   *  word it has never heard of must leave the layer readable rather than
+   *  widen a union here on every release. */
+  origin?: string
 }
 
 // ============= Formatters =============

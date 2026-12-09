@@ -534,3 +534,71 @@ describe('PaneLens — Save as working set lives here too (MW-5)', () => {
     expect(withoutFocus.findComponent(SaveAsSetControl).props('focus')).toBeNull()
   })
 })
+
+/**
+ * RU-3: the chip that says the map is showing one county's worth of a
+ * national layer, and the way out of it.
+ *
+ * "Show them" is a filter applied from a hover, which is the kind of act a
+ * reader forgets performing — so the narrowing is always SAID, beside the
+ * legend, with its own clear.
+ */
+describe('PaneLens — the county a layer is narrowed to (RU-3)', () => {
+  const COUNT: InternalLayerManifestEntry = {
+    ...COUNTY,
+    id: 'internal-sites~count',
+    slug: 'sites~count',
+    name: 'Sites per county',
+    dataType: 'count',
+    unit: 'sites',
+    parent: 'internal-sites',
+    origin: 'rollup',
+  }
+
+  it('says nothing at all until something is narrowed', () => {
+    withManifest([ENTRY, COUNT])
+    state.query.applyBare({ points: ['internal-sites'] })
+    expect(lens().find('[data-testid="county-filter-chips"]').exists()).toBe(false)
+  })
+
+  it('names the layer and the county, and clears the narrowing', async () => {
+    withManifest([ENTRY, COUNT])
+    state.query.applyBare({ points: ['internal-sites'] })
+    const w = lens()
+
+    state.layers.showPointsInCounty('internal-sites', '13121')
+    await nextTick()
+
+    const chip = w.get('[data-testid="county-filter-chip"]')
+    // The county's own name where the map knows it — the GEOID is a last
+    // resort, not the thing a reader is shown.
+    expect(chip.text()).toContain('Redevelopment sites in')
+    expect(chip.text()).toContain('13121')
+    expect(chip.get('[data-testid="county-filter-clear"]').attributes('aria-label')).toBe(
+      'Show all of Redevelopment sites again',
+    )
+
+    await chip.get('[data-testid="county-filter-clear"]').trigger('click')
+
+    expect(state.layers.pointCountyFilters.value).toEqual({})
+    expect(w.find('[data-testid="county-filter-chip"]').exists()).toBe(false)
+  })
+
+  it('offers the switch on the drawn row, inside the pane’s own library list', async () => {
+    withManifest([ENTRY, COUNT])
+    state.query.applyBare({ points: [] })
+    const w = lens()
+    await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+
+    const rows = w.findAll('[data-testid="set-layer"]')
+    const drawn = rows.find(row => row.text().includes('Redevelopment sites'))!
+    expect(drawn.get('[data-testid="layer-row-view-points"]').text()).toBe('Points')
+
+    await drawn.get('[data-testid="layer-row-view-county"]').trigger('click')
+    // Nothing was drawn, so the choice is remembered rather than applied —
+    // and the checkbox opens it in that view.
+    expect(state.layers.internal.value).toEqual([])
+    await drawn.get('input[type="checkbox"]').setValue(true)
+    expect(state.layers.internal.value).toEqual(['internal-sites~count'])
+  })
+})

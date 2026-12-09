@@ -160,6 +160,10 @@
           :layer-weights="layerWeights"
           :has-active-filters="activeFilters.length > 0"
         />
+        <!-- RU-3: which county a drawn overlay is narrowed to, and the way
+             out of it — beside the legend, which is where "what is this map
+             right now" is answered. -->
+        <CountyFilterChip :layers="state.layers" />
       </template>
       <template #layers>
         <LensLayers
@@ -185,13 +189,15 @@
           :layer-weights="layerWeights"
           :layer-directions="layerDirections"
           :active-filters="activeFilters"
+          :rollup-rows="drawnLayerRows"
           @toggle-demographic="toggleDemographicLayer"
           @toggle-economic="toggleEconomicLayer"
           @toggle-housing="toggleHousingLayer"
           @toggle-equity="toggleEquityLayer"
           @toggle-transportation="toggleTransportationLayer"
           @toggle-internal="toggleInternalLayer"
-          @toggle-internal-point="toggleInternalFeatureLayer"
+          @toggle-internal-point="toggleDrawnRow"
+          @set-point-view="setDrawnRowView"
           @toggle-contamination="toggleContaminationLayer"
           @retry-contamination="retryContaminationLayer"
           @toggle-contamination-layers="toggleContaminationLayers"
@@ -300,6 +306,7 @@ import Lens from "@/components/Lens.vue";
 import LensHeader from "@/components/LensHeader.vue";
 import { pointLayerNamesOf, scoringChipsOf } from "@/lib/lensHeader";
 import LensLegend from "@/components/LensLegend.vue";
+import CountyFilterChip from "@/components/CountyFilterChip.vue";
 import LensLayers from "@/components/LensLayers.vue";
 import LensContext from "@/components/LensContext.vue";
 import WelcomeOverlay from "@/components/WelcomeOverlay.vue";
@@ -380,6 +387,9 @@ const {
   toggleContaminationChoropleth,
   toggleInternalLayer,
   toggleInternalFeatureLayer,
+  // RU-3: the drawn row's one checkbox and its Points | By county switch.
+  toggleDrawnRow,
+  setDrawnRowView,
   setInternalFeatureLayers,
   loadInternalLayers,
   teardownInternalLayers,
@@ -409,6 +419,7 @@ const {
   internalDefinitions: internalLayers,
   pointDefinitions: internalPointLayers,
   pointData: internalPointData,
+  drawnRows: drawnLayerRows,
   activeEntity,
   all: allSelectedLayers,
   activeName: defaultLensLayerName,

@@ -215,3 +215,51 @@ describe('LayerRow — scoring, only where it belongs (DW-5)', () => {
     expect(row(POINTS, { density: 'full', checked: true }).find('input[type="range"]').exists()).toBe(false)
   })
 })
+
+/**
+ * RU-3: the switch on the row.
+ *
+ * The row draws it and emits; what the two states MEAN is the host's — the
+ * question "does this layer have a county view" is about the manifest and the
+ * selection, neither of which a row holds.
+ */
+describe('LayerRow — Points | By county (RU-3)', () => {
+  it('draws no switch at all unless the host says which view this is', () => {
+    expect(row(POINTS).find('[data-testid="layer-row-views"]').exists()).toBe(false)
+    expect(row(COUNTY).find('[data-testid="layer-row-views"]').exists()).toBe(false)
+  })
+
+  it('says which state it is in, and keeps the row’s one checkbox', () => {
+    const w = row(POINTS, { rollupView: 'county' })
+    expect(w.get('[data-testid="layer-row-view-points"]').attributes('aria-pressed')).toBe('false')
+    expect(w.get('[data-testid="layer-row-view-county"]').attributes('aria-pressed')).toBe('true')
+    expect(w.findAll('input[type="checkbox"]')).toHaveLength(1)
+    // A group with a name, so a screen reader says what the two buttons are
+    // a choice between.
+    expect(w.get('[data-testid="layer-row-views"]').attributes('aria-label')).toBe(
+      'How to show Power plants',
+    )
+  })
+
+  it('names the first state for what the layer actually draws', () => {
+    expect(row(POINTS, { rollupView: 'points' }).get('[data-testid="layer-row-view-points"]').text()).toBe('Points')
+    const lines: RowLayer = { ...POINTS, id: 'internal-transmission', name: 'Transmission lines', kind: 'line' }
+    expect(row(lines, { rollupView: 'points' }).get('[data-testid="layer-row-view-points"]').text()).toBe('Lines')
+  })
+
+  it('emits the view that was pressed, and never also toggles the checkbox', async () => {
+    const w = row(POINTS, { rollupView: 'points' })
+    await w.get('[data-testid="layer-row-view-county"]').trigger('click')
+    expect(w.emitted('set-view')).toEqual([['internal-plants', 'county']])
+    // One control, one decision.
+    expect(w.emitted('toggle')).toBeUndefined()
+  })
+
+  it('is reachable by keyboard, because it is a pair of buttons', () => {
+    const w = row(POINTS, { rollupView: 'points' })
+    const buttons = w.findAll('[data-testid="layer-row-views"] button')
+    expect(buttons).toHaveLength(2)
+    expect(buttons.every(b => b.attributes('type') === 'button')).toBe(true)
+    expect(buttons.some(b => b.attributes('tabindex') === '-1')).toBe(false)
+  })
+})

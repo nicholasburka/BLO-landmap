@@ -132,8 +132,19 @@ export class StubMap {
     return this.sources.get(id)
   }
 
+  /**
+   * Real mapbox-gl hands back a SOURCE OBJECT, and a GeoJSON one carries
+   * `setData` — which is how a clustered layer is narrowed to one county
+   * (RU-3): re-setting the data is what makes the clusters recount, where a
+   * layer `filter` could not. The stub used to store the bare spec, so a
+   * caller that narrowed a layer narrowed nothing and no test could tell.
+   */
   addSource(id: string, source: any): void {
-    this.sources.set(id, source)
+    const entry: Record<string, any> = { ...source }
+    entry.setData = (data: unknown) => {
+      entry.data = data
+    }
+    this.sources.set(id, entry)
   }
 
   removeSource(id: string): void {

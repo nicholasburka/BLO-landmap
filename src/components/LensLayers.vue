@@ -25,6 +25,7 @@
     :layer-weights="layerWeights"
     :layer-directions="layerDirections"
     :active-filters="activeFilters"
+    :rollup-rows="rollupRows"
     @toggle-demographic="(id: string) => $emit('toggle-demographic', id)"
     @toggle-economic="(id: string) => $emit('toggle-economic', id)"
     @toggle-housing="(id: string) => $emit('toggle-housing', id)"
@@ -39,12 +40,14 @@
     @update-weight="(id: string, w: number) => $emit('update-weight', id, w)"
     @update-direction="(id: string, d: string) => $emit('update-direction', id, d)"
     @update-filter="(id: string, f: ScoringFilter | null) => $emit('update-filter', id, f)"
+    @set-point-view="(id: string, view: 'points' | 'county') => $emit('set-point-view', id, view)"
   />
 </template>
 
 <script setup lang="ts">
 import LayerControls from '@/components/LayerControls.vue'
 import type { ScoringFilter } from '@/types/mapTypes'
+import type { DrawnRowState } from '@/composables/useMapState'
 
 defineProps<{
   demographicLayers: any[]
@@ -69,6 +72,8 @@ defineProps<{
   layerWeights?: Record<string, number>
   layerDirections?: Record<string, string>
   activeFilters?: ScoringFilter[]
+  /** RU-3: each drawn layer's row — see `LayerControls`'s own prop. */
+  rollupRows?: Record<string, DrawnRowState>
 }>()
 
 defineEmits<{
@@ -87,5 +92,7 @@ defineEmits<{
   (e: 'update-weight', id: string, weight: number): void
   (e: 'update-direction', id: string, direction: string): void
   (e: 'update-filter', id: string, filter: ScoringFilter | null): void
+  /** RU-3: Points | By county on a drawn layer's row. */
+  (e: 'set-point-view', id: string, view: 'points' | 'county'): void
 }>()
 </script>

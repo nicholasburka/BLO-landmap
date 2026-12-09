@@ -298,3 +298,116 @@ describe('SetLayerList — the row says what the main map\'s row says (DW-5)', (
     expect(wrapper.get('[data-testid="layer-row-detail"]').text()).toContain('Share of a county')
   })
 })
+
+/**
+ * RU-3: the switch on the row.
+ *
+ * A point layer and its per-county roll-ups are ONE dataset (RU-2 publishes
+ * the roll-ups as measures of it), so the list draws one row with one
+ * checkbox and a two-state control — and the nested rows DW-1 already draws
+ * beneath a dataset become the choice of which roll-up.
+ */
+describe('SetLayerList — Points | By county (RU-3)', () => {
+  const COUNT: InternalLayerManifestEntry = {
+    ...COUNTY,
+    id: 'internal-plants~count',
+    slug: 'plants~count',
+    name: 'Power plants per county',
+    dataType: 'count',
+    unit: 'plants',
+    parent: 'internal-plants',
+    origin: 'rollup',
+  }
+  const PER_10K: InternalLayerManifestEntry = {
+    ...COUNT,
+    id: 'internal-plants~per_10k',
+    slug: 'plants~per_10k',
+    name: 'Power plants per 10,000 residents',
+    dataType: 'index',
+  }
+
+  const IDS = ['internal-plants', 'internal-plants~count', 'internal-plants~per_10k']
+  const MANIFEST = [POINT, COUNT, PER_10K]
+
+  it('renders the switch on the point layer’s row, and on no other row', () => {
+    const { wrapper } = mountList([...IDS, 'internal-cejst'], [...MANIFEST, COUNTY], { grouped: true })
+    const rows = wrapper.findAll('[data-testid="set-layer"]')
+    expect(rows).toHaveLength(2)
+    // The point layer's row, and not the county table's beside it.
+    expect(rows[0].find('[data-testid="layer-row-views"]').exists()).toBe(true)
+    expect(rows[1].find('[data-testid="layer-row-views"]').exists()).toBe(false)
+    const views = rows[0].get('[data-testid="layer-row-views"]')
+    expect(views.attributes('role')).toBe('group')
+    expect(views.get('[data-testid="layer-row-view-points"]').text()).toBe('Points')
+    expect(views.get('[data-testid="layer-row-view-county"]').text()).toBe('By county')
+    // It opens on the points, and says which state it is in.
+    expect(views.get('[data-testid="layer-row-view-points"]').attributes('aria-pressed')).toBe('true')
+    expect(views.get('[data-testid="layer-row-view-county"]').attributes('aria-pressed')).toBe('false')
+  })
+
+  /** A point layer the server publishes no roll-up for has no county view,
+   *  and must not be offered a switch that could only fail. */
+  it('offers no switch to a drawn layer with no roll-ups', () => {
+    const { wrapper } = mountList(['internal-plants'], [POINT], { grouped: true })
+    expect(wrapper.find('[data-testid="layer-row-views"]').exists()).toBe(false)
+  })
+
+  it('still keeps ONE checkbox on the row', () => {
+    const { wrapper } = mountList(IDS, MANIFEST, { grouped: true })
+    expect(wrapper.get('[data-testid="set-layer"]').findAll('input[type="checkbox"]')).toHaveLength(1)
+  })
+
+  it('By county selects ~count and deselects the overlay', async () => {
+    const { wrapper, state } = mountList(IDS, MANIFEST, { grouped: true })
+    await wrapper.get('[data-testid="set-layer"] input').setValue(true)
+    expect(state.layers.points.value).toEqual(['internal-plants'])
+
+    await wrapper.get('[data-testid="layer-row-view-county"]').trigger('click')
+
+    expect(state.layers.internal.value).toEqual(['internal-plants~count'])
+    expect(state.layers.points.value).toEqual([])
+    expect(
+      wrapper.get('[data-testid="layer-row-view-county"]').attributes('aria-pressed'),
+    ).toBe('true')
+  })
+
+  it('nests the roll-ups under the point layer, and lets one of them pick the view', async () => {
+    const { wrapper, state } = mountList(IDS, MANIFEST, { grouped: true })
+    expect(wrapper.get('[data-testid="set-layer-measures-toggle"]').text()).toBe('2 measures')
+
+    await wrapper.get('[data-testid="set-layer-measures-toggle"]').trigger('click')
+    const measures = wrapper.findAll('[data-testid="set-layer-measure-row"]')
+    expect(measures.map(row => row.text())).toEqual([
+      expect.stringContaining('Power plants per county'),
+      expect.stringContaining('Power plants per 10,000 residents'),
+    ])
+
+    await measures[1].get('input').setValue(true)
+
+    expect(state.layers.internal.value).toEqual(['internal-plants~per_10k'])
+    expect(
+      wrapper.get('[data-testid="layer-row-view-county"]').attributes('aria-pressed'),
+    ).toBe('true')
+  })
+
+  it('returns to the same view when the checkbox goes off and on', async () => {
+    const { wrapper, state } = mountList(IDS, MANIFEST, { grouped: true })
+    await wrapper.get('[data-testid="set-layer"] input').setValue(true)
+    await wrapper.get('[data-testid="layer-row-view-county"]').trigger('click')
+
+    await wrapper.get('[data-testid="set-layer"] input').setValue(false)
+    expect(state.layers.internal.value).toEqual([])
+    expect(wrapper.get('[data-testid="set-layer"] input').element).toHaveProperty('checked', false)
+
+    await wrapper.get('[data-testid="set-layer"] input').setValue(true)
+    expect(state.layers.internal.value).toEqual(['internal-plants~count'])
+    expect(state.layers.points.value).toEqual([])
+  })
+
+  /** P9-6a's rule: a list that cannot toggle a layer offers no control over
+   *  the map, and the switch is a control over the map. */
+  it('offers no switch when the list is readonly', () => {
+    const { wrapper } = mountList(IDS, MANIFEST, { grouped: true, readonly: true })
+    expect(wrapper.find('[data-testid="layer-row-views"]').exists()).toBe(false)
+  })
+})

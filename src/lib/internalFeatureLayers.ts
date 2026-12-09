@@ -227,6 +227,48 @@ export interface FeatureMapLike {
   removeSource(id: string): unknown
 }
 
+/**
+ * Narrow a drawn layer to one county's features, or back to all of them
+ * (RU-3).
+ *
+ * **Why the source and not a `filter` expression.** A point layer's source
+ * CLUSTERS, and clustering happens in the source: at low zoom the individual
+ * points are not in the tile at all, so a `filter` on the circle layer would
+ * leave the clusters counting a county the reader is no longer looking at, and
+ * hiding the clusters would hide the points inside them. Re-setting the data
+ * is what makes the clusters recount — which is the whole of what "14
+ * hospitals, show them" promises.
+ *
+ * `_geoid` is still what does the selecting, and that is what RU-3 means by
+ * the filter being free: the property was written once as the features landed
+ * (`tagCountyGeoids`), so narrowing is a string comparison per feature rather
+ * than a second point-in-polygon pass.
+ *
+ * A LINE or STATE layer is deliberately untouched: a corridor is in several
+ * counties and "which county is this line in" is a question about length and
+ * crossings (RU-8), so there is nothing here to filter it by and a wrong
+ * answer dressed as a filter would be worse than none.
+ */
+export function filterFeatureLayerToCounty(
+  map: FeatureMapLike,
+  layer: InternalFeatureLayer,
+  collection: InternalFeatureCollection,
+  geoId: string | null,
+): boolean {
+  if (layer.geometry !== 'point') return false
+  const source = map.getSource(featureSourceId(layer.id)) as
+    | { setData?: (data: unknown) => void }
+    | undefined
+  if (!source?.setData) return false
+  const features = geoId
+    ? collection.features.filter(
+        feature => String((feature.properties as Record<string, unknown>)?._geoid ?? '') === geoId,
+      )
+    : collection.features
+  source.setData({ type: 'FeatureCollection', features })
+  return true
+}
+
 /** Put a layer's features on the map, painted for their geometry. Idempotent. */
 export function addFeatureLayerToMap(
   map: FeatureMapLike,

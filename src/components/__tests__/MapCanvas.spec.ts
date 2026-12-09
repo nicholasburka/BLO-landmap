@@ -1363,3 +1363,286 @@ describe('MapCanvas — flying to one record (MW-2)', () => {
     expect(map.eases).toHaveLength(0)
   })
 })
+
+/**
+ * RU-3 on the canvas: one dataset, two views, and the way between them.
+ *
+ * The roll-ups are ordinary county layers (RU-2 publishes them as measures of
+ * the point layer), so the shading, the legend and the headline need nothing
+ * new. What is new is here: the points carry `_geoid` from load, the county
+ * tooltip speaks in the units of the thing, a county click drills through to
+ * the points in it, and a point's popup goes back the other way.
+ */
+describe('MapCanvas — a point layer by county (RU-3)', () => {
+  const POINTS = {
+    id: 'internal-hospitals', slug: 'hospitals', geometry: 'point', name: 'Hospitals',
+    dataType: 'count', unit: '', direction: 'higher_better', range: null,
+    description: 'Where the hospitals are', source: 'HIFLD', year: 2026, file: 'hospitals.csv',
+    color: '#dc2626', popupFields: ['address'], width: null, bbox: [-90.1, 33.6, -83.6, 35.8], updatedAt: null,
+  }
+  const COUNT = {
+    id: 'internal-hospitals~count', slug: 'hospitals~count', geometry: 'county',
+    name: 'Hospitals per county', dataType: 'count', unit: 'hospitals',
+    direction: 'higher_better', range: { min: 0, max: 14 }, description: '', source: 'HIFLD',
+    year: 2026, file: null, color: null, popupFields: [], width: null, bbox: null, updatedAt: null,
+    parent: 'internal-hospitals', origin: 'rollup',
+  }
+  const PER_10K = {
+    ...COUNT, id: 'internal-hospitals~per_10k', slug: 'hospitals~per_10k',
+    name: 'Hospitals per 10,000 residents', dataType: 'index', unit: 'per 10,000 residents',
+    range: { min: 0, max: 10 },
+  }
+  const MANIFEST = [POINTS, COUNT, PER_10K]
+
+  /** Two in Fulton (13121), one in DeSoto (28033) — inside the two polygons
+   *  the whole file draws, so `countyAt` places them for real. */
+  const FEATURES = {
+    id: 'internal-hospitals', slug: 'hospitals', geometry: 'point', type: 'FeatureCollection',
+    count: 3, skipped: 0, bbox: [-90.1, 33.6, -83.6, 35.8],
+    features: [
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [-84.3, 33.9] }, properties: { _label: 'Grady', address: '80 Jesse Hill Jr Dr' } },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [-84.1, 34.2] }, properties: { _label: 'Emory', address: '1364 Clifton Rd' } },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [-89.7, 35.2] }, properties: { _label: 'Baptist', address: '7601 Southcrest' } },
+    ],
+  }
+
+  /** 14 in Fulton; DeSoto is ABSENT, which is blank and not zero. */
+  const COUNT_VALUES = {
+    id: 'internal-hospitals~count', slug: 'hospitals~count', geometry: 'county',
+    values: { '13121': 14 }, count: 1, range: { min: 0, max: 14 },
+  }
+  const PER_10K_VALUES = {
+    id: 'internal-hospitals~per_10k', slug: 'hospitals~per_10k', geometry: 'county',
+    values: { '13121': 3.2 }, count: 1, range: { min: 0, max: 10 },
+  }
+
+  const jsonOk = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
+
+  function asInternalUser(countValues: unknown = COUNT_VALUES) {
+    auth.internalUser.value = { username: 'maria', displayName: 'Maria' }
+    api.internalFetch.mockImplementation(async (path: string) => {
+      if (path === '/api/layers/internal') return jsonOk({ layers: MANIFEST })
+      if (path === '/api/layers/internal/hospitals') return jsonOk(FEATURES)
+      if (path === '/api/layers/internal/hospitals~count') return jsonOk(countValues)
+      if (path === '/api/layers/internal/hospitals~per_10k') return jsonOk(PER_10K_VALUES)
+      throw new Error(`unexpected internal fetch: ${path}`)
+    })
+  }
+
+  /** Mount logged in, with the manifest loaded and nothing scored under the
+   *  overlay (MW-4's bare start, which is how a point layer opens). */
+  async function withHospitals(countValues: unknown = COUNT_VALUES) {
+    asInternalUser(countValues)
+    const mounted = await mountCanvas()
+    await mounted.state.loadInternalLayers()
+    await flushPromises()
+    mounted.state.query.applyBare({ points: [] })
+    await settle()
+    return mounted
+  }
+
+  async function settle() {
+    for (let i = 0; i < 6; i++) await flushPromises()
+    await nextTick()
+    await flushPromises()
+  }
+
+  /** The hover tooltip's HTML for one county. */
+  async function tooltipFor(map: StubMap, geoId: string, name: string): Promise<string> {
+    const { StubPopup } = await import('@/testing/mapboxStub')
+    await map.fireLayer('mousemove', 'county-choropleth', {
+      lngLat: { lng: -84.3, lat: 33.9 },
+      features: [{ properties: { GEOID: geoId, NAME: name } }],
+    })
+    return StubPopup.instances.map(p => p.html).filter(Boolean).pop() ?? ''
+  }
+
+  /** The `match` expression's colour for one county, as JSON. */
+  function paintFor(map: StubMap, geoId: string): string {
+    const expression = map.getLayer('county-choropleth')!.paint['fill-color'] as unknown[]
+    const at = expression.indexOf(geoId)
+    return at === -1 ? '' : JSON.stringify(expression[at + 1])
+  }
+
+  it('tags every point with its county as the layer lands, so a filter is free', async () => {
+    const { map, state } = await withHospitals()
+    state.layers.toggle.drawnRow('internal-hospitals')
+    await settle()
+
+    const data = (map.sources.get('internal-hospitals-src') as any).data
+    expect(data.features.map((f: any) => f.properties._geoid)).toEqual(['13121', '13121', '28033'])
+  })
+
+  it('shades the roll-up as the county layer it is, and names it in the headline', async () => {
+    const { map, state } = await withHospitals()
+    state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+    state.layers.toggle.drawnRow('internal-hospitals')
+    await settle()
+
+    expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+    expect(map.getLayer('county-choropleth')!.visibility).toBe('visible')
+    // The existing legend/headline logic, not a special case: a roll-up is a
+    // county layer, so `activeName` already names it.
+    expect(state.layers.activeName.value).toBe('Hospitals per county')
+  })
+
+  /** Nick, 2026-12-09: *"important that blank is not zero"*. */
+  it('paints a county outside the roll-up’s coverage transparent, and a true zero as a number', async () => {
+    const { map, state } = await withHospitals({ ...COUNT_VALUES, values: { '13121': 0 } })
+    state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+    state.layers.toggle.drawnRow('internal-hospitals')
+    await settle()
+
+    // DeSoto is not in `values` at all: no fill.
+    expect(paintFor(map, '28033')).toBe(JSON.stringify(['rgba', 0, 0, 0, 0]))
+    // Fulton is in `values` with a 0 — a real number, and painted as one.
+    expect(paintFor(map, '13121')).not.toBe(JSON.stringify(['rgba', 0, 0, 0, 0]))
+  })
+
+  describe('the county tooltip', () => {
+    it('reads the count and the noun, with the way to the points', async () => {
+      const { map, state } = await withHospitals()
+      state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+
+      expect(await tooltipFor(map, '13121', 'Fulton')).toContain('14 hospitals · show them')
+    })
+
+    it('says "no data" where the roll-up does not reach, never "0"', async () => {
+      const { map, state } = await withHospitals()
+      state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+
+      const html = await tooltipFor(map, '28033', 'DeSoto')
+      expect(html).toContain('no data')
+      expect(html).not.toContain('0 hospitals')
+    })
+
+    it('reads a rate against the count, once the count is loaded', async () => {
+      const { map, state } = await withHospitals()
+      // The count is loaded because the row opened on it; the reader then
+      // picked the rate from the nested list.
+      state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+      state.layers.toggle.internal('internal-hospitals~count')
+      state.layers.toggle.internal('internal-hospitals~per_10k')
+      await settle()
+
+      expect(await tooltipFor(map, '13121', 'Fulton')).toContain(
+        '3.2 per 10,000 residents · 14 hospitals · show them',
+      )
+    })
+  })
+
+  describe('"show them" — the drill-through', () => {
+    /** The tooltip follows the pointer, so the CLICK is the control: with a
+     *  roll-up the only thing shaded, a county IS its points. */
+    async function drillThrough() {
+      const mounted = await withHospitals()
+      mounted.state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      mounted.state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+      mounted.map.rendered.set('county-choropleth', [{ properties: { GEOID: '13121', NAME: 'Fulton' } }])
+      const fitsBefore = mounted.map.fits.length
+      await mounted.map.fire('click', { point: [10, 10], originalEvent: {} })
+      await settle()
+      return { ...mounted, fitsBefore }
+    }
+
+    it('switches the row to Points, narrows the overlay to that county, and frames it', async () => {
+      const { map, state, fitsBefore } = await drillThrough()
+
+      expect(state.layers.points.value).toEqual(['internal-hospitals'])
+      expect(state.layers.internal.value).toEqual([])
+      expect(state.layers.pointCountyFilters.value).toEqual({ 'internal-hospitals': '13121' })
+      expect(map.fits.length).toBe(fitsBefore + 1)
+
+      // The source carries only Fulton's two hospitals, so the CLUSTERS
+      // recount — which a layer filter on a clustered source could not do.
+      const data = (map.sources.get('internal-hospitals-src') as any).data
+      expect(data.features.map((f: any) => f.properties._label)).toEqual(['Grady', 'Emory'])
+    })
+
+    it('does not also inspect the county, which is the other meaning of the click', async () => {
+      const { wrapper } = await drillThrough()
+      expect(wrapper.emitted('county-click')).toBeUndefined()
+    })
+
+    it('restores the whole layer when the narrowing is cleared', async () => {
+      const { map, state } = await drillThrough()
+      state.layers.clearPointCountyFilter('internal-hospitals')
+      await settle()
+
+      const data = (map.sources.get('internal-hospitals-src') as any).data
+      expect(data.features).toHaveLength(3)
+    })
+
+    it('still inspects the county when something else is shaded as well', async () => {
+      const { map, wrapper, state } = await withHospitals()
+      state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      state.layers.toggle.drawnRow('internal-hospitals')
+      state.toggleDemographicLayer('combined_scores_v2')
+      await settle()
+      map.rendered.set('county-choropleth', [{ properties: { GEOID: '13121', NAME: 'Fulton' } }])
+
+      await map.fire('click', { point: [10, 10], originalEvent: {} })
+      await settle()
+
+      expect(wrapper.emitted('county-click')?.[0]).toEqual(['13121'])
+      expect(state.layers.pointCountyFilters.value).toEqual({})
+    })
+  })
+
+  describe('the reverse link, from one point', () => {
+    it('offers "all N in <county>" and switches the row to By county', async () => {
+      const { map, state } = await withHospitals()
+      // Open on the county view so the count is loaded, then drill through to
+      // the points — which is the journey the link has to close.
+      state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+      state.layers.showPointsInCounty('internal-hospitals', '13121')
+      await settle()
+
+      const { StubPopup } = await import('@/testing/mapboxStub')
+      const before = StubPopup.instances.length
+      await map.fireLayer('click', 'internal-hospitals-points', {
+        features: [{
+          geometry: { type: 'Point', coordinates: [-84.3, 33.9] },
+          properties: { _label: 'Grady', address: '80 Jesse Hill Jr Dr', _geoid: '13121' },
+        }],
+      })
+      const popup = StubPopup.instances[before]
+      const link = popup.dom!.querySelector('.popup-rollup') as HTMLButtonElement
+      expect(link.textContent).toBe('all 14 in Fulton County, GA')
+
+      link.click()
+      await settle()
+
+      expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+      expect(state.layers.points.value).toEqual([])
+      expect(state.layers.pointCountyFilters.value).toEqual({})
+      // And the county it came from is outlined, through the hover layer.
+      expect(map.getLayer('county-hover-outline')?.filter).toEqual(['==', ['get', 'GEOID'], '13121'])
+    })
+
+    it('offers nothing of the kind for a point that landed in no county', async () => {
+      const { map, state } = await withHospitals()
+      state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+
+      const { StubPopup } = await import('@/testing/mapboxStub')
+      const before = StubPopup.instances.length
+      await map.fireLayer('click', 'internal-hospitals-points', {
+        features: [{
+          geometry: { type: 'Point', coordinates: [-40, 10] },
+          properties: { _label: 'Offshore rig' },
+        }],
+      })
+      expect(StubPopup.instances[before].dom!.querySelector('.popup-rollup')).toBeNull()
+    })
+  })
+})

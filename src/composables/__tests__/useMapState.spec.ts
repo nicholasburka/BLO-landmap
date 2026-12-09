@@ -531,3 +531,250 @@ describe('useMapState — the viewport a canvas writes (MW-5)', () => {
     expect(b.layers.viewport.value).toBeNull()
   })
 })
+
+/**
+ * RU-3: one row, two views.
+ *
+ * A point layer answers *where things are*; the roll-up measures RU-2
+ * publishes beside it answer *how many are here*. They are two readings of
+ * one dataset, so the row has one checkbox and a switch — and the switch
+ * writes to the two selections that already exist, which is what everything
+ * below is checking. Nothing here needs a map: the selection is the decision,
+ * and the canvas only draws it.
+ */
+describe('useMapState — Points | By county (RU-3)', () => {
+  const POINTS: InternalLayerManifestEntry = {
+    ...ENTRY,
+    id: 'internal-hospitals',
+    slug: 'hospitals',
+    name: 'Hospitals',
+    geometry: 'point',
+    file: 'hospitals.csv',
+    color: '#dc2626',
+  }
+  const COUNT: InternalLayerManifestEntry = {
+    ...ENTRY,
+    id: 'internal-hospitals~count',
+    slug: 'hospitals~count',
+    name: 'Hospitals per county',
+    dataType: 'count',
+    unit: 'hospitals',
+    parent: 'internal-hospitals',
+    origin: 'rollup',
+  }
+  const PER_10K: InternalLayerManifestEntry = {
+    ...COUNT,
+    id: 'internal-hospitals~per_10k',
+    slug: 'hospitals~per_10k',
+    name: 'Hospitals per 10,000 residents',
+    dataType: 'index',
+    unit: 'per 10,000 residents',
+  }
+  /** A point layer the server publishes no roll-up for — no county view. */
+  const LINES: InternalLayerManifestEntry = {
+    ...ENTRY,
+    id: 'internal-transmission',
+    slug: 'transmission',
+    name: 'Transmission lines',
+    geometry: 'line',
+    file: 'transmission.geojson',
+  }
+
+  const MANIFEST = [ENTRY, POINTS, COUNT, PER_10K, LINES]
+
+  function withRollups() {
+    const state = useMapState()
+    state.layers.internalDefinitions.value = registerInternalLayers(MANIFEST, state.instanceId)
+    state.layers.pointDefinitions.value = featureLayersFrom(MANIFEST)
+    state.query.applyBare({ points: [] })
+    return state
+  }
+
+  beforeEach(() => {
+    clearInternalLayerCache()
+    vi.mocked(internalFetch).mockReset()
+    vi.mocked(internalFetch).mockRejectedValue(new Error('no values in this block'))
+  })
+
+  it('offers the switch for a drawn layer with roll-ups, and to nothing else', () => {
+    const state = withRollups()
+    const rows = state.layers.drawnRows.value
+    expect(rows['internal-hospitals'].rollups).toEqual([
+      'internal-hospitals~count',
+      'internal-hospitals~per_10k',
+    ])
+    // A drawn layer the server publishes no roll-up for has no county view,
+    // and a county layer is not a drawn row at all.
+    expect(rows['internal-transmission'].rollups).toEqual([])
+    expect(rows['internal-target-index']).toBeUndefined()
+    // Nothing is drawn yet, and the row opens on its points.
+    expect(rows['internal-hospitals'].on).toBe(false)
+    expect(rows['internal-hospitals'].view).toBe('points')
+  })
+
+  it('draws the overlay through the row’s one checkbox, as it always did', () => {
+    const state = withRollups()
+    state.layers.toggle.drawnRow('internal-hospitals')
+    expect(state.layers.points.value).toEqual(['internal-hospitals'])
+    expect(state.layers.internal.value).toEqual([])
+    expect(state.layers.drawnRows.value['internal-hospitals'].on).toBe(true)
+  })
+
+  it('By county selects ~count and takes the overlay down', () => {
+    const state = withRollups()
+    state.layers.toggle.drawnRow('internal-hospitals')
+
+    state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+
+    expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+    // Switching views must not leave both on.
+    expect(state.layers.points.value).toEqual([])
+    const row = state.layers.drawnRows.value['internal-hospitals']
+    expect(row.view).toBe('county')
+    expect(row.on).toBe(true)
+  })
+
+  it('Points takes the roll-up down again — one row, one thing drawn', () => {
+    const state = withRollups()
+    state.layers.toggle.drawnRow('internal-hospitals')
+    state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+
+    state.layers.toggle.drawnRowView('internal-hospitals', 'points')
+
+    expect(state.layers.points.value).toEqual(['internal-hospitals'])
+    expect(state.layers.internal.value).toEqual([])
+  })
+
+  /** The nested rows under the parent are the choice of WHICH roll-up, and
+   *  nothing in a list has to know it is making that choice. */
+  it('a nested roll-up row chooses the view, and which roll-up it is', () => {
+    const state = withRollups()
+    state.layers.toggle.internal('internal-hospitals~per_10k')
+
+    expect(state.layers.drawnRows.value['internal-hospitals'].view).toBe('county')
+
+    // Off and on again returns to the roll-up that was picked, not to ~count.
+    state.layers.toggle.drawnRow('internal-hospitals')
+    expect(state.layers.internal.value).toEqual([])
+    state.layers.toggle.drawnRow('internal-hospitals')
+    expect(state.layers.internal.value).toEqual(['internal-hospitals~per_10k'])
+  })
+
+  /** Explicitly checking a roll-up while the points are on is two layers,
+   *  deliberately — a county layer under a point layer, like any other. */
+  it('leaves both on when the reader checks a roll-up under a drawn overlay', () => {
+    const state = withRollups()
+    state.layers.toggle.drawnRow('internal-hospitals')
+    state.layers.toggle.internal('internal-hospitals~count')
+
+    expect(state.layers.points.value).toEqual(['internal-hospitals'])
+    expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+  })
+
+  it('remembers the view across the checkbox going off and on', () => {
+    const state = withRollups()
+    state.layers.toggle.drawnRow('internal-hospitals')
+    state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+
+    state.layers.toggle.drawnRow('internal-hospitals')
+    expect(state.layers.internal.value).toEqual([])
+    expect(state.layers.points.value).toEqual([])
+    expect(state.layers.drawnRows.value['internal-hospitals'].view).toBe('county')
+
+    state.layers.toggle.drawnRow('internal-hospitals')
+    expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+    expect(state.layers.points.value).toEqual([])
+  })
+
+  it('remembers a choice made while the row is off, without drawing anything', () => {
+    const state = withRollups()
+    state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+
+    expect(state.layers.internal.value).toEqual([])
+    expect(state.layers.points.value).toEqual([])
+
+    state.layers.toggle.drawnRow('internal-hospitals')
+    expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+  })
+
+  it('refuses a county view for a drawn layer that has no roll-up', () => {
+    const state = withRollups()
+    state.layers.toggle.drawnRow('internal-transmission')
+    state.layers.toggle.drawnRowView('internal-transmission', 'county')
+    // Its lines stay: taking them away to draw nothing would be worse.
+    expect(state.layers.points.value).toEqual(['internal-transmission'])
+    expect(state.layers.internal.value).toEqual([])
+  })
+
+  /** The roll-up id in the selection IS the view, which is why a saved view
+   *  and the `set_query_state` tool round-trip it with nothing added. */
+  it('shows By county after applyQueryState names a roll-up', () => {
+    const state = withRollups()
+    state.applyQueryState({ layers: [{ layerId: 'internal-hospitals~count', weight: 5 }], limit: null })
+
+    expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+    expect(state.layers.drawnRows.value['internal-hospitals'].view).toBe('county')
+    expect(state.layers.drawnRows.value['internal-hospitals'].on).toBe(true)
+  })
+
+  it('shows Points again after applyQueryState names the county layer instead', () => {
+    const state = withRollups()
+    state.applyQueryState({ layers: [{ layerId: 'internal-hospitals~count', weight: 5 }], limit: null })
+    state.applyQueryState({ layers: [{ layerId: 'internal-target-index', weight: 5 }], limit: null })
+
+    expect(state.layers.drawnRows.value['internal-hospitals'].view).toBe('points')
+    expect(state.layers.drawnRows.value['internal-hospitals'].on).toBe(false)
+  })
+
+  describe('the drill-through and its chip', () => {
+    it('switches the row to Points and narrows the overlay to one county', () => {
+      const state = withRollups()
+      state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      state.layers.toggle.drawnRow('internal-hospitals')
+      expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+
+      state.layers.showPointsInCounty('internal-hospitals', '47157')
+
+      expect(state.layers.points.value).toEqual(['internal-hospitals'])
+      expect(state.layers.internal.value).toEqual([])
+      expect(state.layers.pointCountyFilters.value).toEqual({ 'internal-hospitals': '47157' })
+      expect(state.layers.drawnRows.value['internal-hospitals'].county).toBe('47157')
+    })
+
+    it('clears the narrowing, which is what the chip does', () => {
+      const state = withRollups()
+      state.layers.showPointsInCounty('internal-hospitals', '47157')
+      state.layers.clearPointCountyFilter('internal-hospitals')
+      expect(state.layers.pointCountyFilters.value).toEqual({})
+      // The points themselves stay on: clearing a filter is not switching a
+      // layer off.
+      expect(state.layers.points.value).toEqual(['internal-hospitals'])
+    })
+
+    it('drops the narrowing when the row goes off, so it cannot come back unseen', () => {
+      const state = withRollups()
+      state.layers.showPointsInCounty('internal-hospitals', '47157')
+      state.layers.toggle.drawnRow('internal-hospitals')
+      expect(state.layers.pointCountyFilters.value).toEqual({})
+    })
+
+    it('goes back to the county view from a point, and drops the narrowing', () => {
+      const state = withRollups()
+      state.layers.showPointsInCounty('internal-hospitals', '47157')
+
+      state.layers.showCountyRollup('internal-hospitals')
+
+      expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
+      expect(state.layers.points.value).toEqual([])
+      expect(state.layers.pointCountyFilters.value).toEqual({})
+    })
+
+    it('forgets every remembered view and narrowing on teardown', () => {
+      const state = withRollups()
+      state.layers.showPointsInCounty('internal-hospitals', '47157')
+      state.teardownInternalLayers()
+      expect(state.layers.pointCountyFilters.value).toEqual({})
+      expect(state.layers.drawnRows.value).toEqual({})
+    })
+  })
+})

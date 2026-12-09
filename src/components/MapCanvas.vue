@@ -59,7 +59,7 @@ import {
   MAP_CONFIG,
 } from "@/config/constants";
 import type { ContaminationData } from "@/types/mapTypes";
-import { LAYER_REGISTRY } from "@/config/layerRegistry";
+import { LAYER_REGISTRY, type LayerDefinition } from "@/config/layerRegistry";
 import { addCountyOverlayLayers, HOVER_OUTLINE_LAYER } from "@/lib/countyOverlays";
 import { recordUrl, type MapFocus } from "@/lib/mapDeepLinks";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
@@ -79,7 +79,18 @@ import {
 } from "@/lib/internalLayers";
 import { stateShapes } from "@/lib/stateGeometry";
 import {
+  allInCountyLabel,
+  countMeasureId,
+  isCountMeasure,
+  isRollupMeasure,
+  rollupNoun,
+  rollupTooltipLine,
+  NO_DATA,
+} from "@/lib/rollupMeasures";
+import { tagCountyGeoids } from "@/lib/pointRollup";
+import {
   addFeatureLayerToMap,
+  filterFeatureLayerToCounty,
   removeFeatureLayerFromMap,
   boundsForFeatures,
   boundsOfFeature,
@@ -212,6 +223,7 @@ const {
   internalValues: internalLayerValues,
   stateValues: internalStateValues,
   pointData: internalFeatureData,
+  pointCountyFilters,
   activeEntity,
   viewport: mapViewport,
   all: allSelectedLayers,
@@ -241,6 +253,38 @@ const selectedInternalCountyLayers = computed(() => {
   const states = new Set(selectedInternalStateLayers.value);
   return selectedInternalLayers.value.filter((id) => !states.has(id));
 });
+
+/**
+ * RU-3: the roll-up measure that is the ONLY thing shaded, if one is.
+ *
+ * It decides two things, and both of them are about not stealing a click or a
+ * tooltip from something else: whether a click on a county means "show me
+ * these points here" rather than "inspect this county", and whether the hover
+ * tooltip gets the roll-up's own sentence. With a second layer on, the map is
+ * a comparison and the county is the subject again.
+ */
+const soleRollupLayer = computed<LayerDefinition | null>(() => {
+  if (showContaminationChoropleth.value) return null;
+  const scored = [
+    ...selectedDemographicLayers.value,
+    ...selectedEconomicLayers.value,
+    ...selectedHousingLayers.value,
+    ...selectedEquityLayers.value,
+    ...selectedTransportationLayers.value,
+    ...selectedInternalCountyLayers.value,
+  ];
+  if (scored.length !== 1) return null;
+  const def = internalLayers.value.find((l) => l.id === scored[0]);
+  return def && isRollupMeasure(def) ? def : null;
+});
+
+/** RU-3: "show them" — switch the row to its points, narrow them to this
+ *  county, and frame it. The selection half is the state's; the framing is
+ *  ours, because the polygons are. */
+const showPointsInCounty = (pointLayerId: string, geoId: string): void => {
+  props.layers.showPointsInCounty(pointLayerId, geoId);
+  zoomToGeoId(geoId);
+};
 const {
   demographic: demographicLayers,
   economic: economicLayers,
@@ -1412,6 +1456,35 @@ watch(topNGeoIds, () => {
 });
 
 
+/**
+ * RU-3: the county tooltip's line for a drawn roll-up, or '' when this layer
+ * is not one.
+ *
+ * "14 hospitals · show them" for the count, "3.2 per 10,000 · 14 hospitals ·
+ * show them" for a rate when the count happens to be loaded, "no data" for a
+ * county the roll-up does not cover. The words are `rollupMeasures`'s, so the
+ * tooltip, the popup's reverse link and the specs cannot disagree about them;
+ * what is here is reading the two values out of this map's state.
+ *
+ * The count's values are used only IF ALREADY LOADED: a tooltip may not issue
+ * a request, and "3.2 per 10,000" on its own is a true sentence.
+ */
+const rollupLineFor = (layerId: string, geoId: string): string => {
+  const def = internalLayers.value.find((l) => l.id === layerId);
+  if (!def || !isRollupMeasure(def)) return "";
+  const parent = def.parent as string;
+  const value = internalLayerValues.value[layerId]?.[geoId];
+  const countId = countMeasureId(parent);
+  const count = countId === layerId ? value : internalLayerValues.value[countId]?.[geoId];
+  return rollupTooltipLine({
+    value,
+    formatted: def.formatValue(value ?? null),
+    isCount: isCountMeasure(def),
+    count,
+    noun: rollupNoun(internalLayers.value, parent),
+  });
+};
+
 // ========== the hover tooltip ==========
 const addTooltip = () => {
   if (!map.value) return;
@@ -1631,6 +1704,15 @@ const addTooltip = () => {
       if (activeLayers.length > 0) {
         activeLayersHTML = '<div style="border-bottom: 2px solid #ddd; padding-bottom: 8px; margin-bottom: 8px;">';
         activeLayers.forEach(layerId => {
+          // RU-3: a drawn layer's roll-up answers in the units of the THING,
+          // not in the units of a layer — "14 hospitals", and the way to go
+          // and look at them. A county outside the layer's coverage reads
+          // "no data": blank is not zero (Nick, 2026-12-09).
+          const rollupLine = rollupLineFor(layerId, countyId);
+          if (rollupLine) {
+            activeLayersHTML += `<p style="margin: 4px 0;" data-rollup="${layerId}">${rollupLine}</p>`;
+            return;
+          }
           const name = getLayerName(layerId);
           const value = getLayerValue(layerId);
           activeLayersHTML += `<p style="margin: 4px 0;"><strong>${name}:</strong> ${value}</p>`;
@@ -1685,7 +1767,18 @@ const showInternalFeatureLayer = async (layerId: string): Promise<void> => {
     if (!map.value) return;
     await waitForStyle();
     if (!selectedInternalFeatureLayers.value.includes(layerId) || !map.value) return;
+    // RU-3: place every point in its county as the layer lands, once, so
+    // narrowing the overlay to a county later is a property comparison rather
+    // than a second point-in-polygon pass at click time. The counties are on
+    // by now — `waitForStyle` waits for them — and the collection is session-
+    // cached, so a second map in the page inherits the tags.
+    if (layer.geometry === "point") {
+      tagCountyGeoids(collection.features, countiesData.value?.features ?? []);
+    }
     addFeatureLayerToMap(map.value, layer, collection);
+    // A layer switched on while a county narrowing is in force — the drill-
+    // through does exactly that — must arrive narrowed, not whole.
+    applyCountyFilter(layerId);
     // P7-9: restack every overlay that is on, bottom to top — state washes,
     // then lines, then points. Mapbox appends, so a state switched on last
     // would otherwise cover the features it is context for and take their
@@ -1695,6 +1788,41 @@ const showInternalFeatureLayer = async (layerId: string): Promise<void> => {
   } catch (err) {
     console.warn("[layers] internal feature layer failed:", err instanceof Error ? err.message : err);
   }
+};
+
+/**
+ * RU-3: reflect `pointCountyFilters` on one overlay.
+ *
+ * Gated on the layer's PRESENCE and nothing else — never on
+ * `isStyleLoaded()`, which reads false from the moment a source is added
+ * until the next render and so would drop the very filter the drill-through
+ * just asked for, with no later event to retry it (2660bb1, 5dae19a).
+ */
+const applyCountyFilter = (layerId: string): void => {
+  const layer = internalFeatureLayers.value.find((l) => l.id === layerId);
+  const collection = internalFeatureData.value[layerId];
+  if (!layer || !collection || !map.value) return;
+  filterFeatureLayerToCounty(map.value, layer, collection, pointCountyFilters.value[layerId] || null);
+};
+
+// Narrowing is the state's decision — the tooltip's "show them", the chip's
+// "clear" — and putting it on this map is ours. Every id either side of the
+// change is re-applied, so dropping a filter restores the whole layer.
+watch(
+  () => ({ ...pointCountyFilters.value }),
+  (now, before) => {
+    for (const id of new Set([...Object.keys(now), ...Object.keys(before ?? {})])) {
+      applyCountyFilter(id);
+    }
+  },
+);
+
+/** RU-3: outline one county, through the same layer hover uses — the cue the
+ *  reverse link gives when it switches the map to the county view. */
+const outlineCounty = (geoId: string): void => {
+  if (!map.value?.getLayer(HOVER_OUTLINE_LAYER)) return;
+  map.value.setFilter(HOVER_OUTLINE_LAYER, ["==", ["get", "GEOID"], geoId]);
+  map.value.setLayoutProperty(HOVER_OUTLINE_LAYER, "visibility", "visible");
 };
 
 /** Registered once per layer id; Mapbox keeps layer-scoped listeners across
@@ -1717,7 +1845,7 @@ const attachPointHandlers = (layer: InternalFeatureLayer, m: mapboxgl.Map) => {
     pointPopup?.remove();
     pointPopup = new mapboxgl.Popup({ closeButton: true, maxWidth: "320px" })
       .setLngLat(coords)
-      .setDOMContent(popupContent(feature.properties ?? {}, layer))
+      .setDOMContent(popupContent(feature.properties ?? {}, layer, countyRollupAction(layer, feature.properties ?? {})))
       .addTo(m);
     // Highlight the matching row in the entity rail (P5-28). Rendered
     // features carry tile-quantized coordinates, so match by label and
@@ -1957,7 +2085,7 @@ const focusEntity = (target: EntityRef) => {
   pointPopup?.remove();
   pointPopup = new mapboxgl.Popup({ closeButton: true, maxWidth: "320px" })
     .setLngLat(anchor)
-    .setDOMContent(popupContent(feature.properties ?? {}, layer))
+    .setDOMContent(popupContent(feature.properties ?? {}, layer, countyRollupAction(layer, feature.properties ?? {})))
     .addTo(map.value);
 };
 
@@ -1978,11 +2106,35 @@ type PopupLayer = {
   detailFields?: string[];
 };
 
+/** RU-3: one more thing a popup can offer — the reverse link to the county
+ *  view. A label and what pressing it does, so the DOM here stays dumb. */
+interface PopupAction {
+  label: string;
+  run: () => void;
+}
+
 /** Popup DOM for a feature: fields + an in-app "Open record" link (P5-36)
- *  that routes through the SPA instead of reloading the page. */
-const popupContent = (properties: Record<string, unknown>, layer: PopupLayer): HTMLElement => {
+ *  that routes through the SPA instead of reloading the page, plus (RU-3) the
+ *  way from one point to the county view of its whole layer. */
+const popupContent = (
+  properties: Record<string, unknown>,
+  layer: PopupLayer,
+  action?: PopupAction | null,
+): HTMLElement => {
   const label = String(properties._label ?? "");
   const el = buildFeaturePopup(properties, layer, label ? recordUrl(layer.slug, label) : undefined);
+  if (action) {
+    // A button, not a link: it changes what this map is drawing and goes
+    // nowhere. Inserted before the layer footer so the popup still ends with
+    // what layer it belongs to.
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "popup-rollup";
+    button.dataset.testid = "popup-county-rollup";
+    button.textContent = action.label;
+    button.addEventListener("click", action.run);
+    el.insertBefore(button, el.querySelector(".popup-layer"));
+  }
   el.addEventListener("click", (e) => {
     const a = (e.target as HTMLElement | null)?.closest?.("a[data-internal]") as HTMLAnchorElement | null;
     if (!a) return;
@@ -1990,6 +2142,34 @@ const popupContent = (properties: Record<string, unknown>, layer: PopupLayer): H
     void router.push(a.getAttribute("href") ?? "/");
   });
   return el;
+};
+
+/**
+ * RU-3's reverse link: "all 14 in Shelby County, TN".
+ *
+ * Offered only when there is somewhere to go — a point that was placed in a
+ * county (`_geoid`), on a layer the server publishes a roll-up for. The COUNT
+ * is used if it is already loaded and left out of the words if it is not: a
+ * popup may not issue a request, and "all in Shelby County, TN" is still the
+ * way to the county view.
+ */
+const countyRollupAction = (
+  layer: InternalFeatureLayer,
+  properties: Record<string, unknown>,
+): PopupAction | null => {
+  if (layer.geometry !== "point") return null;
+  const geoId = String(properties._geoid ?? "");
+  if (!geoId) return null;
+  if (!internalLayers.value.some((def) => def.parent === layer.id && isRollupMeasure(def))) return null;
+  const count = internalLayerValues.value[countMeasureId(layer.id)]?.[geoId];
+  return {
+    label: allInCountyLabel(count, props.layers.countyLabel(geoId)),
+    run: () => {
+      props.layers.showCountyRollup(layer.id);
+      outlineCounty(geoId);
+      pointPopup?.remove();
+    },
+  };
 };
 
 
@@ -2383,7 +2563,17 @@ onMounted(async () => {
     });
     if (features && features.length > 0) {
       const countyId = features[0].properties?.GEOID;
-      if (countyId) emit("county-click", countyId);
+      if (!countyId) return;
+      // RU-3: when the only thing shaded is a point layer's roll-up, a county
+      // IS its points — so the click is the tooltip's "show them" rather than
+      // an inspect. With anything else on, the map is a comparison and the
+      // county is the subject again.
+      const rollup = soleRollupLayer.value;
+      if (rollup?.parent) {
+        showPointsInCounty(rollup.parent, countyId);
+        return;
+      }
+      emit("county-click", countyId);
     }
   });
 
@@ -2568,6 +2758,25 @@ defineExpose({
   margin-top: 8px;
   font-weight: 600;
   color: #1f7a2e;
+}
+
+/* RU-3: the reverse link to the county view. A button that reads like the
+   record link above it — the two are the same kind of offer. */
+:global(.internal-point-popup .popup-rollup) {
+  display: block;
+  margin-top: 8px;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: #1f7a2e;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+:global(.internal-point-popup .popup-rollup:hover) {
+  text-decoration: underline;
 }
 
 :global(.internal-point-popup .popup-layer) {

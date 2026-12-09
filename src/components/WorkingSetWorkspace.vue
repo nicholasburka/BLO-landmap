@@ -53,7 +53,8 @@ import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import { contextCell } from '@/lib/countyJoin'
 import { initCountyLookup } from '@/lib/countyLookup'
 import { compareIndices, shiftLineOf } from '@/lib/indexCompare'
-import { countPointsByCounty, rollupLine } from '@/lib/pointRollup'
+import { isInternalLayerId } from '@/lib/internalLayers'
+import { defaultRollupOf } from '@/lib/rollupMeasures'
 import { computeScores, rawLayerValues } from '@/composables/usePersonalizedScore'
 import { friendlyError } from '@/lib/errors'
 import { clearIndexDraft, readIndexDraft, writeIndexDraft } from '@/lib/indexDraft'
@@ -453,10 +454,6 @@ const previewShift = computed(() => {
   return shiftLineOf(compareIndices(saved, now))
 })
 
-/** P9-7: a point layer offered as a COUNT per county. The prefix marks it so
- *  `analysisValues` knows to roll it up rather than look it up. */
-const ROLLUP_PREFIX = 'rollup:'
-
 /**
  * P9-7: the set's own layers, named, for the free analyses.
  *
@@ -464,13 +461,18 @@ const ROLLUP_PREFIX = 'rollup:'
  * contamination spreads out does not want the question to depend on which
  * checkbox is ticked.
  *
- * A county layer is offered as itself. A POINT layer is offered as "counted
- * by county" — a point layer answers *where things are* and a county layer
- * answers *how many are here*, and only the second is a thing an index can
- * weigh. That is the CEJST rollup, generalised. A line layer is offered as
- * neither: counting how many transmission lines are "in" a county is a
- * question about length and crossings, not containment, and a wrong answer
- * dressed as a count is worse than no answer.
+ * A county layer is offered as itself. A DRAWN layer is offered as its
+ * per-county roll-up — `internal-<slug>~count`, which RU-1/RU-2 compute at
+ * reindex and publish as a measure of the same dataset. The client used to
+ * count the points itself (`countPointsByCounty`); RU-4 deleted that, because
+ * a number in one browser is a number the assistant cannot see, cannot index
+ * and cannot be asked about. The measure is the same number everywhere.
+ *
+ * A line layer is offered now too, which it was not: "how many lines are in
+ * this county" was refused here because containment is the wrong test for a
+ * corridor — and the server answers the right one (lines TOUCHING the county),
+ * so the count is declared rather than guessed. Miles within the county is
+ * RU-8.
  */
 /**
  * Is this id a COUNTY layer — one an index can actually weigh?
@@ -490,11 +492,38 @@ function isCountyLayerId(layerId: string): boolean {
 const analysableLayers = computed(() => {
   const ids = set.value?.layers ?? []
   const county = ids.filter(isCountyLayerId).map(id => ({ id, name: layerName(id) }))
-  const points = map.state.layers.pointDefinitions.value
-    .filter(def => ids.includes(def.id) && def.geometry === 'point')
-    .map(def => ({ id: `${ROLLUP_PREFIX}${def.id}`, name: `${def.name} — counted by county` }))
-  return [...county, ...points]
+  const held = new Set(county.map(choice => choice.id))
+  const definitions = map.state.layers.internalDefinitions.value
+  const rolled = map.state.layers.pointDefinitions.value
+    .filter(def => ids.includes(def.id))
+    .flatMap(def => {
+      const rollup = defaultRollupOf(definitions, def.id)
+      // A set may already name the measure itself, in which case it is
+      // above and offering it twice would be two columns of one number.
+      return rollup && !held.has(rollup.id) ? [{ id: rollup.id, name: rollup.name }] : []
+    })
+  return [...county, ...rolled]
 })
+
+/**
+ * RU-4: the measures this page reads, loaded.
+ *
+ * A roll-up is an ordinary county layer, so its numbers arrive the way every
+ * other library layer's do — `ensureInternalLayerValues`, promise-cached,
+ * once per session. It is a WATCHER and not a call inside `analysisValues`
+ * because that getter runs inside two computeds, and a fetch started from
+ * inside a computed is a reactive write during evaluation — which is how an
+ * earlier draft of the analysis card hung the page.
+ */
+watch(
+  analysableLayers,
+  layers => {
+    for (const layer of layers) {
+      if (isInternalLayerId(layer.id)) void map.state.ensureInternalLayerValues(layer.id)
+    }
+  },
+  { immediate: true },
+)
 
 
 
@@ -503,26 +532,34 @@ const analysableLayers = computed(() => {
 const analysisUniverse = computed(() => {
   const ids = new Set<string>()
   for (const layer of analysableLayers.value) {
-    if (layer.id.startsWith(ROLLUP_PREFIX)) continue
     for (const geoId of Object.keys(rawLayerValues(layer.id, map.state.scoringData))) ids.add(geoId)
   }
   return [...ids]
 })
 
-function analysisValues(layerId: string): { values: Record<string, number>; note?: string; counted?: boolean } {
-  if (!layerId.startsWith(ROLLUP_PREFIX)) {
-    return { values: rawLayerValues(layerId, map.state.scoringData) }
+/**
+ * One layer's numbers, for the table and the free analyses.
+ *
+ * RU-4: a roll-up is read exactly like every other county layer, because it
+ * IS one. Nothing here counts anything, and a county that is absent from a
+ * measure's values stays absent — blank, not zero. A county inside the
+ * layer's coverage with none of the thing arrives from the server as a real
+ * 0, which is a different fact and must read differently (Nick, 2026-12-09:
+ * *"important that blank is not zero"*).
+ *
+ * `loading` is "the measure has not landed yet", which is not the same as
+ * "this county has no number": the column shows `…` and fills in. The values
+ * are requested by the watcher above, not from here.
+ */
+function analysisValues(layerId: string): {
+  values: Record<string, number>
+  note?: string
+  loading?: boolean
+} {
+  if (isInternalLayerId(layerId) && !map.state.layers.internalValues.value[layerId]) {
+    return { values: {}, loading: true }
   }
-  const pointLayer = layerId.slice(ROLLUP_PREFIX.length)
-  const collection = map.state.layers.pointData.value[pointLayer]
-  const counties = map.state.data.countiesData.value?.features ?? []
-  if (!collection?.features?.length || !counties.length) {
-    return { values: {}, note: 'Switch this layer on to count it — its points are not loaded yet.' }
-  }
-  const rolled = countPointsByCounty(collection.features, counties)
-  // `counted`: every point was placed, so a county that does not appear has
-  // none of the thing — which is not the same as a measurement nobody took.
-  return { values: rolled.values, note: rollupLine(rolled), counted: true }
+  return { values: rawLayerValues(layerId, map.state.scoringData) }
 }
 
 /** One query, scored against the data this map already holds. */

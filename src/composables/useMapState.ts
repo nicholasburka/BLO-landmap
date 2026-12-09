@@ -63,6 +63,7 @@ import {
   type InternalFeatureLayer,
   type InternalFeatureCollection,
 } from '@/lib/internalLayers'
+import { defaultRollupOf, rollupsOf, type RollupLike } from '@/lib/rollupMeasures'
 import type { EntityRef } from '@/lib/entityRail'
 import type { QueryStateInput, RankedCountyInfo } from '@/lib/mapTools'
 
@@ -96,6 +97,35 @@ export interface MapLayerToggles {
   internal: (layerId: string) => void
   points: (layerId: string) => void
   contaminationChoropleth: () => void
+  /**
+   * RU-3: the ONE checkbox on a drawn layer's row, in whichever view the row
+   * is showing — the overlay, or its county roll-up.
+   *
+   * Not a third selection: it writes to `points` or to `internal` exactly as
+   * the two toggles above do. What it adds is that the row has one control
+   * for "show me this dataset" and a separate control for "as what", which is
+   * Nick's shape for it (*"i like the switch on the row"*). A layer with no
+   * roll-ups behaves identically to `points`.
+   */
+  drawnRow: (layerId: string) => void
+  /** RU-3: Points | By county, for one drawn layer's row. */
+  drawnRowView: (layerId: string, view: DrawnRowView) => void
+}
+
+/** RU-3: which of a drawn layer's two views its row is showing. */
+export type DrawnRowView = 'points' | 'county'
+
+/** RU-3: a drawn layer's row, as every list that draws one needs it. */
+export interface DrawnRowState {
+  /** `'points'` (the overlay) or `'county'` (a roll-up choropleth). */
+  view: DrawnRowView
+  /** Is anything of this layer drawn — the overlay or one of its roll-ups. */
+  on: boolean
+  /** The layer's roll-up measure ids, in manifest order. Empty means the
+   *  row gets no switch: there is no county view to switch to. */
+  rollups: string[]
+  /** The GEOID the overlay is narrowed to, or '' for the whole layer. */
+  county: string
 }
 
 /**
@@ -139,6 +169,31 @@ export interface MapLayerState {
    */
   stateValues: Ref<Record<string, Record<string, number>>>
   pointData: Ref<Record<string, InternalFeatureCollection>>
+  /**
+   * RU-3: each drawn layer's row — its view, its checkbox, its roll-ups and
+   * the county its points are narrowed to.
+   *
+   * Derived, not stored: the VIEW is read off the selection (a selected `~`
+   * child of a drawn layer is the county view) and only falls back to the
+   * remembered choice when nothing of the layer is on. That is what makes a
+   * saved view and `applyQueryState` round-trip the view for free — the
+   * roll-up id in the selection says it.
+   */
+  drawnRows: ComputedRef<Record<string, DrawnRowState>>
+  /** RU-3: the county each drawn overlay is narrowed to, by layer id. The
+   *  canvas watches this; the chip beside the legend clears it. */
+  pointCountyFilters: Ref<Record<string, string>>
+  /** RU-3: "Shelby County, TN" for a GEOID — what the chip and the point
+   *  popup's reverse link name a county. The GEOID itself when nothing
+   *  loaded knows it. */
+  countyLabel: (geoId: string) => string
+  /** RU-3: the drill-through. Switch this layer's row to Points, narrow the
+   *  overlay to one county, and leave the framing to the canvas. */
+  showPointsInCounty: (pointLayerId: string, geoId: string) => void
+  /** RU-3: the reverse link — switch the row to its county roll-up. */
+  showCountyRollup: (pointLayerId: string) => void
+  /** RU-3: drop the county filter, from the chip. */
+  clearPointCountyFilter: (pointLayerId: string) => void
   activeEntity: Ref<EntityRef | null>
   /**
    * MW-5: where the map is looking, written by `MapCanvas` on `load` and on
@@ -291,6 +346,20 @@ export function useMapState(init: MapStateInit = {}) {
   const selectedInternalFeatureLayers = ref<string[]>([])
   /** Fetched feature collections per toggled point layer (feeds the entity rail). */
   const internalFeatureData = ref<Record<string, InternalFeatureCollection>>({})
+  /**
+   * RU-3: which view each drawn layer's row was last in, and which roll-up it
+   * picked — per layer id, in THIS map's state and nowhere else.
+   *
+   * Not localStorage: it is a fact about one map on one page, the same as
+   * which layers are on, and a reader who opens a second map must not find it
+   * remembering the first one's choices. It is only consulted when nothing of
+   * the layer is drawn — see `drawnRowViewOf` — so it can never disagree with
+   * what is on the canvas.
+   */
+  const drawnRowViews = ref<Record<string, DrawnRowView>>({})
+  const drawnRowPicks = ref<Record<string, string>>({})
+  /** RU-3: the county each drawn overlay is narrowed to, by layer id. */
+  const pointCountyFilters = ref<Record<string, string>>({})
   /** P5-28: the entity highlighted in the rail (marker click ↔ row click). */
   const activeEntity = ref<EntityRef | null>(null)
   /** MW-5: the canvas's own viewport — see `MapLayerState.viewport`. */
@@ -844,6 +913,12 @@ export function useMapState(init: MapStateInit = {}) {
       if (isBLOPrecomputedMode()) clearBLO()
       selectedInternalLayers.value.push(layerId)
       void ensureInternalLayerValues(layerId)
+      // RU-3: a roll-up going on IS the choice of which roll-up, wherever it
+      // was pressed — the nested row under the point layer, the chat's
+      // `show_layer`, a deep link. Recording it here rather than in the row
+      // is what makes the nested rows act as that choice without any list
+      // knowing it is making one.
+      rememberRollupPick(layerId)
     } else {
       selectedInternalLayers.value.splice(idx, 1)
     }
@@ -852,6 +927,175 @@ export function useMapState(init: MapStateInit = {}) {
     // choropleth off) loads its values and stays invisible (2026-12-08).
     showDiversityChoropleth.value = allSelectedLayers.value.length > 0 || selectedDemographicLayers.value.length > 0
     repaint()
+  }
+
+  // --- RU-3: one row, two views -----------------------------------------
+  //
+  // A point layer answers *where things are*; its roll-up answers *how many
+  // are here*. They are two readings of ONE dataset, so they are one row with
+  // one checkbox and a switch, not two rows a reader has to know are related.
+  // Everything below writes to the two selections that already exist.
+
+  /** This drawn layer's roll-up measures, in manifest order. */
+  const rollupsForLayer = (layerId: string): LayerDefinition[] =>
+    rollupsOf(internalLayers.value as RollupLike[], layerId) as LayerDefinition[]
+
+  /** Its roll-ups that are selected right now. */
+  const selectedRollupsOf = (layerId: string): string[] => {
+    const rollups = new Set(rollupsForLayer(layerId).map(def => def.id))
+    return selectedInternalLayers.value.filter(id => rollups.has(id))
+  }
+
+  /**
+   * Which view the row shows.
+   *
+   * Read off what is DRAWN first, so the control can never contradict the
+   * canvas: a selected roll-up of this layer is the county view (which is
+   * exactly the rule that makes `applyQueryState` and a saved view round-trip
+   * it), the overlay is the points view, and only with neither on does the
+   * remembered choice decide what the checkbox would turn on.
+   */
+  const drawnRowViewOf = (layerId: string): DrawnRowView => {
+    if (selectedRollupsOf(layerId).length > 0) return 'county'
+    if (selectedInternalFeatureLayers.value.includes(layerId)) return 'points'
+    return drawnRowViews.value[layerId] ?? 'points'
+  }
+
+  /** The roll-up the county view would draw: the one last picked, else the
+   *  count, else the layer's first. Null for a layer with no roll-ups. */
+  const pickedRollupOf = (layerId: string): string | null => {
+    const rollups = rollupsForLayer(layerId)
+    const picked = drawnRowPicks.value[layerId]
+    if (picked && rollups.some(def => def.id === picked)) return picked
+    return defaultRollupOf(rollups as RollupLike[], layerId)?.id ?? null
+  }
+
+  /** A roll-up just went on: remember it, and that this row is in the county
+   *  view. A no-op for every id that is not one. */
+  const rememberRollupPick = (layerId: string): void => {
+    const def = internalLayers.value.find(l => l.id === layerId)
+    const parent = def?.parent
+    if (!parent || def?.origin !== 'rollup') return
+    drawnRowPicks.value = { ...drawnRowPicks.value, [parent]: layerId }
+    drawnRowViews.value = { ...drawnRowViews.value, [parent]: 'county' }
+  }
+
+  /** RU-3: drop the county narrowing on one overlay. */
+  const clearPointCountyFilter = (pointLayerId: string): void => {
+    if (!(pointLayerId in pointCountyFilters.value)) return
+    const { [pointLayerId]: _dropped, ...rest } = pointCountyFilters.value
+    pointCountyFilters.value = rest
+    repaint()
+  }
+
+  /**
+   * Points | By county.
+   *
+   * The two views are exclusive THROUGH THIS CONTROL and only through it:
+   * pressing one takes the other down, so a reader cannot be left with a
+   * choropleth under the dots they thought they had switched away from. A
+   * nested roll-up row checked while the overlay is on is a different act —
+   * two layers, deliberately — and is left alone.
+   *
+   * With nothing of the layer drawn this only remembers, because there is no
+   * view to switch: the checkbox is what turns the row on, and it will open
+   * in whichever view was chosen here.
+   */
+  const setDrawnRowView = (layerId: string, view: DrawnRowView): void => {
+    if (!internalFeatureLayers.value.some(l => l.id === layerId)) return
+    const selectedRollups = selectedRollupsOf(layerId)
+    const pointsOn = selectedInternalFeatureLayers.value.includes(layerId)
+    drawnRowViews.value = { ...drawnRowViews.value, [layerId]: view }
+    if (!pointsOn && selectedRollups.length === 0) return
+    if (view === 'county') {
+      const pick = pickedRollupOf(layerId)
+      // A layer with no roll-up has no county view to offer, and taking its
+      // points away to show nothing would be worse than refusing.
+      if (!pick) return
+      if (pointsOn) toggleInternalFeatureLayer(layerId)
+      clearPointCountyFilter(layerId)
+      if (!selectedInternalLayers.value.includes(pick)) toggleInternalLayer(pick)
+      return
+    }
+    for (const id of selectedRollups) toggleInternalLayer(id)
+    if (!pointsOn) toggleInternalFeatureLayer(layerId)
+  }
+
+  /** The row's one checkbox: off takes down whatever this layer has drawn and
+   *  remembers the view it was in; on draws it in that view again. */
+  const toggleDrawnRow = (layerId: string): void => {
+    if (!internalFeatureLayers.value.some(l => l.id === layerId)) return
+    const selectedRollups = selectedRollupsOf(layerId)
+    const pointsOn = selectedInternalFeatureLayers.value.includes(layerId)
+    if (pointsOn || selectedRollups.length > 0) {
+      drawnRowViews.value = {
+        ...drawnRowViews.value,
+        [layerId]: selectedRollups.length > 0 ? 'county' : 'points',
+      }
+      for (const id of selectedRollups) toggleInternalLayer(id)
+      if (pointsOn) toggleInternalFeatureLayer(layerId)
+      clearPointCountyFilter(layerId)
+      return
+    }
+    if (drawnRowViewOf(layerId) === 'county') {
+      const pick = pickedRollupOf(layerId)
+      if (pick) {
+        toggleInternalLayer(pick)
+        return
+      }
+    }
+    toggleInternalFeatureLayer(layerId)
+  }
+
+  /**
+   * RU-3's drill-through: the county tooltip's "show them".
+   *
+   * Switch the row to its points and narrow them to the county that was
+   * clicked. The FRAMING is the canvas's — it holds the polygons — so this is
+   * only the selection half, which is also why a test can assert it without a
+   * map.
+   */
+  const showPointsInCounty = (pointLayerId: string, geoId: string): void => {
+    if (!geoId || !internalFeatureLayers.value.some(l => l.id === pointLayerId)) return
+    setDrawnRowView(pointLayerId, 'points')
+    if (!selectedInternalFeatureLayers.value.includes(pointLayerId)) {
+      toggleInternalFeatureLayer(pointLayerId)
+    }
+    pointCountyFilters.value = { ...pointCountyFilters.value, [pointLayerId]: geoId }
+    repaint()
+  }
+
+  /** The reverse link, from a point's popup: show this dataset by county. */
+  const showCountyRollup = (pointLayerId: string): void => {
+    if (!internalFeatureLayers.value.some(l => l.id === pointLayerId)) return
+    setDrawnRowView(pointLayerId, 'county')
+    const pick = pickedRollupOf(pointLayerId)
+    if (pick && !selectedInternalLayers.value.includes(pick)) toggleInternalLayer(pick)
+    clearPointCountyFilter(pointLayerId)
+  }
+
+  /** Every drawn layer's row, derived — see `MapLayerState.drawnRows`. */
+  const drawnRows = computed<Record<string, DrawnRowState>>(() => {
+    const out: Record<string, DrawnRowState> = {}
+    for (const layer of internalFeatureLayers.value) {
+      const rollups = rollupsForLayer(layer.id).map(def => def.id)
+      out[layer.id] = {
+        view: drawnRowViewOf(layer.id),
+        on:
+          selectedInternalFeatureLayers.value.includes(layer.id) ||
+          rollups.some(id => selectedInternalLayers.value.includes(id)),
+        rollups,
+        county: pointCountyFilters.value[layer.id] ?? '',
+      }
+    }
+    return out
+  })
+
+  /** "Shelby County, TN" — the words the chip and the point popup use. */
+  const countyLabel = (geoId: string): string => {
+    const name = getCountyName(geoId)
+    const state = stateAbbrFromGeo(geoId)
+    return state && name !== geoId ? `${name}, ${state}` : name
   }
 
   /** Switch a point overlay on or off. The map side of it — the source, the
@@ -926,6 +1170,9 @@ export function useMapState(init: MapStateInit = {}) {
     only.value = null
     const sites = input.sites ?? []
     for (const layer of contaminationLayers) layer.visible = sites.includes(layer.id)
+    // RU-3: a whole-state replacement must not leave an overlay narrowed to a
+    // county nobody in this request mentioned.
+    pointCountyFilters.value = {}
     setInternalFeatureLayers(input.points)
     repaint()
   }
@@ -961,6 +1208,11 @@ export function useMapState(init: MapStateInit = {}) {
     selectedInternalFeatureLayers.value = []
     internalFeatureLayers.value = []
     internalFeatureData.value = {}
+    // RU-3: the row's remembered view is a fact about layers this session can
+    // see, and nothing internal may outlive the session.
+    drawnRowViews.value = {}
+    drawnRowPicks.value = {}
+    pointCountyFilters.value = {}
     activeEntity.value = null
     selectedInternalLayers.value = []
     internalLayers.value = []
@@ -990,6 +1242,12 @@ export function useMapState(init: MapStateInit = {}) {
     internalValues: internalLayerValues,
     stateValues: internalStateValues,
     pointData: internalFeatureData,
+    drawnRows,
+    pointCountyFilters,
+    countyLabel,
+    showPointsInCounty,
+    showCountyRollup,
+    clearPointCountyFilter,
     activeEntity,
     viewport,
     all: allSelectedLayers,
@@ -1003,6 +1261,8 @@ export function useMapState(init: MapStateInit = {}) {
       internal: toggleInternalLayer,
       points: toggleInternalFeatureLayer,
       contaminationChoropleth: toggleContaminationChoropleth,
+      drawnRow: toggleDrawnRow,
+      drawnRowView: setDrawnRowView,
     },
   }
 
@@ -1070,6 +1330,11 @@ export function useMapState(init: MapStateInit = {}) {
     toggleContaminationChoropleth,
     toggleInternalLayer,
     toggleInternalFeatureLayer,
+    toggleDrawnRow,
+    setDrawnRowView,
+    showPointsInCounty,
+    showCountyRollup,
+    clearPointCountyFilter,
     setInternalFeatureLayers,
     waitForPointData,
     ensureInternalLayerValues,

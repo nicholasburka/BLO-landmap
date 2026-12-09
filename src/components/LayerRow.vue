@@ -56,6 +56,42 @@
         @click.stop="open = !open"
       >Details</button>
 
+      <!-- RU-3: one row, two views. A point (or line) layer that has
+           per-county roll-ups is ONE dataset read two ways — *where things
+           are* and *how many are here* — so it is one row with one checkbox
+           and this switch, not two rows a reader has to know are related
+           (Nick, 2026-12-09: *"i like the switch on the row"*).
+
+           Buttons and `aria-pressed` rather than a radio pair: the control
+           acts on the map the moment it is pressed, which is what a button
+           is, and both states have to be readable at once — a radio group
+           hides the alternative behind the one that is chosen. `.stop` so a
+           press here never also reaches the row's own checkbox. -->
+      <span
+        v-if="rollupView"
+        class="layer-row-views"
+        role="group"
+        :aria-label="`How to show ${layer.name}`"
+        data-testid="layer-row-views"
+      >
+        <button
+          type="button"
+          class="layer-row-view"
+          :class="{ 'layer-row-view--on': rollupView === 'points' }"
+          :aria-pressed="rollupView === 'points'"
+          data-testid="layer-row-view-points"
+          @click.stop="$emit('set-view', layer.id, 'points')"
+        >{{ drawnLabel }}</button>
+        <button
+          type="button"
+          class="layer-row-view"
+          :class="{ 'layer-row-view--on': rollupView === 'county' }"
+          :aria-pressed="rollupView === 'county'"
+          data-testid="layer-row-view-county"
+          @click.stop="$emit('set-view', layer.id, 'county')"
+        >By county</button>
+      </span>
+
       <!-- Whatever this picker adds to a row: a load state, a measures
            disclosure, a count. -->
       <slot />
@@ -117,6 +153,7 @@
 import { computed, ref } from 'vue'
 import type { ScoringFilter } from '@/types/mapTypes'
 import type { RowLayer } from '@/lib/layerRow'
+import { drawnViewLabel } from '@/lib/rollupMeasures'
 import LayerScoringControls from '@/components/LayerScoringControls.vue'
 
 const props = withDefaults(
@@ -143,8 +180,19 @@ const props = withDefaults(
     filter?: ScoringFilter | null
     range?: { min: number; max: number }
     unit?: string
+    /**
+     * RU-3: which of a drawn layer's two views this row is showing, which is
+     * also whether it gets the switch at all.
+     *
+     * Null (the default) is "this layer has no county view" — a county layer,
+     * a site overlay, or a point layer the server publishes no roll-up for —
+     * and renders no control rather than one of two states that is a lie.
+     * The host decides, because the question is about the manifest and the
+     * selection, neither of which a row holds.
+     */
+    rollupView?: 'points' | 'county' | null
   }>(),
-  { disabled: false, fixed: false, showScoring: false },
+  { disabled: false, fixed: false, showScoring: false, rollupView: null },
 )
 
 defineEmits<{
@@ -152,6 +200,8 @@ defineEmits<{
   'update-weight': [layerId: string, weight: number]
   'update-direction': [layerId: string, direction: string]
   'update-filter': [layerId: string, filter: ScoringFilter | null]
+  /** RU-3: the reader pressed Points or By county. */
+  'set-view': [layerId: string, view: 'points' | 'county']
 }>()
 
 const open = ref(false)
@@ -168,6 +218,11 @@ const hasDetails = computed(
 const whenText = computed(() =>
   props.density === 'compact' ? (props.layer.whenShort ?? '') : (props.layer.when ?? ''),
 )
+
+/** RU-3: the switch's first state, named for what the layer actually draws —
+ *  a layer of corridors reading "Points" would be describing the other half
+ *  of the library. */
+const drawnLabel = computed(() => drawnViewLabel(props.layer.kind))
 </script>
 
 <style scoped>
@@ -258,6 +313,47 @@ const whenText = computed(() =>
 .layer-row-shape {
   font-size: var(--blo-text-eyebrow);
   color: #6b7280;
+}
+
+/* RU-3: the two-state switch. Segmented — one border around both halves, a
+   hairline between them — so it reads as one control with two states rather
+   than as two buttons that happen to be adjacent. */
+.layer-row-views {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 999px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.layer-row-view {
+  padding: 1px 7px;
+  font: inherit;
+  font-size: var(--blo-text-eyebrow);
+  line-height: 1.6;
+  color: #6b7280;
+  background: none;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.layer-row-view + .layer-row-view {
+  border-left: 1px solid var(--blo-cream-divider, #e0d9ca);
+}
+
+.layer-row-view:hover {
+  color: var(--blo-ink, #111);
+}
+
+.layer-row-view--on {
+  background: var(--blo-green-deep, #1f7a2e);
+  color: #fff;
+}
+
+.layer-row-view--on:hover {
+  color: #fff;
 }
 
 /* The disclosure's own contents, indented under the row they belong to. */

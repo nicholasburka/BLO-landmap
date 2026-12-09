@@ -144,7 +144,7 @@ const props = defineProps<{
    * write during a computed and hung the page outright. A function that
    * answers the whole question has nowhere to put a side effect.
    */
-  valuesFor: (layerId: string) => { values: LayerValues; note?: string; counted?: boolean }
+  valuesFor: (layerId: string) => { values: LayerValues; note?: string; loading?: boolean }
   /** The counties the map is drawing — what coverage is measured against. */
   universe: string[]
 }>()
@@ -201,7 +201,10 @@ const spread = computed(() => spreadOf(values.value))
 // Blank and zero are different claims: a county with no coal mines is not a
 // county whose coal mines nobody counted.
 const coverageText = computed(() =>
-  coverageLine(coverageOf(values.value, props.universe), answer.value.counted ? 'counted' : 'measured'),
+  // RU-4: every layer offered here is MEASURED now — the browser-side point
+  // count, the one source of a "counted, so absence is zero" column, is gone
+  // and absence means the layer does not cover that county.
+  coverageLine(coverageOf(values.value, props.universe), 'measured'),
 )
 const spreadText = computed(() => (spread.value ? spreadLine(spread.value) : ''))
 const chart = computed(() => spreadChart(spread.value!, pickedName.value))

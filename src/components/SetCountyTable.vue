@@ -45,10 +45,13 @@
         </table>
       </div>
 
-      <!-- P9-7's distinction, said once rather than guessed at per cell. -->
+      <!-- P9-7's distinction, said once rather than guessed at per cell.
+           RU-2's half of it: a 0 is a real number the server recorded inside
+           the layer's coverage, a blank is a county the layer does not cover,
+           and the two must not read the same. -->
       <p v-if="anyBlank" class="counties-key" data-testid="counties-key">
         <strong>—</strong> is measured-but-missing: nobody recorded a number for that county.
-        <template v-if="anyCounted"><strong>0</strong> is counted-and-absent — the thing was looked for and is not there.</template>
+        <strong>0</strong> is a number — none of the thing, counted.
       </p>
     </template>
   </section>
@@ -65,9 +68,11 @@
  *
  * Nothing is fetched here. Every number already exists on the page: the
  * county layers are what the map is scoring, the derived columns came back
- * with the set, and a point layer is rolled up by `countPointsByCounty` —
- * the same rollup the free analyses use, so this table and the analysis above
- * it can never disagree about a count.
+ * with the set, and a point layer's per-county count is the SERVER's measure
+ * (`internal-<slug>~count`, RU-1/RU-2) read like any other county layer — so
+ * this table, the analysis above it, the Layers list and the assistant are
+ * all reading one number. RU-4 deleted the browser-side count that used to
+ * fill this column.
  */
 import { computed, ref } from 'vue'
 import type { DerivedColumn } from '@/lib/workingSets'
@@ -90,8 +95,8 @@ const props = defineProps<{
   layers: { id: string; name: string }[]
   /** The set's derived columns, values and all. */
   columns: DerivedColumn[]
-  /** Values for one layer id, and whether absence means zero. */
-  valuesFor: (id: string) => { values: Record<string, number>; counted?: boolean }
+  /** Values for one layer id, and whether they have landed yet (RU-4). */
+  valuesFor: (id: string) => { values: Record<string, number>; loading?: boolean }
   /** Every county any of the set's layers measures. */
   universe: string[]
 }>()
@@ -100,26 +105,27 @@ interface Col {
   id: string
   name: string
   unit: string
-  /** True when a county with no entry has NONE of the thing, rather than no
-   *  measurement — a rollup counts every point, so absence is a zero. */
-  counted: boolean
+  /** RU-4: the measure behind this column has not arrived yet, so its cells
+   *  say `…` rather than `—`. "Not here yet" and "nobody measured it" are
+   *  different facts and a reader acts differently on them. */
+  loading: boolean
 }
 
 const cols = computed<Col[]>(() => [
   ...props.layers.map(layer => {
     const got = props.valuesFor(layer.id)
-    return { id: layer.id, name: layer.name, unit: '', counted: got.counted === true }
+    return { id: layer.id, name: layer.name, unit: '', loading: got.loading === true }
   }),
   ...props.columns.map(column => ({
     id: column.id,
     name: column.label,
     unit: column.unit,
-    counted: false,
+    loading: false,
   })),
 ])
 
 /** One lookup per column, not one per cell: 250 rows × 8 columns is 2,000
- *  cell reads and `valuesFor` rolls points up on every call. */
+ *  cell reads and `valuesFor` walks every county on every call. */
 const valuesByCol = computed(() => {
   const out: Record<string, Record<string, number>> = {}
   for (const layer of props.layers) out[layer.id] = props.valuesFor(layer.id).values
@@ -146,7 +152,10 @@ const rows = computed<Row[]>(() => {
     const cells: Record<string, number | null> = {}
     for (const col of cols.value) {
       const raw = byCol[col.id]?.[geoId]
-      cells[col.id] = typeof raw === 'number' ? raw : col.counted ? 0 : null
+      // Absent is BLANK, never zero (RU-2): a county the layer does not cover
+      // has no number, and writing a 0 in for it would be this page inventing
+      // a measurement. A true zero arrives as a zero.
+      cells[col.id] = typeof raw === 'number' ? raw : null
     }
     return { geoId, name: known ? `${known.name}, ${known.stateAbbr}` : geoId, named: !!known, cells }
   })
@@ -207,11 +216,13 @@ const shown = computed<Row[]>(() => {
   return sorted.slice(0, ROWS_SHOWN)
 })
 
-const anyBlank = computed(() => shown.value.some(row => cols.value.some(col => row.cells[col.id] === null)))
-const anyCounted = computed(() => cols.value.some(col => col.counted))
+const anyBlank = computed(() =>
+  shown.value.some(row => cols.value.some(col => !col.loading && row.cells[col.id] === null)),
+)
 
 function print(value: number | null, col: Col): string {
-  if (value === null) return '—'
+  // RU-4: on the way, not missing.
+  if (value === null) return col.loading ? '…' : '—'
   const n = readable(value)
   return col.unit === 'percent' ? `${n}%` : n
 }

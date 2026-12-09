@@ -1690,6 +1690,92 @@ describe('the Counties tab (P11-5)', () => {
     if (key.exists()) expect(key.text()).toContain('measured-but-missing')
   })
 
+  /**
+   * RU-4: one number everywhere.
+   *
+   * The county table used to count a point layer's features in the browser
+   * (`countPointsByCounty`). That number lived in one tab of one session: the
+   * Layers list could not draw it, `build_index` could not weigh it and the
+   * assistant could not see it. It is the server's measure now — an ordinary
+   * county layer, read exactly like every other one.
+   */
+  it('reads a point layer’s count from the server measure, not from the browser', async () => {
+    const points: InternalLayerManifestEntry = {
+      ...manifestEntry(),
+      id: 'internal-hospitals',
+      slug: 'hospitals',
+      name: 'Hospitals',
+      geometry: 'point',
+      file: 'hospitals.csv',
+      color: '#dc2626',
+    }
+    const count: InternalLayerManifestEntry = {
+      ...manifestEntry(),
+      id: 'internal-hospitals~count',
+      slug: 'hospitals~count',
+      name: 'Hospitals per county',
+      dataType: 'count',
+      unit: 'hospitals',
+      range: { min: 0, max: 14 },
+      parent: 'internal-hospitals',
+      origin: 'rollup',
+    }
+    const countUrl = 'http://localhost:3001/api/layers/internal/hospitals~count'
+    network = stubCountyDataFetch({
+      // The overlay itself: the Map tab draws it on the way through, and a
+      // layer whose features never land holds `sync()` for ten seconds.
+      'http://localhost:3001/api/layers/internal/hospitals': {
+        id: 'internal-hospitals',
+        slug: 'hospitals',
+        geometry: 'point',
+        type: 'FeatureCollection',
+        count: 1,
+        skipped: 0,
+        bbox: [-84.3, 33.9, -84.3, 33.9],
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [-84.3, 33.9] },
+            properties: { _label: 'Grady' },
+          },
+        ],
+      },
+      [countUrl]: {
+        id: 'internal-hospitals~count',
+        slug: 'hospitals~count',
+        geometry: 'county',
+        values: { '13121': 14 },
+        count: 1,
+        range: { min: 0, max: 14 },
+      },
+    })
+    mockedManifest.mockResolvedValue([points, count])
+    mockedSet.mockResolvedValue(detail({ layers: ['internal-hospitals'] }))
+    mockedColumns.mockResolvedValue(columnsBody({ columns: [COLUMN] }))
+
+    // Through the Map tab, because that is what loads the layer manifest —
+    // the Counties tab has always named the set's layers out of it.
+    const w = await mountAt(mapView())
+    await settleMap()
+    await switchTo(w, 'counties')
+    for (let i = 0; i < 6; i++) await flushPromises()
+
+    // The measure, by its own name — not "Hospitals — counted by county".
+    const table = w.get('[data-testid="set-counties"]')
+    expect(table.text()).toContain('Hospitals per county')
+    expect(network.urls).toContain(countUrl)
+
+    const rows = w.findAll('[data-testid="county-row"]')
+    const fulton = rows.find(row => row.text().includes('13121'))
+    expect(fulton?.text()).toContain('14')
+    // RU-2: a county the measure does not cover is BLANK. The derived column
+    // names 47157, the measure does not, and that is a county with no number
+    // rather than a county with none of the thing.
+    const elsewhere = rows.find(row => row.text().includes('47157'))
+    expect(elsewhere?.text()).toContain('—')
+    expect(w.get('[data-testid="counties-key"]').text()).toContain('measured-but-missing')
+  })
+
   it('says so when a set has nothing to show per county', async () => {
     mockedSet.mockResolvedValue(detail({ layers: [] }))
     mockedColumns.mockResolvedValue(columnsBody({ columns: [] }))

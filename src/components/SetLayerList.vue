@@ -22,7 +22,9 @@
             :layer="group.row.layer"
             :checked="group.row.on"
             :fixed="readonly || !!group.row.fixed"
+            :rollup-view="readonly ? null : group.row.rollupView"
             @toggle="toggle(group.row)"
+            @set-view="setView"
           >
             <!-- `.stop` so a press here never also reaches the row's own
                  checkbox — one control, one decision. -->
@@ -90,7 +92,9 @@
           :layer="row.layer"
           :checked="row.on"
           :fixed="readonly || !!row.fixed"
+          :rollup-view="readonly ? null : row.rollupView"
           @toggle="toggle(row)"
+          @set-view="setView"
         />
         <span v-else class="set-layer-missing" data-testid="set-layer-missing">
           {{ row.id }} — not in the library any more
@@ -200,8 +204,15 @@ interface Row {
    *  reads this to nest a measure under its dataset. */
   parent?: string
   /** DW-1: `'working-set'` for a composite column; undefined otherwise, which
-   *  grouped mode treats the same as `'dataset'`. */
-  origin?: 'dataset' | 'working-set'
+   *  grouped mode treats the same as `'dataset'`. RU-2 adds `'rollup'`, which
+   *  nests under its parent exactly as a measure does. */
+  origin?: string
+  /**
+   * RU-3: which of a DRAWN layer's two views this row shows, or null when it
+   * has no county view to switch to — which is every county layer, every
+   * public layer, and a point layer the server publishes no roll-up for.
+   */
+  rollupView?: 'points' | 'county' | null
 }
 
 /** A row for a layer the library has lost: named, and sayable. */
@@ -220,15 +231,20 @@ const rows = computed<Row[]>(() =>
   props.ids.map(id => {
     const feature = props.layers.pointDefinitions.value.find(l => l.id === id)
     if (feature) {
+      // RU-3: a drawn layer's row is ONE checkbox over two views. `drawnRows`
+      // derives both from the selections the canvas is already drawing, so
+      // this list never holds a second opinion about which view is on.
+      const drawn = props.layers.drawnRows.value[id]
       return {
         id,
         known: true,
         // The list has always drawn a square for a layer with no colour of
         // its own, so the rows line up whatever the manifest says.
         layer: { ...toFeatureRowLayer(feature), color: feature.color ?? FALLBACK },
-        on: props.layers.points.value.includes(id),
+        on: drawn?.on ?? props.layers.points.value.includes(id),
         county: false,
         category: null,
+        rollupView: drawn && drawn.rollups.length > 0 ? drawn.view : null,
       }
     }
     const county = props.layers.internalDefinitions.value.find(l => l.id === id)
@@ -281,7 +297,14 @@ function toggle(row: Row): void {
   if (row.category) props.layers.toggle[row.category](row.id)
   else if (row.id === 'contamination') props.layers.toggle.contaminationChoropleth()
   else if (row.county) props.layers.toggle.internal(row.id)
-  else props.layers.toggle.points(row.id)
+  // RU-3: one checkbox, whichever view the row is in. With no roll-ups this
+  // is `toggle.points` exactly as it always was.
+  else props.layers.toggle.drawnRow(row.id)
+}
+
+/** RU-3: the switch on a drawn layer's row. */
+function setView(layerId: string, view: 'points' | 'county'): void {
+  props.layers.toggle.drawnRowView(layerId, view)
 }
 
 /** DW-1: one dataset row, plus the measures nested beneath it — grouped

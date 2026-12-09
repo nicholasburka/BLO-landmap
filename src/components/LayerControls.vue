@@ -57,8 +57,10 @@
             density="full"
             data-testid="internal-point-layer"
             :layer="toFeatureRowLayer(layer)"
-            :checked="selectedInternalFeatureLayers?.includes(layer.id) ?? false"
+            :checked="drawnChecked(layer.id)"
+            :rollup-view="rollupViewOf(layer.id)"
             @toggle="$emit('toggle-internal-point', $event)"
+            @set-view="(id, view) => $emit('set-point-view', id, view)"
           />
         </div>
       </template>
@@ -289,6 +291,7 @@ import type {
 import type { ScoringFilter } from '@/types/mapTypes'
 import type { LayerDefinition } from '@/config/layerRegistry'
 import type { InternalFeatureLayer } from '@/lib/internalLayers'
+import type { DrawnRowState } from '@/composables/useMapState'
 import {
   toFeatureRowLayer,
   toRegistryRowLayer,
@@ -325,6 +328,18 @@ interface Props {
   layerDirections?: Record<string, string>
   /** Active threshold filters, indexed by layer id (one per layer max) */
   activeFilters?: ScoringFilter[]
+  /**
+   * RU-3: each drawn layer's row — its view, its one checkbox and whether it
+   * has roll-ups at all — by layer id.
+   *
+   * A plain record and not the map state, because this component ships in the
+   * PUBLIC map's bundle and takes everything it draws as props (P5-5's
+   * bundle-leak rule, and the reason it has twenty of them). Absent is the
+   * public map before login and every spec that mounts this with overlays and
+   * no roll-ups: the row then reads `selectedInternalFeatureLayers` and gets
+   * no switch, exactly as it did before RU-3.
+   */
+  rollupRows?: Record<string, DrawnRowState>
 }
 
 const props = defineProps<Props>()
@@ -346,7 +361,21 @@ defineEmits<{
   'update-direction': [layerId: string, direction: string]
   /** null → clear the filter for this layer */
   'update-filter': [layerId: string, filter: ScoringFilter | null]
+  /** RU-3: Points | By county on a drawn layer's row. */
+  'set-point-view': [layerId: string, view: 'points' | 'county']
 }>()
+
+/** RU-3: the row's one checkbox — on when the overlay OR one of its roll-ups
+ *  is drawn. Falls back to the overlay selection when the host says nothing
+ *  about roll-ups. */
+const drawnChecked = (layerId: string): boolean =>
+  props.rollupRows?.[layerId]?.on ?? props.selectedInternalFeatureLayers?.includes(layerId) ?? false
+
+/** RU-3: the switch, for a drawn layer that actually has a county view. */
+const rollupViewOf = (layerId: string): 'points' | 'county' | null => {
+  const row = props.rollupRows?.[layerId]
+  return row && row.rollups.length > 0 ? row.view : null
+}
 
 /** The sections, as data rather than as three `filter()` calls in the
  *  template: the index first (no category), then the two named ones. */

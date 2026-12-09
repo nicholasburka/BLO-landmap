@@ -88,9 +88,11 @@ export interface InternalLayerManifestEntry {
    *  the server type; optional here for the same reason `width` is. */
   parent?: string
   /** DW-1: `'working-set'` for a composite column, `'dataset'` for a
-   *  dataset's primary layer or one of its measures. Optional here for the
-   *  same reason `width` is — an older manifest still reads as a dataset. */
-  origin?: 'dataset' | 'working-set'
+   *  dataset's primary layer or one of its measures, `'rollup'` for a point
+   *  or line layer's per-county roll-up (RU-2). Optional here for the same
+   *  reason `width` is — an older manifest still reads as a dataset — and an
+   *  OPEN string, because this bundle can meet a newer server. */
+  origin?: string
 }
 
 /**

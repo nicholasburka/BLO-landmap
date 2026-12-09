@@ -1,32 +1,30 @@
 /**
- * Counting points into counties, in the browser (P9-7, spec §E).
+ * Which county is this point in? (P9-7, narrowed by RU-4.)
  *
- * "Done by hand for CEJST; generalise it." A point layer answers *where
- * things are*; a county layer answers *how many are here*, and the second is
- * what an index can weigh. This is the bridge, and it is the one free
- * analysis that MAKES a measure rather than describing one.
+ * This module used to COUNT points into counties in the browser, for a
+ * working set's county table. RU-1/RU-2 moved that number to the server,
+ * where it is computed at reindex, cached by file hash, published as a
+ * measure of the same dataset (`internal-<slug>~count`) and therefore visible
+ * to the Layers list, to `build_index` and to the assistant. RU-4 deleted the
+ * client count: one number, in one place, that everything reads.
  *
- * Point features carry coordinates and no GEOID — checked on
- * `redevelopment-sites`, whose properties are a label and an address — so
- * this is a real point-in-polygon pass against the county geometry the map
- * has already downloaded. Nothing is fetched and nothing is written: the
- * numbers come back and the caller decides what they are for.
+ * What stays is the point-in-polygon test itself, for the two jobs that are
+ * genuinely the browser's:
+ *
+ *  - **An address search** (P9-11) — a geocoded address gives coordinates, and
+ *    what makes it "in the context of the data" is the county GEOID, because
+ *    every layer in a set is keyed on one. Asking a server for that would be a
+ *    round trip for an answer the map's own polygons already contain.
+ *  - **Tagging a point layer's features with `_geoid` as they load** (RU-3) —
+ *    so narrowing an overlay to one county is a property lookup rather than a
+ *    second geometric pass at click time.
+ *
+ * Nothing here is fetched and nothing here is written: the county geometry
+ * comes from the caller (the map has already downloaded it), and the answer
+ * goes back to the caller.
  */
 import type { CountyFeature } from '@/types/mapTypes'
-import type { LayerValues } from '@/lib/layerStats'
-
-export interface Rollup {
-  /** GEOID → how many points landed in it. Counties with none are absent,
-   *  which is NOT the same as zero — see `rollupLine`. */
-  values: LayerValues
-  /** Points that landed in a county. */
-  placed: number
-  /** Points inside no county at all: offshore, a bad coordinate, or a
-   *  territory the geometry does not carry. Counted, never dropped (P6-23). */
-  unplaced: number
-  /** Counties holding at least one. */
-  counties: number
-}
+import { GEOID_PROPERTY } from '@/lib/rollupMeasures'
 
 type Ring = number[][]
 
@@ -82,9 +80,9 @@ function inShape(x: number, y: number, shape: Shape): boolean {
  * Counties bucketed by whole degree, so a point tests against the handful
  * near it instead of all 3,144.
  *
- * Worth the twenty lines: the feature cap is 20,000 points, and 20,000 ×
- * 3,144 bounding-box tests is tens of millions of comparisons for an answer
- * that should land in the same frame as the question.
+ * Worth the twenty lines: a point layer is capped at 20,000 features, and
+ * 20,000 × 3,144 bounding-box tests is tens of millions of comparisons for a
+ * tagging pass that happens while the layer is being drawn.
  */
 function indexCounties(counties: readonly CountyFeature[]): Map<string, Shape[]> {
   const grid = new Map<string, Shape[]>()
@@ -118,54 +116,13 @@ function indexCounties(counties: readonly CountyFeature[]): Map<string, Shape[]>
   return grid
 }
 
-/** The [lng, lat] of a feature, or null for anything that is not a point. */
-function pointOf(feature: GeoJSON.Feature): [number, number] | null {
-  const geometry = feature.geometry
-  if (!geometry || geometry.type !== 'Point') return null
-  const [x, y] = geometry.coordinates as number[]
-  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
-}
-
-/** How many of these points are in each county. */
-export function countPointsByCounty(
-  features: readonly GeoJSON.Feature[],
-  counties: readonly CountyFeature[],
-): Rollup {
-  const grid = indexCounties(counties)
-  const values: LayerValues = {}
-  let placed = 0
-  let unplaced = 0
-  for (const feature of features) {
-    const point = pointOf(feature)
-    if (!point) {
-      unplaced++
-      continue
-    }
-    const [x, y] = point
-    const candidates = grid.get(`${Math.floor(x)}:${Math.floor(y)}`) ?? []
-    const hit = candidates.find(shape => inShape(x, y, shape))
-    if (!hit) {
-      unplaced++
-      continue
-    }
-    values[hit.geoId] = (values[hit.geoId] ?? 0) + 1
-    placed++
-  }
-  return { values, placed, unplaced, counties: Object.keys(values).length }
-}
-
 /**
- * Which county contains this point — the other direction (P9-11).
- *
- * A geocoded address gives coordinates; what makes it "in the context of the
- * data" is the county GEOID, because every layer in a set is keyed on one.
- * Same machinery as the rollup, so an address and a rolled-up point agree
- * about which county they are in, and no second network call is needed to
- * ask anybody.
+ * Which county contains this point (P9-11).
  *
  * The index is cached against the county array it was built from: 3,144
- * shapes is real work, and a reader typing an address will ask several times
- * against the same geometry.
+ * shapes is real work, and both callers ask many times against the same
+ * geometry — a reader typing an address, and a point layer tagging every one
+ * of its features as it lands.
  */
 const indexCache = new WeakMap<object, Map<string, Shape[]>>()
 
@@ -181,16 +138,37 @@ export function countyAt(lng: number, lat: number, counties: readonly CountyFeat
 }
 
 /**
- * What the rollup did, including what it could not place.
+ * Write `_geoid` onto every point feature that is in a county (RU-3).
  *
- * The shortfall is never folded into a tidier number (P6-23): a point in no
- * county is a thing to go and look at, not a row to quietly lose.
+ * In place, and idempotent: the collection comes out of a session-long
+ * promise cache, so tagging it once is tagging it for every map in the page,
+ * and a feature that already carries the property is left alone. A feature in
+ * no county — offshore, a bad coordinate, a territory the geometry does not
+ * carry — is simply left untagged, which is what makes it drop out of a
+ * county filter rather than join an arbitrary one.
+ *
+ * Returns how many were tagged, for the caller that wants to say so.
  */
-export function rollupLine(rollup: Rollup): string {
-  const points = (k: number) => `${k.toLocaleString()} ${k === 1 ? 'point' : 'points'}`
-  const counties = (k: number) => `${k.toLocaleString()} ${k === 1 ? 'county' : 'counties'}`
-  if (!rollup.placed && !rollup.unplaced) return 'Nothing to count.'
-  const line = `${points(rollup.placed)} in ${counties(rollup.counties)}`
-  if (!rollup.unplaced) return `${line}.`
-  return `${line} · ${points(rollup.unplaced)} fell in no county`
+export function tagCountyGeoids(
+  features: readonly GeoJSON.Feature[],
+  counties: readonly CountyFeature[],
+): number {
+  if (!counties.length) return 0
+  let tagged = 0
+  for (const feature of features) {
+    const properties = (feature.properties ?? {}) as Record<string, string>
+    if (properties[GEOID_PROPERTY]) {
+      tagged++
+      continue
+    }
+    const geometry = feature.geometry
+    if (!geometry || geometry.type !== 'Point') continue
+    const [x, y] = (geometry.coordinates ?? []) as number[]
+    const geoId = countyAt(x, y, counties)
+    if (!geoId) continue
+    properties[GEOID_PROPERTY] = geoId
+    ;(feature as { properties: Record<string, string> }).properties = properties
+    tagged++
+  }
+  return tagged
 }
