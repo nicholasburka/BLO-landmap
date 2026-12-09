@@ -731,6 +731,24 @@ async function runReindex(): Promise<ReindexResult> {
       console.warn(`[library] reindex hook failed: ${err?.message || err}`)
     }
   }
+  // RU-1: and the point layers' county roll-ups — the one derived cache that
+  // is AWAITED rather than detached, because the CLI's `library reindex`
+  // closes the bucket the moment this resolves and a half-written roll-up is
+  // a roll-up nobody has. Imported here rather than at the top: the module
+  // that reads the layer blocks imports this file (which is the cycle
+  // `storedMeasureCount` above exists to avoid), and a call-time import of a
+  // module that is fully loaded by then has no such problem.
+  try {
+    const { refreshInternalRollups } = await import('./internalLayers.js')
+    const rolled = await refreshInternalRollups()
+    if (rolled.recomputed || rolled.failed) {
+      console.log(
+        `[rollups] ${rolled.layers} point/line layer(s): ${rolled.recomputed} recomputed, ${rolled.failed} failed`,
+      )
+    }
+  } catch (err: any) {
+    console.warn(`[rollups] county roll-ups were not refreshed: ${err?.message || err}`)
+  }
   return { indexed: bySlug.size, collisions: collisions.length }
 }
 

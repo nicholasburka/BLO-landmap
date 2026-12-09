@@ -1,9 +1,39 @@
 import { libraryQuery } from './libraryDb.js'
 import { datesFromManifest, normalizeDataDate, type DataDates } from './dataDates.js'
 import { getCatalogEntry } from './libraryCatalog.js'
-import { getFile } from './libraryBucket.js'
+import { getFile, isBucketEnabled } from './libraryBucket.js'
 import { organizationForMeta, organizationLabel } from './organizations.js'
-import { readDataset, toNumber, TabularError, type ParsedDataset } from './libraryTabular.js'
+import {
+  parseTabular,
+  pickTabularFile,
+  readDataset,
+  toNumber,
+  TabularError,
+  TABULAR_MAX_BYTES,
+  type ParsedDataset,
+} from './libraryTabular.js'
+import { asCoverage, type Coverage } from './coverage.js'
+import {
+  countyIndex,
+  countyPopulations,
+  countyUniverse,
+  coveredCounties,
+  normalizeGeoId,
+  parseRollupMeasure,
+  POLYGON_KEY,
+  readRollupDoc,
+  refreshRollup,
+  releaseCountyIndex,
+  rollupMeasureDescription,
+  rollupMeasureKey,
+  rollupMeasureName,
+  rollupMeasureUnit,
+  rollupNoun,
+  rollupValues,
+  type RollupDoc,
+  type RollupFeature,
+  type RollupMeasure,
+} from './pointRollup.js'
 import { stateCodeForFips, stateFipsFor, stateNameForCode } from './taxonomy.js'
 import { WORKING_SET_KIND, readWorkingSet } from './workingSetMeta.js'
 import { derivedColumnKey, readDerivedColumns, readDerivedValues } from './workingSetColumns.js'
@@ -282,8 +312,13 @@ export interface InternalLayerManifestEntry {
    * manifest a client fetched before this field existed still reads as a
    * dataset, which is what every entry was until composites got their own
    * "Working sets" heading.
+   *
+   * RU-2 adds `rollup`: a county measure COUNTED from a point or line layer's
+   * own features rather than read out of a column. It nests under its
+   * `parent` exactly as a measure does — the difference the word carries is
+   * that the number was computed by us, at reindex, and the row can say so.
    */
-  origin?: 'dataset' | 'working-set'
+  origin?: 'dataset' | 'working-set' | 'rollup'
 }
 
 // --- Derived layers: a composite index IS a layer (P7-8) ---------------------
@@ -378,6 +413,78 @@ export function parseMeasures(
     measures.push(merged.block as MeasureBlock)
   }
   return { measures }
+}
+
+// --- Roll-ups: a point layer's counties (RU-1/RU-2) --------------------------
+
+/**
+ * What a manifest may say about rolling its features up into counties.
+ *
+ * Every field is optional, and that is the ticket's point: `~count` and
+ * `~per_10k` exist for every point layer with nothing declared at all. The
+ * block is for the four things we cannot work out —
+ *
+ *  - `countyKey`: the column that already holds a 5-digit FIPS (or an
+ *    `AFFGEOID`), which is cheaper and more accurate than any point-in-polygon
+ *    pass and is how a row placed by the geocoder stays placed;
+ *  - `sum`: the numeric columns worth adding up per county — beds, megawatts,
+ *    acres. Opt-in, because summing an id column is nonsense and only the
+ *    author knows which is which;
+ *  - `noun`: what the features ARE, for "Hospitals per county". Defaults to
+ *    the title's leading noun phrase;
+ *  - `direction`: whether more of them is better. Defaults to
+ *    `higher_better`, which is true of hospitals and false of Superfund
+ *    sites — so this is the field a manifest should set, and not one we may
+ *    guess from a category.
+ */
+export interface RollupConfig {
+  countyKey: string | null
+  sum: string[]
+  noun: string | null
+  direction: LayerDirection | null
+}
+
+const NO_ROLLUP: RollupConfig = { countyKey: null, sum: [], noun: null, direction: null }
+
+export function parseRollupBlock(meta: Record<string, unknown>): { config: RollupConfig } | { error: string } {
+  const layer = isPlainObject(meta.layer) ? meta.layer : null
+  const raw = layer?.rollup
+  if (raw === undefined || raw === null) return { config: { ...NO_ROLLUP } }
+  if (!isPlainObject(raw)) return { error: 'layer.rollup must be an object' }
+  if (raw.countyKey !== undefined && raw.countyKey !== null && !nonEmptyString(raw.countyKey)) {
+    return { error: 'layer.rollup.countyKey must be the name of a column holding a 5-digit county FIPS' }
+  }
+  const sum = raw.sum ?? []
+  if (!Array.isArray(sum) || !sum.every(c => typeof c === 'string' && c.trim())) {
+    return { error: 'layer.rollup.sum must be an array of numeric column names' }
+  }
+  if (raw.noun !== undefined && raw.noun !== null && !nonEmptyString(raw.noun)) {
+    return { error: 'layer.rollup.noun must be a word for what the features are ("hospitals")' }
+  }
+  if (raw.direction !== undefined && raw.direction !== null && raw.direction !== 'higher_better' && raw.direction !== 'lower_better') {
+    return { error: 'layer.rollup.direction must be higher_better or lower_better' }
+  }
+  return {
+    config: {
+      countyKey: nonEmptyString(raw.countyKey) ? raw.countyKey.trim() : null,
+      sum: [...new Set((sum as string[]).map(c => c.trim()))],
+      noun: nonEmptyString(raw.noun) ? raw.noun.trim() : null,
+      direction: raw.direction === 'lower_better' || raw.direction === 'higher_better' ? raw.direction : null,
+    },
+  }
+}
+
+/** The config, or the default with one warning per entry — a typo in the
+ *  roll-up block must not cost the layer itself. */
+function rollupConfigOf(meta: Record<string, unknown>, slug: string): RollupConfig {
+  const parsed = parseRollupBlock(meta)
+  if ('config' in parsed) return parsed.config
+  const key = `rollup:${slug}`
+  if (!warned.has(key)) {
+    warned.add(key)
+    console.warn(`[rollups] "${slug}" has an invalid layer.rollup block and is rolled up with the defaults: ${parsed.error}`)
+  }
+  return { ...NO_ROLLUP }
 }
 
 /**
@@ -880,19 +987,12 @@ export function parseLayerBlock(meta: Record<string, unknown>): { block: LayerBl
  * 5-digit county FIPS from the common spellings: 1001 → 01001,
  * 0500000US01001 → 01001, 47157.0 → 47157.
  *
- * P7-5: the trailing `.0` was the one spelling this did not forgive while
- * `derivedKeyAsGeoId` and the client's `normalizeGeoId` both did — so a GEOID
- * column a spreadsheet had written as a float read as no county at all, and a
- * county layer over it drew nothing. A fraction that is not zeros is a real
- * fraction and still not an id.
+ * The function now lives in `pointRollup.ts`, which is the module that may not
+ * import this one and needs the same forgiveness for a declared FIPS column
+ * (RU-1). Re-exported here because every caller has always imported it from
+ * this file, and where a shared geo primitive is declared is not news to them.
  */
-export function normalizeGeoId(cell: string): string | null {
-  const t = cell.trim().replace(/\.0+$/, '')
-  const affgeoid = /US(\d{5})$/.exec(t)
-  if (affgeoid) return affgeoid[1]
-  if (/^\d{1,5}$/.test(t)) return t.padStart(5, '0')
-  return null
-}
+export { normalizeGeoId }
 
 /** Project a parsed table to `{ GEOID → number }` for the choropleth. */
 export function projectCountyValues(
@@ -1467,6 +1567,101 @@ export function isShadedLayerEntry(entry: Pick<InternalLayerManifestEntry, 'geom
   return entry.geometry === 'county' || (entry.geometry === 'state' && !!entry.valueKey)
 }
 
+// --- Roll-up measures, published (RU-2) --------------------------------------
+
+/**
+ * What a roll-up's numbers are read against: which counties may read 0, and
+ * the denominators.
+ *
+ * The coverage is the DATASET's (`meta.coverage`, written at reindex by
+ * `deriveCoverage`), not the layer block's, because coverage is a fact about
+ * the data and the layer is a view of it. `asCoverage` re-reads it the way
+ * every other consumer does, so a hand-edited manifest is normalised here too.
+ */
+interface RollupContext {
+  covered: string[] | null
+  populations: Map<string, number> | null
+}
+
+async function rollupContextOf(meta: Record<string, unknown>): Promise<RollupContext> {
+  const coverage: Coverage | null = isPlainObject(meta.coverage) ? asCoverage(meta.coverage) : null
+  const covered = coveredCounties(coverage, await countyUniverse())
+  return { covered, populations: await countyPopulations() }
+}
+
+/**
+ * The measures a point or line layer publishes from its cached roll-up.
+ *
+ * An ordinary county entry each — same `geometry`, same four value fields,
+ * same payload on `/api/layers/internal/<slug>~count` — so the Layers list
+ * nests them under the point layer exactly as a county table's measures nest
+ * under it, and `county_values`, `build_index` and the chat prompt need no new
+ * vocabulary to use one. The only two fields that say what they are:
+ * `parent`, which is the point layer's own id, and `origin: 'rollup'`.
+ *
+ * **Published only when the numbers exist.** A measure whose values come back
+ * empty — no cache written yet, a `sum` column the file does not carry, a
+ * per_10k with no population for any county in range — is left off the
+ * manifest rather than listed as a layer that draws nothing. P6-23's rule:
+ * the manifest is the discovery surface, so what is on it has to be real.
+ */
+function rollupEntriesOf(
+  entry: InternalLayerManifestEntry,
+  geometry: 'point' | 'line',
+  title: string,
+  doc: RollupDoc,
+  config: RollupConfig,
+  context: RollupContext,
+): InternalLayerManifestEntry[] {
+  const noun = rollupNoun(title || entry.name, config.noun)
+  const measures: RollupMeasure[] = [{ kind: 'count' }]
+  // A line's "count" is how many pass through; a rate per resident of
+  // something measured in miles is not a number anybody wants (RU-8 has the
+  // miles), so per_10k is the point layers' alone.
+  if (geometry === 'point') measures.push({ kind: 'per_10k' })
+  for (const column of Object.keys(doc.sums ?? {})) measures.push({ kind: 'sum', column })
+
+  const out: InternalLayerManifestEntry[] = []
+  for (const measure of measures) {
+    const { values, range } = rollupValues(doc, measure, context)
+    if (!Object.keys(values).length) continue
+    const slug = derivedLayerSlug(entry.slug, rollupMeasureKey(measure))
+    out.push({
+      ...entry,
+      id: `${INTERNAL_LAYER_ID_PREFIX}${slug}`,
+      slug,
+      geometry: 'county',
+      name: rollupMeasureName(measure, noun),
+      // The measure's own id, so `<slug>~<valueKey>` holds for a roll-up the
+      // way it holds for a declared measure and a composite column.
+      valueKey: rollupMeasureKey(measure),
+      // A rate prints as a bare number to one decimal (`index`); a count and
+      // a sum are quantities, which is the ramp the client draws on a log
+      // scale for `count`.
+      dataType: measure.kind === 'per_10k' ? 'index' : 'count',
+      unit: rollupMeasureUnit(measure, noun),
+      direction: config.direction ?? 'higher_better',
+      range,
+      description: rollupMeasureDescription(measure, noun, {
+        geometry,
+        countyKey: doc.countyKey || POLYGON_KEY,
+        coverageDeclared: context.covered !== null,
+        unplaced: measure.kind === 'count' ? doc.unplaced : 0,
+      }),
+      color: null,
+      popupFields: [],
+      detailFields: [],
+      width: null,
+      // A county entry carries no frame: the client joins these numbers to
+      // the polygons it already holds.
+      bbox: null,
+      parent: entry.id,
+      origin: 'rollup',
+    })
+  }
+  return out
+}
+
 /** Published datasets with a valid layer block, from the catalog index (plus
  *  one cached file read per point or line layer, for its frame). */
 export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]> {
@@ -1475,6 +1670,9 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
   )
   const layers: InternalLayerManifestEntry[] = []
   const framing: Promise<void>[] = []
+  /** RU-2's county measures, collected while the cache reads land and folded
+   *  in behind their parents once they all have. */
+  const rollups: InternalLayerManifestEntry[] = []
   for (const row of result.rows as { slug: string; title: string; kind: string; meta: Record<string, unknown>; bytes: unknown; updated_at: unknown }[]) {
     const meta = isPlainObject(row.meta) ? row.meta : {}
     const stamp =
@@ -1574,12 +1772,202 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
       framing.push(boundsForFeatureLayer(row.slug, version, b).then(bounds => {
         entry.bbox = bounds
       }))
+      // RU-2: and its county measures, off the cache computed at reindex.
+      // Pushed in the same pass as the frame, and read the same way: a small
+      // object per feature layer, from the mirror, in parallel with the rest.
+      const geometry = b.geometry
+      framing.push(
+        (async () => {
+          const doc = await readRollupDoc(row.slug)
+          if (!doc) return
+          const context = await rollupContextOf(meta)
+          rollups.push(...rollupEntriesOf(entry, geometry, row.title, doc, rollupConfigOf(meta, row.slug), context))
+        })().catch(err => {
+          console.warn(`[rollups] "${row.slug}" publishes no county measures: ${(err as Error)?.message || err}`)
+        }),
+      )
     }
   }
   // The frames in parallel: a manifest with three feature layers is one round
   // of (usually cached) reads, not three.
   await Promise.all(framing)
-  return layers
+  if (!rollups.length) return layers
+  // Each roll-up back behind the layer it belongs to, rather than in whichever
+  // order the cache reads finished: a measure sits directly under its parent
+  // in this list, and sorting by slug inside a group puts them in the one
+  // order they have anywhere (count, per_10k, then the sums).
+  const byParent = new Map<string, InternalLayerManifestEntry[]>()
+  for (const rollup of rollups.sort((a, b) => a.slug.localeCompare(b.slug))) {
+    const group = byParent.get(rollup.parent ?? '')
+    if (group) group.push(rollup)
+    else byParent.set(rollup.parent ?? '', [rollup])
+  }
+  return layers.flatMap(layer => {
+    const group = byParent.get(layer.id)
+    return group ? [layer, ...group] : [layer]
+  })
+}
+
+// --- Roll-ups: the pass, at reindex (RU-1) -----------------------------------
+
+/**
+ * Every feature of a point or line layer, as the roll-up sees it.
+ *
+ * A generator, so the pass holds one feature at a time rather than a second
+ * copy of a 15 MB pipeline file; and the one place a ROW becomes a thing with
+ * a county, which is why it lives here (it reads the layer block) rather than
+ * in `pointRollup.ts` (which reads nothing).
+ *
+ * `sumColumns` is the manifest's list verbatim, including a column the file
+ * does not carry: the cache is keyed on what was ASKED for, so dropping one
+ * here would make every later reindex think the config had changed and
+ * recompute. A column that is not there simply contributes no numbers, and
+ * the measure is then left off the manifest for having none.
+ */
+function* rollupFeaturesOf(
+  ds: ParsedDataset,
+  block: PointLayerBlock | LineLayerBlock,
+  config: RollupConfig,
+): Generator<RollupFeature> {
+  const names = new Set(ds.columns.map(c => c.name))
+  if (config.countyKey && !names.has(config.countyKey)) {
+    throw new TabularError(
+      415,
+      `layer.rollup.countyKey "${config.countyKey}" is not in the file (columns: ${[...names].join(', ')})`,
+    )
+  }
+  const sumColumns = config.sum
+  const missing = sumColumns.filter(c => !names.has(c))
+  if (missing.length) {
+    console.warn(`[rollups] ${ds.file}: layer.rollup.sum names ${missing.join(', ')}, which the file does not have`)
+  }
+  for (const row of ds.rows) {
+    const values = sumColumns.map(column => (names.has(column) ? toNumber(row[column] ?? '') : null))
+    const geoid = config.countyKey ? normalizeGeoId(row[config.countyKey] ?? '') : null
+    if (config.countyKey) {
+      yield { geoid, coordinates: [], values }
+      continue
+    }
+    if (block.geometry === 'line') {
+      const path = parseLinePath(row[block.pathKey] ?? '')
+      yield { geoid: null, coordinates: path ? path.flat() : [], values }
+      continue
+    }
+    const coordinate = toCoordinate(row, block)
+    yield { geoid: null, coordinates: coordinate ? [coordinate] : [], values }
+  }
+}
+
+export interface RollupRefreshResult {
+  /** Point and line layers considered. */
+  layers: number
+  /** How many had to be counted again — the rest matched their cached hash. */
+  recomputed: number
+  /** How many could not be rolled up at all, each with a logged reason. */
+  failed: number
+}
+
+/**
+ * Recompute every point and line layer's county roll-up whose file has
+ * changed (RU-1).
+ *
+ * Called by the reindex, which is the one moment the files are the truth, and
+ * awaited there rather than detached: a roll-up that is still being written
+ * when the CLI closes the bucket is a roll-up nobody has. It is also the only
+ * expensive thing in this module, and the hash is what keeps it from being
+ * expensive twice — an unchanged file costs one read and one sha256, and the
+ * rows are never even parsed (see `refreshRollup`'s thunk).
+ *
+ * The file is read `fresh`, like every manifest read in the walk: a reindex
+ * exists to rebuild from the files as they NOW are, and the mirror is a cache
+ * of whole objects by key that has no idea a push replaced one. That is a
+ * download per feature layer per reindex (tens of megabytes across the
+ * pipelines), which is the price of the hash being an honest answer — and it
+ * is the hash, not the read, that saves the expensive half.
+ */
+export async function refreshInternalRollups(): Promise<RollupRefreshResult> {
+  const result: RollupRefreshResult = { layers: 0, recomputed: 0, failed: 0 }
+  if (!isBucketEnabled()) return result
+  const rows = await libraryQuery(
+    `SELECT slug, meta, files FROM library_catalog
+     WHERE status = 'published' AND kind <> $1 ORDER BY slug ASC`,
+    [WORKING_SET_KIND],
+  )
+  for (const row of rows.rows as { slug: string; meta: Record<string, unknown>; files: { key: string; size: number }[] }[]) {
+    const meta = isPlainObject(row.meta) ? row.meta : {}
+    if (meta.layer === undefined) continue
+    const parsed = parseLayerBlock(meta)
+    if ('error' in parsed) continue
+    const block = parsed.block
+    if (block.geometry !== 'point' && block.geometry !== 'line') continue
+    result.layers++
+    const config = rollupConfigOf(meta, row.slug)
+    try {
+      const { chosen } = pickTabularFile(row.files ?? [], block.file)
+      if (!chosen) throw new Error('the entry has no tabular file to count')
+      if (chosen.size > TABULAR_MAX_BYTES) {
+        throw new Error(`${chosen.name} is over the ${TABULAR_MAX_BYTES} byte read limit`)
+      }
+      const bytes = await getFile(chosen.key, { fresh: true })
+      const { recomputed } = await refreshRollup(row.slug, {
+        bytes,
+        countyKey: config.countyKey,
+        sumColumns: config.sum,
+        features: () => rollupFeaturesOf(parseTabular(bytes, chosen.key), block, config),
+      })
+      if (recomputed) result.recomputed++
+    } catch (err) {
+      result.failed++
+      console.warn(`[rollups] "${row.slug}" was not rolled up into counties: ${(err as Error)?.message || err}`)
+    }
+  }
+  // The rings are tens of megabytes and the API process only ever wants the
+  // list of GEOIDs after this; `countyUniverse` keeps that.
+  releaseCountyIndex()
+  return result
+}
+
+/**
+ * RU-2: a point or line layer's county measure, straight out of the cache.
+ *
+ * Returns null when the slug's `~<column>` is not one of the roll-up measures,
+ * or when the owner is not a feature layer — in which case the caller falls
+ * through to `measureValues` and the manifest's own declared measures, so the
+ * two kinds of `<slug>~<column>` cannot shadow each other.
+ *
+ * **Computes nothing**, which is RU-1's rule: a request reads the object the
+ * reindex wrote. A measure the manifest lists but whose cache has since gone
+ * 404s rather than counting 8,000 points inside a request.
+ */
+async function rollupLayerValues(
+  entry: { slug: string; status: string; meta: unknown },
+  column: string,
+): Promise<InternalLayerValues | null> {
+  const measure = parseRollupMeasure(column)
+  if (!measure) return null
+  const meta = isPlainObject(entry.meta) ? entry.meta : {}
+  const parsed = parseLayerBlock(meta)
+  if ('error' in parsed) return null
+  if (parsed.block.geometry !== 'point' && parsed.block.geometry !== 'line') return null
+  if (entry.status !== 'published') throw new TabularError(404, 'not found')
+  const doc = await readRollupDoc(entry.slug)
+  if (!doc) throw new TabularError(404, 'not found')
+  // A sum the cache was never asked to compute is not a measure that exists:
+  // without this it would read as 0 in every county of the coverage, which is
+  // the one thing RU-2 is about not doing.
+  if (measure.kind === 'sum' && !(measure.column in (doc.sums ?? {}))) {
+    throw new TabularError(404, 'not found')
+  }
+  const { values, range } = rollupValues(doc, measure, await rollupContextOf(meta))
+  const slug = derivedLayerSlug(entry.slug, column)
+  return {
+    id: `${INTERNAL_LAYER_ID_PREFIX}${slug}`,
+    slug,
+    geometry: 'county',
+    values,
+    count: Object.keys(values).length,
+    range,
+  }
 }
 
 /** Values for one layer. Unknown, unpublished, and blockless slugs all 404
@@ -1631,7 +2019,13 @@ export async function readInternalLayerValues(
   if (isDerivedLayerSlug(slug)) {
     const split = splitDerivedLayerSlug(slug)
     const owner = split ? await getCatalogEntry(split.set) : null
-    if (owner && owner.kind !== WORKING_SET_KIND) return measureValues(owner, split!.column)
+    if (owner && owner.kind !== WORKING_SET_KIND) {
+      // RU-2: a point layer's `~count` / `~per_10k` / `~sum_<col>` is counted
+      // from its features, not read from a column, so it is answered from the
+      // cache before the manifest's own measures are consulted.
+      const rolled = await rollupLayerValues(owner, split!.column)
+      return rolled ?? measureValues(owner, split!.column)
+    }
     return derivedLayerValues(slug)
   }
   const entry = await getCatalogEntry(slug)

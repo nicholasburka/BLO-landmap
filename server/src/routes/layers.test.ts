@@ -252,7 +252,21 @@ describe('GET /api/layers/internal (manifest)', () => {
     const auth = await ready()
     const res = await request(app).get('/api/layers/internal').set('Cookie', auth.cookie)
     expect(res.status).toBe(200)
-    expect(res.body.layers.map((l: any) => l.slug)).toEqual(['orgs-hq', 'orgs-nowhere', 'permits', 'supply-laws', 'supply-laws~enacted', 'target-index', 'transmission', 'two-files'])
+    // RU-2: a point or line layer also publishes the county measures rolled
+    // up from its features at reindex, nested behind it.
+    expect(res.body.layers.map((l: any) => l.slug)).toEqual([
+      'orgs-hq',
+      'orgs-hq~count',
+      'orgs-hq~per_10k',
+      'orgs-nowhere',
+      'permits',
+      'supply-laws',
+      'supply-laws~enacted',
+      'target-index',
+      'transmission',
+      'transmission~count',
+      'two-files',
+    ])
     const target = res.body.layers.find((l: any) => l.slug === 'target-index')
     expect(target).toMatchObject({
       id: 'internal-target-index',

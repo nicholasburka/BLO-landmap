@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 
 /**
  * P5-18: internal layer manifest — pure validation + projection. The
@@ -1097,5 +1097,282 @@ describe('shaded state layers — layer.valueKey', () => {
       expect(r.error).toMatch(/valueKey/)
       expect(r.error).toMatch(/popupFields/)
     })
+  })
+})
+
+// --- Roll-ups: a point layer's county measures (RU-1/RU-2) -------------------
+
+/**
+ * The one catalog-backed block in this file, and it has to be: a roll-up is
+ * computed by the reindex and read from the bucket, so the thing worth testing
+ * is the whole path — seed a point dataset, reindex it, and ask the manifest
+ * and the values route what they now say.
+ *
+ * The county geometry and the populations are a three-county fixture
+ * (`useCountyDataForTests`), so "blank is not zero" can be asserted exactly:
+ * two counties in Tennessee, one in Oregon, and a population for only two of
+ * the three.
+ */
+const { reindexCatalog } = await import('./libraryCatalog.js')
+const { initLibraryDb, closeLibraryDb } = await import('./libraryDb.js')
+const { initLibraryBucket, closeLibraryBucket } = await import('./libraryBucket.js')
+const { listInternalLayers, readInternalLayerValues, clearInternalLayerBounds } = await import('./internalLayers.js')
+const { buildCountyIndex, clearRollupCache, useCountyDataForTests } = await import('./pointRollup.js')
+const { clearTabularCache } = await import('./libraryTabular.js')
+const { FakeS3 } = await import('../testutils/fakeS3.js')
+const { newDb } = await import('pg-mem')
+const { mkdtempSync, rmSync } = await import('node:fs')
+const { join } = await import('node:path')
+const { tmpdir } = await import('node:os')
+
+describe('roll-ups, end to end through a reindex', () => {
+  function square(geoId: string, [x0, y0]: [number, number], [x1, y1]: [number, number]) {
+    return {
+      properties: { GEOID: geoId },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]],
+      },
+    }
+  }
+  const INDEX = buildCountyIndex([
+    square('47157', [0, 0], [1, 1]),
+    square('47167', [1, 0], [2, 1]),
+    square('41005', [10, 10], [11, 11]),
+  ])
+  const POPULATIONS = new Map([
+    ['47157', 100_000],
+    ['41005', 50_000],
+  ])
+
+  // Three in Shelby (two with a bed count), one in Tipton with none, one in
+  // the ocean.
+  const CLINICS = 'name,lat,lng,BEDS\nA,0.5,0.5,10\nB,0.25,0.25,\nC,0.75,0.75,5\nD,0.5,1.5,\nE,50,50,3\n'
+  const GARDENS = 'name,lat,lng\nG1,0.5,0.5\nG2,0.6,0.6\n'
+  const WIRES = 'name,path\nW1,"LINESTRING(0.5 0.5, 1.5 0.5)"\n'
+  const ORGS = 'name,GEOID\nO1,47157\nO2,0500000US47157\nO3,\n'
+
+  function pointLayer(extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      geometry: 'point',
+      latKey: 'lat',
+      lngKey: 'lng',
+      labelKey: 'name',
+      popupFields: [],
+      name: 'Clinics',
+      description: 'Where the clinics are.',
+      source: 'Fixture',
+      year: 2026,
+      ...extra,
+    }
+  }
+
+  let fake: InstanceType<typeof FakeS3>
+  let dataDir: string
+
+  function seed(slug: string, file: string, body: string, meta: Record<string, unknown>): void {
+    fake.seed(`library/datasets/${slug}/${file}`, body)
+    fake.seed(`library/datasets/${slug}/meta.json`, JSON.stringify({ status: 'published', category: 'health', tags: [], ...meta }))
+  }
+
+  beforeEach(async () => {
+    clearTabularCache()
+    clearRollupCache()
+    clearInternalLayerBounds()
+    useCountyDataForTests({ index: INDEX, populations: POPULATIONS })
+    const { Pool } = newDb({ noAstCoverageCheck: true }).adapters.createPg()
+    expect(await initLibraryDb(new Pool() as never)).toBe(true)
+    fake = new FakeS3()
+    dataDir = mkdtempSync(join(tmpdir(), 'blo-rollup-layers-'))
+    await initLibraryBucket({ client: fake as never, bucket: 'test-bucket', dataDir })
+
+    seed('clinics-national', 'clinics.csv', CLINICS, {
+      title: 'Clinics (fixture)',
+      coverage: { scope: 'national' },
+      dates: { covers: '2026' },
+      layer: pointLayer({ file: 'clinics.csv', rollup: { sum: ['BEDS'] } }),
+    })
+    seed('clinics-tn', 'clinics.csv', CLINICS, {
+      title: 'Clinics (fixture)',
+      coverage: { scope: 'state', states: ['TN'] },
+      layer: pointLayer({ file: 'clinics.csv' }),
+    })
+    seed('gardens-local', 'gardens.csv', GARDENS, {
+      title: 'Community gardens',
+      layer: pointLayer({ file: 'gardens.csv', name: 'Gardens' }),
+    })
+    seed('wires', 'wires.csv', WIRES, {
+      title: 'Transmission lines',
+      coverage: { scope: 'national' },
+      layer: { geometry: 'line', file: 'wires.csv', pathKey: 'path', labelKey: 'name', popupFields: [], name: 'Wires', description: '', source: 'Fixture', year: 2026 },
+    })
+    seed('orgs', 'orgs.csv', ORGS, {
+      title: 'Organizations',
+      coverage: { scope: 'state', states: ['TN'] },
+      layer: pointLayer({ file: 'orgs.csv', name: 'Organizations', latKey: 'lat', lngKey: 'lng', rollup: { countyKey: 'GEOID' } }),
+    })
+    await reindexCatalog()
+  })
+
+  afterEach(async () => {
+    await closeLibraryBucket()
+    await closeLibraryDb()
+    rmSync(dataDir, { recursive: true, force: true })
+    useCountyDataForTests(null)
+    clearRollupCache()
+  })
+
+  it('caches one document per point layer under library/derived/rollups/', () => {
+    expect(fake.objects.has('library/derived/rollups/clinics-national.json')).toBe(true)
+    const doc = JSON.parse(fake.objects.get('library/derived/rollups/clinics-national.json')!.toString('utf8'))
+    expect(doc).toMatchObject({
+      countyKey: 'polygon',
+      counts: { '47157': 3, '47167': 1 },
+      sums: { BEDS: { '47157': 15 } },
+      unplaced: 1,
+    })
+    expect(doc.fileHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(doc.computedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+
+  it('publishes count, per_10k and the declared sum as ordinary county measures of the point layer', async () => {
+    const layers = await listInternalLayers()
+    const ids = layers.map(l => l.id)
+    expect(ids).toContain('internal-clinics-national~count')
+    expect(ids).toContain('internal-clinics-national~per_10k')
+    expect(ids).toContain('internal-clinics-national~sum_BEDS')
+    // Nested directly behind their parent, in that order.
+    const at = ids.indexOf('internal-clinics-national')
+    expect(ids.slice(at, at + 4)).toEqual([
+      'internal-clinics-national',
+      'internal-clinics-national~count',
+      'internal-clinics-national~per_10k',
+      'internal-clinics-national~sum_BEDS',
+    ])
+
+    const count = layers.find(l => l.id === 'internal-clinics-national~count')!
+    expect(count).toMatchObject({
+      slug: 'clinics-national~count',
+      geometry: 'county',
+      name: 'Clinics per county',
+      valueKey: 'count',
+      dataType: 'count',
+      unit: 'clinics',
+      direction: 'higher_better',
+      range: { min: 0, max: 3 },
+      parent: 'internal-clinics-national',
+      origin: 'rollup',
+      color: null,
+      popupFields: [],
+      bbox: null,
+    })
+    // Inherited from the dataset, not restated by the roll-up.
+    expect(count.dates).toMatchObject({ covers: '2026' })
+    expect(count.source).toBe('Fixture')
+    expect(count.description).toMatch(/point-in-polygon/)
+    expect(count.description).toMatch(/1 feature fell in no county/)
+
+    expect(layers.find(l => l.id === 'internal-clinics-national~per_10k')).toMatchObject({
+      name: 'Clinics per 10,000 residents',
+      dataType: 'index',
+      unit: 'per 10,000 residents',
+      valueKey: 'per_10k',
+    })
+    expect(layers.find(l => l.id === 'internal-clinics-national~per_10k')!.description).toMatch(/US Census Bureau/)
+    expect(layers.find(l => l.id === 'internal-clinics-national~sum_BEDS')).toMatchObject({
+      name: 'Clinic beds per county',
+      unit: 'beds',
+      dataType: 'count',
+      valueKey: 'sum_BEDS',
+    })
+  })
+
+  it('reads ~count off the cache, 0 inside the coverage and blank outside it', async () => {
+    const national = await readInternalLayerValues('clinics-national~count')
+    expect(national).toMatchObject({
+      id: 'internal-clinics-national~count',
+      slug: 'clinics-national~count',
+      geometry: 'county',
+      count: 3,
+      range: { min: 0, max: 3 },
+    })
+    // Oregon is inside a NATIONAL coverage and has no clinic: a real 0.
+    expect((national as any).values).toEqual({ '41005': 0, '47157': 3, '47167': 1 })
+
+    // The same file declared as Tennessee only: Oregon is not ours to answer
+    // for, so it is absent rather than 0.
+    const tn = await readInternalLayerValues('clinics-tn~count')
+    expect((tn as any).values).toEqual({ '47157': 3, '47167': 1 })
+  })
+
+  it('names only the counties that got a feature when no coverage is declared', async () => {
+    const local = await readInternalLayerValues('gardens-local~count')
+    expect((local as any).values).toEqual({ '47157': 2 })
+    const layers = await listInternalLayers()
+    const entry = layers.find(l => l.id === 'internal-gardens-local~count')!
+    expect(entry.name).toBe('Community gardens per county')
+    expect(entry.description).toMatch(/Coverage undeclared; absent counties are unknown, not zero/)
+  })
+
+  it('leaves per_10k blank where the population is unknown', async () => {
+    const per10k = await readInternalLayerValues('clinics-national~per_10k')
+    const values = (per10k as any).values as Record<string, number>
+    expect(values['47157']).toBeCloseTo(0.3, 10)
+    expect(values['41005']).toBe(0)
+    expect('47167' in values).toBe(false)
+  })
+
+  it('suppresses a sum where every feature left the column blank', async () => {
+    const beds = await readInternalLayerValues('clinics-national~sum_BEDS')
+    const values = (beds as any).values as Record<string, number>
+    expect(values['47157']).toBe(15)
+    // Nothing there at all, inside the coverage: 0 beds.
+    expect(values['41005']).toBe(0)
+    // A clinic with no bed count recorded: unknown, not 0.
+    expect('47167' in values).toBe(false)
+  })
+
+  it('counts a line layer, and publishes no rate for it', async () => {
+    const layers = await listInternalLayers()
+    const ids = layers.map(l => l.id)
+    expect(ids).toContain('internal-wires~count')
+    expect(ids).not.toContain('internal-wires~per_10k')
+    const count = layers.find(l => l.id === 'internal-wires~count')!
+    expect(count.name).toBe('Transmission lines per county')
+    expect(count.description).toMatch(/touch each county/)
+    // One line, through both Tennessee counties.
+    const values = (await readInternalLayerValues('wires~count')) as any
+    expect(values.values['47157']).toBe(1)
+    expect(values.values['47167']).toBe(1)
+  })
+
+  it('takes the county from a declared rollup.countyKey instead of the geometry', async () => {
+    const doc = JSON.parse(fake.objects.get('library/derived/rollups/orgs.json')!.toString('utf8'))
+    expect(doc.countyKey).toBe('GEOID')
+    // Both spellings of Shelby, and a blank row that is placed nowhere.
+    expect(doc.counts).toEqual({ '47157': 2 })
+    expect(doc.unplaced).toBe(1)
+  })
+
+  it('recomputes nothing when nothing changed, and recomputes the file that did', async () => {
+    clearRollupCache()
+    const before = JSON.parse(fake.objects.get('library/derived/rollups/clinics-national.json')!.toString('utf8'))
+    await reindexCatalog()
+    const after = JSON.parse(fake.objects.get('library/derived/rollups/clinics-national.json')!.toString('utf8'))
+    expect(after.computedAt).toBe(before.computedAt)
+
+    fake.seed('library/datasets/clinics-national/clinics.csv', 'name,lat,lng,BEDS\nA,0.5,0.5,2\n')
+    clearTabularCache()
+    clearRollupCache()
+    await reindexCatalog()
+    const recomputed = JSON.parse(fake.objects.get('library/derived/rollups/clinics-national.json')!.toString('utf8'))
+    expect(recomputed.counts).toEqual({ '47157': 1 })
+    expect(recomputed.sums).toEqual({ BEDS: { '47157': 2 } })
+    expect(recomputed.fileHash).not.toBe(before.fileHash)
+  })
+
+  it('404s a roll-up measure the cache cannot answer, and leaves declared measures alone', async () => {
+    await expect(readInternalLayerValues('clinics-national~sum_NOPE')).rejects.toMatchObject({ status: 404 })
+    await expect(readInternalLayerValues('no-such-layer~count')).rejects.toMatchObject({ status: 404 })
   })
 })
