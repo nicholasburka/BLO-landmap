@@ -143,6 +143,10 @@ drinking-water violations, air quality, flood history, public schools,
 energy pressure (interconnection queue and energy communities). Staged under
 `library-staging/wave6/<slug>/` (one tree per dataset, pushed independently).
 
+| Dataset | Source | Layer | Rows | Notes |
+|---|---|---|---|---|
+| `air-quality-county` | epa-aqs-air-quality (new) | county, unhealthy-or-worse AQI days 2025 + 12 measures (good/moderate/USG/unhealthy/very/hazardous days, share, max and median AQI, PM2.5 and ozone days) | 983 monitored; 2,237 blank (no monitor, not clean) | AQS pre-generated annual file keys by NAME; joined through AQS's own `aqs_sites.csv`, which still codes Connecticut by its eight legacy counties, so zero hand fixes. 2025 is the last complete year (median 364 days); 2026 was half a year. Eight counties exceed AQI 500 under EPA's 2024 PM2.5 breakpoints (El Paso 2,122), published as-is. Pushed 2026-12-09 (3 files). |
+
 Noted for a future wave, in the order the memo ranked them:
 
 - USDA ERS county codes: rural-urban continuum, county typology, persistent
