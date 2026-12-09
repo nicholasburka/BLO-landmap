@@ -134,6 +134,36 @@ columns; measures inherit them), the client joins them to the shared fill by
 `_state`, hover lifts the fill, click opens the P7-9 popup and no longer
 inspects the county under it. Checked in a real browser on the AEI deep link.
 
+## Wave 6 (chosen 2026-12-09) and the wave after
+
+Every row of the coverage memo's ranked list has shipped. Against the gaps
+that remain, Nick chose for wave 6 the datasets a map reviewer reads at a
+glance and that need the least analysis: HMDA mortgage lending by race,
+drinking-water violations, air quality, flood history, public schools,
+energy pressure (interconnection queue and energy communities). Staged under
+`library-staging/wave6/<slug>/` (one tree per dataset, pushed independently).
+
+Noted for a future wave, in the order the memo ranked them:
+
+- USDA ERS county codes: rural-urban continuum, county typology, persistent
+  poverty — half a day, two small files; the rural screening vocabulary.
+- ACS second cut: population and percent Black, Black median income and
+  poverty, education, age, effective property-tax rate — moves the public
+  map's race-specific measures into held, nestable layers.
+- Census of Agriculture series 1997–2022 (Black-operated farms and acres,
+  land in farms) from the bulk file already on disk; the first
+  change-over-time measure, with the 2017 operator→producer break flagged.
+  Needs a pipeline notion of a second vintage, or change measures per dataset
+  as permits already carry.
+- CDC PLACES county health outcomes (uninsured, asthma, diabetes).
+- Who works here: certified CDFIs (points) and IRS nonprofits per county
+  filtered to housing, agriculture and community development.
+- BEA per-capita personal income and transfer share (free key).
+- Connecticut planning-region geometry (engineering, not data).
+- Still closed without a purchase: Regrid parcels, National Zoning Atlas.
+  Crime stays out (no clean county source; it is the chat eval's honestly
+  absent topic).
+
 ## Checked 2026-12-08: the two policy datasets
 
 - **National Zoning Atlas.** Since 2026 the data is downloaded through Land

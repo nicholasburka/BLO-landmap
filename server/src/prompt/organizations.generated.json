@@ -37,6 +37,47 @@
     ]
   },
   {
+    "id": "cfpb",
+    "label": "CFPB",
+    "aliases": [
+      "cfpb",
+      "consumer financial protection bureau",
+      "hmda",
+      "home mortgage disclosure act",
+      "ffiec"
+    ]
+  },
+  {
+    "id": "nces",
+    "label": "NCES",
+    "aliases": [
+      "nces",
+      "national center for education statistics",
+      "common core of data",
+      "department of education"
+    ]
+  },
+  {
+    "id": "lbnl",
+    "label": "Lawrence Berkeley National Laboratory",
+    "aliases": [
+      "lbnl",
+      "lawrence berkeley national laboratory",
+      "berkeley lab",
+      "queued up"
+    ]
+  },
+  {
+    "id": "doe",
+    "label": "US Department of Energy",
+    "aliases": [
+      "doe",
+      "department of energy",
+      "energy communities",
+      "iwg energy communities"
+    ]
+  },
+  {
     "id": "fcc",
     "label": "FCC",
     "aliases": [
