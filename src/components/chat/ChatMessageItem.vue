@@ -53,8 +53,29 @@ const reads = computed(() =>
 const writes = computed(() => props.message.toolCalls.filter(call => call.kind === 'write'))
 
 const citations = computed(() => props.message.citations ?? [])
+/** Did the answer actually use any of them? A web citation is only ever
+ *  recorded when the answer cited the page the assistant opened, so "a tool
+ *  opened a page that was then cited" lands here too. */
+const anyCited = computed(() => citations.value.some(source => source.cited))
+/** An answer the assistant worked for: it read, drew or proposed something.
+ *  Writes count — "try it" is answered by proposing the thing, and the
+ *  proposal is where that answer came from. */
+const builtFromTools = computed(() => props.message.toolCalls.length > 0)
+/**
+ * CH-4: the block appears when the answer cited something, and otherwise only
+ * under an answer that had no tools to work from.
+ *
+ * The uncited list is Ask's "Related material" — the top few excerpts offered
+ * as leads when an answer cited none, which is a kindness under "the library
+ * does not cover that". Under an answer built from tool results it is the
+ * opposite: retrieval on "try it" returned landowner-engagement PDFs, and
+ * printing them under a working set the assistant had just proposed said
+ * those pages were behind it. Tool-built answer with nothing cited shows
+ * nothing.
+ */
+const showCitations = computed(() => citations.value.length > 0 && (anyCited.value || !builtFromTools.value))
 /** Ask's wording (P5-65): leads offered when nothing was cited are "related". */
-const citationsHeading = computed(() => (citations.value.some(source => source.cited) ? 'Where this came from' : 'Related material'))
+const citationsHeading = computed(() => (anyCited.value ? 'Where this came from' : 'Related material'))
 
 /** An answer worth keeping: it finished, and it said something. */
 const keepable = computed(() => !props.message.pending && !!props.message.text.trim())
@@ -146,7 +167,7 @@ const thinkingText = computed(() => (stillWorking.value ? 'Still working…' : '
         @run="$emit('run', $event)"
       />
 
-      <section v-if="citations.length" class="citations" data-testid="chat-citations">
+      <section v-if="showCitations" class="citations" data-testid="chat-citations">
         <h3 class="citations-title">{{ citationsHeading }}</h3>
         <ol class="citation-list">
           <li v-for="source in citations" :key="source.n" class="citation" data-testid="chat-citation">

@@ -18,7 +18,7 @@ import {
   runPlaceReportTool,
 } from './mcpPlaceTools.js'
 import { failureText, PlaceFetchError } from './placeHttp.js'
-import { getKbIndex, selectContext, type KbIndex } from './kbSearch.js'
+import { getKbIndex, selectContext, type KbChunk, type KbIndex } from './kbSearch.js'
 import {
   GivenAddresses,
   GROUNDED_ADDRESS_TOOLS,
@@ -797,8 +797,17 @@ export function buildChatSystemPrompt(
       : []),
     '## Rules',
     '',
-    '1. Answer from the excerpts, the conversation so far, and your tools. Never use outside knowledge about the world, and never guess.',
-    '2. Cite what you used: put the bracketed number of the excerpt a claim came from right after the sentence it supports, like [1] or [2][3]. Numbers refer to the excerpts shown with the question you are answering now.',
+    // CH-4: both rules used to assume every excerpt was ABOUT the question,
+    // because retrieval ran on every message. It ran on "try it" too, came
+    // back with landowner-engagement PDF pages, and the model obeyed both
+    // rules exactly: rule 1 ("answer from the excerpts") made it say it could
+    // not act on them, and rule 2 ("cite what you used") pinned a TELE page
+    // as [1] on every bullet of an answer built from tool results. So rule 1
+    // says the excerpts are material offered rather than a boundary, and rule
+    // 2 says a tool result needs no citation and an unrelated number is worse
+    // than none.
+    '1. Answer from the excerpts, the conversation so far, and your tools — all three, and a tool result stands on its own as the ground for a claim. Never use outside knowledge about the world, and never guess. The excerpts are material offered, not a fence: some of them will have nothing to do with what was asked, and those are to be ignored rather than refused over. Having no useful excerpt is not a reason to decline something your tools and the conversation can do.',
+    '2. Cite what you used: put the bracketed number of an excerpt right after the sentence that excerpt supports, like [1] or [2][3]. Numbers refer to the excerpts shown with the question you are answering now. A claim that came from a tool result needs no citation — the line saying what the tool did is already in front of the reader. When no excerpt supports a sentence, cite nothing: an unrelated number is worse than no number, because it tells the reader a page says something it does not.',
     // P16-15: this rule used to say "offer to keep it as a note", which rule 6
     // calls the mistake — Claude obeyed 3 and offered, DeepSeek obeyed 6 and
     // proposed, and a gap found while answering ended with the conversation
@@ -1151,6 +1160,191 @@ export interface ChatTurnResult {
   endedBy: 'answer' | 'round_cap' | 'call_cap' | 'out_of_room' | 'failure'
 }
 
+// --- Follow-ups (CH-4) ---------------------------------------------------------
+
+/**
+ * Words a message may have and still count as a follow-up rather than a
+ * question (CH-4). Fewer than six — five or fewer: "try it", "do that one",
+ * "yes please do".
+ */
+export const FOLLOW_UP_MAX_WORDS = 6
+
+/**
+ * The whole vocabulary a short message may be built from and still be a
+ * follow-up rather than a question (CH-4).
+ *
+ * Length alone was not enough. "how many in Macon?" is four words and a
+ * question — it names a place, and the library may well hold the answer, so
+ * it has to be retrieved for. What distinguishes "do the second one" is that
+ * it names NOTHING: every word points back at the turn before it or says yes
+ * to it. So a short message is a follow-up only when every one of its tokens
+ * is in here, and one noun anywhere in it makes it a question again.
+ */
+export const FOLLOW_UP_WORDS = new Set([
+  // Pronouns and demonstratives — what it points at, without naming it.
+  'it', 'that', 'this', 'those', 'these', 'one', 'them',
+  // Assent and negation.
+  'yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'no', 'nope', 'fine',
+  // Verbs of doing: the thing to do was named last turn.
+  'do', 'go', 'try', 'run', 'make', 'build', 'proceed', 'continue',
+  // Ordinals and quantifiers — which of the things last turn offered.
+  'first', 'second', 'third', 'last', 'all', 'both',
+  // Connectives and politeness.
+  'and', 'then', 'please', 'thanks', 'the', 'a', 'ahead', 'again', 'now', 'same',
+])
+
+/**
+ * The deictic acknowledgements, spelled out, for the ones that run long
+ * enough to pass the word count on their own ("go ahead and do it").
+ *
+ * Normalised the way `isFollowUp` normalises: lower case, punctuation
+ * dropped, whitespace collapsed.
+ */
+export const FOLLOW_UP_PHRASES = new Set([
+  'yes',
+  'yes please',
+  'yep',
+  'yeah',
+  'ok',
+  'okay',
+  'sure',
+  'please',
+  'please do',
+  'go ahead',
+  'go ahead and do it',
+  'go for it',
+  'do it',
+  'do that',
+  'do that one',
+  'try it',
+  'try that',
+  'that one',
+  'the first one',
+  'the second one',
+  'sounds good',
+  'looks good',
+  'perfect',
+  'great',
+  'thanks',
+  'no',
+  'nope',
+  'not that one',
+])
+
+/** Lower case, punctuation dropped, whitespace collapsed. */
+function normaliseFollowUp(question: string): string {
+  return question
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Is this message a follow-up to the turn before it rather than a question of
+ * its own? (CH-4)
+ *
+ * The transcript this came from: somebody replied **"try it"** to a proposal,
+ * retrieval scored those two words against the whole library and handed back
+ * landowner-engagement PDF pages, and the turn then spent the rules on them —
+ * refusing to act "from the excerpts", and pinning a TELE page as `[1]` on
+ * every bullet of an answer built entirely from tool results.
+ *
+ * Two words cannot be scored. A message this short, built from nothing but
+ * `FOLLOW_UP_WORDS`, either points at what was just said or says yes to it,
+ * and in both cases the material it needs is the material the previous turn
+ * had — so the turn reuses those excerpts and runs no fresh retrieval at all
+ * (`previousTurnChunks`). A short message that names something — "how many in
+ * Macon?" — is a question, and is retrieved for like any other.
+ *
+ * Deliberately only about the TEXT. Whether there is a previous turn to reuse
+ * is the caller's question, because a first message has nothing to inherit.
+ */
+export function isFollowUp(question: string): boolean {
+  const flat = normaliseFollowUp(question)
+  if (!flat) return true
+  if (FOLLOW_UP_PHRASES.has(flat)) return true
+  const words = flat.split(' ')
+  if (words.length >= FOLLOW_UP_MAX_WORDS) return false
+  return words.every(word => FOLLOW_UP_WORDS.has(word))
+}
+
+/**
+ * The excerpts of the previous turn, rebuilt from what that turn cited (CH-4).
+ *
+ * A stored citation keeps `slug`, `kind`, `title` and a snippet — never the
+ * chunk id — so the chunk itself is not recoverable by reference and has to be
+ * found again in the index. `slug` plus the heading-qualified title the
+ * citation stored (`sourcesFor`) identifies it exactly; where the index has
+ * moved on, the slug's first chunk stands in, and where even the slug is gone
+ * the citation is dropped.
+ *
+ * `kind: 'web'` is skipped: a page fetched from the open web was never an
+ * excerpt, it was a tool result, and the only copy of it lived in that turn's
+ * transcript.
+ *
+ * Returning NOTHING is a correct outcome — a turn that cited nothing, or one
+ * whose sources have all been reindexed away, leaves this turn with no
+ * excerpts, which is what the rules now ask for: better none than a page that
+ * has nothing to do with the question.
+ *
+ * The numbering restarts at 1, because `renderExcerpts` numbers what it is
+ * given and the model is told the numbers with the question. Last turn's `[2]`
+ * may be this turn's `[1]`; what matters is that both point at the same thing
+ * the person is talking about.
+ */
+export function previousTurnChunks(index: KbIndex, history: ChatMessageRow[]): KbChunk[] {
+  let previous: ChatMessageRow | undefined
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].role === 'assistant' && history[i].citations.length > 0) {
+      previous = history[i]
+      break
+    }
+  }
+  if (!previous) return []
+  const citations = previous.citations.filter(citation => citation.kind !== 'web')
+  if (citations.length === 0) return []
+
+  const wanted = new Set(citations.map(citation => citation.slug))
+  const bySlug = new Map<string, KbChunk[]>()
+  for (const chunk of index.chunks) {
+    if (!wanted.has(chunk.slug)) continue
+    const already = bySlug.get(chunk.slug)
+    if (already) already.push(chunk)
+    else bySlug.set(chunk.slug, [chunk])
+  }
+
+  const titleOf = (chunk: KbChunk): string => (chunk.heading ? `${chunk.title} › ${chunk.heading}` : chunk.title)
+  const chunks: KbChunk[] = []
+  const seen = new Set<string>()
+  for (const citation of [...citations].sort((a, b) => a.n - b.n)) {
+    const candidates = bySlug.get(citation.slug) ?? []
+    const chunk = candidates.find(c => titleOf(c) === citation.title) ?? candidates[0] ?? index.entryBySlug.get(citation.slug)
+    if (!chunk || seen.has(chunk.id)) continue
+    seen.add(chunk.id)
+    chunks.push(chunk)
+  }
+  return chunks
+}
+
+/**
+ * The excerpts this turn answers from, and whether they were inherited (CH-4).
+ *
+ * One of two things: fresh retrieval over the question, or the previous turn's
+ * excerpts when the question is a follow-up and there IS a previous turn.
+ */
+export function excerptsForTurn(
+  index: KbIndex,
+  question: string,
+  history: ChatMessageRow[],
+): { chunks: KbChunk[]; reused: boolean } {
+  const hasPreviousTurn = history.some(message => message.role === 'assistant')
+  if (!hasPreviousTurn || !isFollowUp(question)) {
+    return { chunks: selectContext(index, question).chunks, reused: false }
+  }
+  return { chunks: previousTurnChunks(index, history), reused: true }
+}
+
 /**
  * Retrieve → ask → (tool rounds) → answer, with the conversation in front of
  * it. Deterministic parts (retrieval, argument validation, the tools) are
@@ -1162,8 +1356,18 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
   const model = options.model ? parseModelId(options.model) : { model: route.model, provider: route.provider }
   const client = options.client ?? route.client
   const provenance = trackProvenance(model, `chat ${options.chat.id}`)
-  const selection = selectContext(index, options.question)
-  const chunks = selection.chunks
+  // CH-4: a follow-up answers from the excerpts the previous turn had, and
+  // retrieval does not run on it at all. Scoring "try it" against the library
+  // is scoring noise, and the pages it comes back with are the ones the model
+  // then refuses over and cites.
+  const excerpts = excerptsForTurn(index, options.question, options.history)
+  const chunks = excerpts.chunks
+  if (excerpts.reused) {
+    console.log(
+      `[chat] "${options.question.replace(/\s+/g, ' ').trim().slice(0, 60)}" is a follow-up — ` +
+        `reusing ${chunks.length} excerpt(s) from the previous turn, no retrieval`,
+    )
+  }
   const canShowMap = options.canShowMap !== false
   /** P16-15: the turn's budget — what the caller asked for, else the route's,
    *  else the default. A caller asking for none still gets one round. */
@@ -1621,7 +1825,10 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
       // their question.
       answer = ANSWER_RAN_OUT_OF_ROOM
     } else if (emptyRound === 'empty') answer = ANSWER_NOT_WRITTEN
-    else if (chunks.length === 0) answer = ANSWER_NOTHING_IN_LIBRARY
+    // CH-4: "nothing in the library" is a claim about a QUESTION that was
+    // searched for. A follow-up is not searched for, so a follow-up with no
+    // excerpts to inherit has established nothing about the library.
+    else if (chunks.length === 0 && !excerpts.reused) answer = ANSWER_NOTHING_IN_LIBRARY
     else answer = ANSWER_NOT_WRITTEN
   }
 

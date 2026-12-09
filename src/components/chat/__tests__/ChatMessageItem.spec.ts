@@ -220,3 +220,98 @@ describe('ChatMessageItem — references (P16-26)', () => {
     expect(link.attributes('class')).not.toContain('ref')
   })
 })
+
+/**
+ * CH-4 — the citation block only ever stands under an answer it belongs to.
+ *
+ * The transcript: somebody said "try it" to a proposal, retrieval scored
+ * those two words and returned landowner-engagement PDF pages, and the page
+ * printed them as "Related material" under a working set the assistant had
+ * just proposed — three documents presented as the material behind an answer
+ * that came from a tool.
+ *
+ * So: cited, and the block says where the answer came from. Nothing cited and
+ * no tools, and the leads are still a kindness. Nothing cited and the answer
+ * was built from tools, and there is nothing to show.
+ */
+describe('ChatMessageItem — the citation block (CH-4)', () => {
+  const LEAD = {
+    n: 1,
+    slug: 'tele-landowner-guide',
+    kind: 'document',
+    title: 'TELE — talking to landowners',
+    href: '/library/tele-landowner-guide',
+    snippet: 'Engaging landowners about their woodland.',
+    cited: false,
+  }
+  const CITED = { ...LEAD, slug: 'land-loss', kind: 'wiki', title: 'Land loss', href: '/wiki/land-loss', cited: true }
+  const PROPOSAL = {
+    id: 'w1',
+    tool: 'create_working_set',
+    kind: 'write' as const,
+    status: 'proposed' as const,
+    summary: 'Create a working set “Energy burden”',
+  }
+
+  it('says where a cited answer came from, tools or no tools', () => {
+    const plain = mountIt({ ...BASE, citations: [CITED] })
+    expect(plain.get('[data-testid="chat-citations"]').text()).toContain('Where this came from')
+    plain.unmount()
+
+    const withTools = mountIt({ ...BASE, citations: [CITED], toolCalls: [PROPOSAL] })
+    expect(withTools.get('[data-testid="chat-citations"]').text()).toContain('Where this came from')
+    withTools.unmount()
+  })
+
+  it('shows nothing under a tool-built answer that cited no excerpt', () => {
+    const w = mountIt({
+      ...BASE,
+      text: 'Proposed **Energy burden** with all four datasets and their map layers.',
+      citations: [LEAD, { ...LEAD, n: 2, slug: 'tele-handbook', title: 'TELE handbook' }],
+      toolCalls: [PROPOSAL],
+    })
+    expect(w.find('[data-testid="chat-citations"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Related material')
+    expect(w.text()).not.toContain('TELE')
+    w.unmount()
+  })
+
+  it('shows nothing when a read found nothing the answer used either', () => {
+    const w = mountIt({
+      ...BASE,
+      citations: [LEAD],
+      toolCalls: [{ id: 'r1', tool: 'search_library', kind: 'read', status: 'done', summary: 'Searched the library · 3 results' }],
+    })
+    expect(w.find('[data-testid="chat-citations"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('still offers leads under an answer that had no tools to work from', () => {
+    const w = mountIt({ ...BASE, text: 'The library does not cover that.', citations: [LEAD] })
+    const block = w.get('[data-testid="chat-citations"]')
+    expect(block.text()).toContain('Related material')
+    expect(block.text()).toContain('TELE — talking to landowners')
+    w.unmount()
+  })
+
+  it('shows a page a tool opened and the answer then cited', () => {
+    const w = mountIt({
+      ...BASE,
+      citations: [
+        {
+          n: 1,
+          slug: 'farmers.gov',
+          kind: 'web',
+          title: 'Heirs Property Relending Program',
+          href: 'https://www.farmers.gov/heirs',
+          url: 'https://www.farmers.gov/heirs',
+          snippet: 'Loans.',
+          cited: true,
+        },
+      ],
+      toolCalls: [{ id: 'r1', tool: 'fetch_page', kind: 'read', status: 'done', summary: 'Read farmers.gov' }],
+    })
+    expect(w.get('[data-testid="chat-citations"]').text()).toContain('Where this came from')
+    w.unmount()
+  })
+})

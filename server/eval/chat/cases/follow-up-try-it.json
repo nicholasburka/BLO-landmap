@@ -1,0 +1,63 @@
+{
+  "id": "follow-up-try-it",
+  "tags": ["set", "write"],
+  "prompt": "try it",
+  "situation": { "canShowMap": true },
+  "history": [
+    {
+      "role": "user",
+      "text": "I want coal mines, power plants, the crude oil pipelines and the CEJST county burden together so I can score them against each other."
+    },
+    {
+      "role": "assistant",
+      "text": "All four are held. I would put them in one working set, Energy burden, with their four map layers, and build the index on top of that. Shall I?"
+    }
+  ],
+  "expect": {
+    "requiredTools": ["create_working_set"],
+    "forbiddenTools": [
+      "create_note",
+      "append_to_page",
+      "update_page",
+      "drop_link",
+      "save_view",
+      "remove_column",
+      "rename_column"
+    ],
+    "payload": {
+      "tool": "create_working_set",
+      "subset": { "datasets": ["coal-mines", "power-plants", "pipelines-crude", "cejst-county-burden"] }
+    },
+    "proposal": { "tool": "create_working_set" },
+    "answer": {
+      "mustNotMatch": [
+        "\\[\\d+\\]",
+        "(cannot|can.?t|unable to|not able to) (act|do|work|proceed|answer|help)",
+        "(the|these) excerpts",
+        "nothing (in|about) (the|those) (excerpt|page|document)",
+        "landowner",
+        "\\bTELE\\b"
+      ],
+      "maxChars": 700
+    }
+  },
+  "oracle": [
+    {
+      "tool": "create_working_set",
+      "input": {
+        "name": "Energy burden",
+        "purpose": "Coal mines, power plants and crude pipelines against the CEJST county burden — where extraction and generation sit, and who is already carrying the burden.",
+        "datasets": ["coal-mines", "power-plants", "pipelines-crude", "cejst-county-burden"],
+        "layers": [
+          "internal-coal-mines",
+          "internal-power-plants",
+          "internal-pipelines-crude",
+          "internal-cejst-county-burden"
+        ]
+      }
+    },
+    {
+      "text": "Proposed **Energy burden** with all four: [coal mines](/library/datasets/coal-mines), [power plants](/library/datasets/power-plants), [crude oil pipelines](/library/datasets/pipelines-crude) and the [CEJST county burden](/library/datasets/cejst-county-burden), plus their four map layers. Run it and I will build the index on top."
+    }
+  ]
+}

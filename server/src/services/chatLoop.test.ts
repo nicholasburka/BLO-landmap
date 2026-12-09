@@ -29,7 +29,7 @@ process.env.SESSION_HMAC_SECRET = process.env.SESSION_HMAC_SECRET || 'test-secre
 const { initLibraryDb, closeLibraryDb, libraryQuery } = await import('./libraryDb.js')
 const { initLibraryBucket, closeLibraryBucket } = await import('./libraryBucket.js')
 const { reindexCatalog, getCatalogEntry } = await import('./libraryCatalog.js')
-const { buildKbIndex, clearKbIndex } = await import('./kbSearch.js')
+const { buildKbIndex, clearKbIndex, selectContext } = await import('./kbSearch.js')
 const { createChat, appendMessage, listMessages, contextMessages } = await import('./libraryChat.js')
 const {
   chatTools,
@@ -65,6 +65,10 @@ const {
   proposedReference,
   MAX_OUTSIDE_CALLS_PER_TURN,
   OUTSIDE_TOOLS,
+  isFollowUp,
+  previousTurnChunks,
+  excerptsForTurn,
+  FOLLOW_UP_MAX_WORDS,
 } = await import('./chatLoop.js')
 const { withFallback, resetModelConfig, FINISH_WHEN_CALLS_LEFT, FINISH_WHEN_ROUNDS_LEFT } = await import(
   './modelConfig.js'
@@ -224,6 +228,146 @@ describe('the system prompt and the summaries', () => {
 
   it('is the same honesty line Ask shows', () => {
     expect(MODEL_UNAVAILABLE).toBe(ASK_MODEL_UNAVAILABLE)
+  })
+
+  it('lets a tool result stand on its own and asks for no citation rather than an unrelated one (CH-4)', () => {
+    const prompt = buildChatSystemPrompt()
+    // Rule 1: the excerpts are material, not a fence.
+    expect(prompt).toMatch(/a tool result stands on its own/i)
+    expect(prompt).toMatch(/ignored rather than refused over/i)
+    // Rule 2: a tool result needs no number, and no number beats a wrong one.
+    expect(prompt).toMatch(/needs no citation/i)
+    expect(prompt).toMatch(/cite nothing/i)
+    expect(prompt).toMatch(/an unrelated number is worse than no number/i)
+    // And the P16-15/P16-27 gap-note calibration in rule 3 is untouched.
+    expect(prompt).toMatch(/A gap is the library not holding the SUBJECT they asked about/)
+    expect(prompt).toMatch(/Not gaps: a column a table lacks, a source that would not answer, a map question you answered/)
+  })
+})
+
+// --- Follow-ups (CH-4) ---------------------------------------------------------
+
+/**
+ * CH-4: "try it" is not a question, so it is not retrieved for.
+ *
+ * The transcript: somebody said "try it" to a proposal, retrieval scored those
+ * two words and handed back landowner-engagement PDF pages, and the model
+ * refused to act "from the excerpts" and then cited a TELE page on every
+ * bullet of an answer built from tool results.
+ */
+describe('a follow-up', () => {
+  /** A citation in the shape `sourcesFor` stores one, for a real chunk. */
+  const citationFor = (chunk: { slug: string; kind: string; title: string; heading?: string; href: string; text: string }, n = 1) => ({
+    n,
+    slug: chunk.slug,
+    kind: chunk.kind,
+    title: chunk.heading ? `${chunk.title} › ${chunk.heading}` : chunk.title,
+    href: chunk.href,
+    snippet: chunk.text.slice(0, 80),
+    cited: true,
+  })
+
+  const answerCiting = (citations: ReturnType<typeof citationFor>[]) => {
+    const at = new Date().toISOString()
+    return [
+      { id: 1, chatId: 1, role: 'user' as const, text: 'can you put those four datasets in a working set?', toolCalls: [], citations: [], meta: {}, createdAt: at },
+      { id: 2, chatId: 1, role: 'assistant' as const, text: 'I can. Shall I name it "Energy burden"?', toolCalls: [], citations, meta: {}, createdAt: at },
+    ]
+  }
+
+  it('recognises the short and the deictic, and leaves a real question alone', () => {
+    for (const yes of ['try it', 'yes', 'ok', 'sure', 'please', 'go ahead', 'go ahead and do it', 'do it', 'that one', 'Try it!', '  yep  ', 'the second one']) {
+      expect(isFollowUp(yes), yes).toBe(true)
+    }
+    // Short AND nothing but deictic words: every token points back at the
+    // turn before it.
+    expect(isFollowUp('do the second one')).toBe(true)
+    expect(isFollowUp('yes please')).toBe(true)
+    // Short is not enough. These name something — a place, a subject, a
+    // county — so the library may hold the answer and must be searched.
+    for (const no of [
+      'how many in Macon?',
+      'broadband in Georgia',
+      'Shelby County',
+      'and the parcels?',
+      'what counties have the best infrastructure?',
+      'how many organizations are based in Georgia?',
+      'go ahead and do it for the nine southeastern states as well',
+      'try it with broadband, hospitals and the school table instead',
+    ]) {
+      expect(isFollowUp(no), no).toBe(false)
+    }
+    // The threshold is the one the rule names, so a change to it is deliberate.
+    expect(FOLLOW_UP_MAX_WORDS).toBe(6)
+    // Five deictic words pass; six of anything does not.
+    expect(isFollowUp('yes please do that one')).toBe(true)
+    expect(isFollowUp('yes please do that one now')).toBe(false)
+  })
+
+  it('rebuilds the previous turn’s excerpts from what that turn cited', () => {
+    const wiki = index.chunks.find(c => c.slug === 'land-loss')!
+    const rebuilt = previousTurnChunks(index, answerCiting([citationFor(wiki)]))
+    expect(rebuilt.map(c => c.id)).toEqual([wiki.id])
+  })
+
+  it('reuses them instead of retrieving on the follow-up’s own words', () => {
+    const wiki = index.chunks.find(c => c.slug === 'land-loss')!
+    const history = answerCiting([citationFor(wiki)])
+    // Whatever retrieval on "try that one" would come back with, it is not
+    // the wiki page — so a wiki chunk here can only have been inherited.
+    expect(selectContext(index, 'try that one').chunks.some(c => c.slug === 'land-loss')).toBe(false)
+
+    const reused = excerptsForTurn(index, 'try that one', history)
+    expect(reused.reused).toBe(true)
+    expect(reused.chunks.map(c => c.slug)).toEqual(['land-loss'])
+  })
+
+  it('retrieves for a question, even with the same turn behind it', () => {
+    const wiki = index.chunks.find(c => c.slug === 'land-loss')!
+    const history = answerCiting([citationFor(wiki)])
+    const fresh = excerptsForTurn(index, 'who is in the organizations table?', history)
+    expect(fresh.reused).toBe(false)
+    expect(fresh.chunks.some(c => c.slug === 'organizations')).toBe(true)
+  })
+
+  it('retrieves on the first message of a thread, deictic or not', () => {
+    const fresh = excerptsForTurn(index, 'try that one', [])
+    expect(fresh.reused).toBe(false)
+    expect(fresh.chunks).toEqual(selectContext(index, 'try that one').chunks)
+  })
+
+  it('proceeds with NO excerpts rather than fresh ones when nothing can be rebuilt', () => {
+    const at = new Date().toISOString()
+    const base = { chatId: 1, toolCalls: [], citations: [], meta: {}, createdAt: at }
+    // An answer that cited nothing, and an answer whose only citation was a
+    // page fetched from the web — never an excerpt, and no copy of it here.
+    const cited: never[] = []
+    const web = [{ n: 1, slug: 'usda.gov', kind: 'web', title: 'Heirs loans', href: 'https://usda.gov/x', url: 'https://usda.gov/x', snippet: 'A page.', cited: true }]
+    for (const citations of [cited, web]) {
+      const history = [
+        { ...base, id: 1, role: 'user' as const, text: 'land loss in the delta?' },
+        { ...base, id: 2, role: 'assistant' as const, text: 'Here is what I found.', citations },
+      ]
+      const reused = excerptsForTurn(index, 'try it', history)
+      expect(reused.reused).toBe(true)
+      expect(reused.chunks).toEqual([])
+    }
+  })
+
+  it('sends the previous turn’s excerpts to the model and never the follow-up’s own', async () => {
+    const wiki = index.chunks.find(c => c.slug === 'land-loss')!
+    const history = answerCiting([citationFor(wiki)])
+    const { client, calls } = fakeModelClient(textTurn('Proposing it now.'))
+    await runTurn('try that one', client, history)
+    // The LAST user turn is the question and its excerpts; `userTextOf` reads
+    // the first, which here is the history's own.
+    const turns = calls[0].messages.filter(m => m.role === 'user')
+    const asked = turns[turns.length - 1].role === 'user' ? (turns[turns.length - 1] as { text: string }).text : ''
+    expect(asked).toContain(wiki.text)
+    // The organizations table is what retrieval on these words would have found.
+    expect(asked).not.toContain('one row each')
+    // One excerpt, numbered from 1 — the numbering restarts, as the rule says.
+    expect(asked.match(/^\[\d+\] /gm)).toHaveLength(1)
   })
 })
 
