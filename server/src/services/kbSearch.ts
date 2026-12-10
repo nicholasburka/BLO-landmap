@@ -143,7 +143,9 @@ export interface KbChunk {
   text: string
   /** In-app link for the source list (external URL for link entries). */
   href: string
-  /** `internal-<slug>` when the entry powers a map layer, else null. */
+  /** `internal-<slug>` when the entry powers a map layer, else null. On a ROW
+   *  chunk it is the layer of the TABLE the row lives in (CH-2), by the same
+   *  rule — a row is a feature of that layer, never a layer of its own. */
   layerId: string | null
   /** Row chunks only (P16-24): the table the row lives in, so every surface
    *  that shows the hit can name it. A row's own `slug` is `<dataset>#<key>`,
@@ -335,6 +337,7 @@ function makeRowChunk(
   title: string,
   key: string,
   snippet: string,
+  layerId: string | null,
 ): KbChunk {
   const bodyTerms = tokenise(snippet)
   const titleTerms = tokenise(title)
@@ -348,9 +351,13 @@ function makeRowChunk(
     source: 'row',
     text: snippet,
     href: rowHref(entry.slug, key),
-    // A row is one feature, not a layer. The dataset's layer is reached from
-    // the dataset, which the hit names.
-    layerId: null,
+    // CH-2: the TABLE's layer, not a layer of the row's own \u2014 a row is one
+    // feature. It rides on the hit because the two facts a reader needs are
+    // "this organisation is a row in the organizations table" and "that table
+    // draws on the map", and making the second a separate lookup is what made
+    // a model open a dataset and still not know it had a layer. Null when the
+    // table draws nothing, which is the same answer the entry's own chunks give.
+    layerId,
     dataset: { slug: entry.slug, title: entry.title },
     tf,
     titleTerms: new Set(titleTerms),
@@ -362,7 +369,12 @@ function makeRowChunk(
  *  header here — this is the one place that holds both the declaration and the
  *  parse — and a declaration that names nothing real is said out loud rather
  *  than quietly indexing blanks. */
-function rowChunks(entry: CatalogEntryRow, parsed: ParsedDataset, block: RowSearchBlock): KbChunk[] {
+function rowChunks(
+  entry: CatalogEntryRow,
+  parsed: ParsedDataset,
+  block: RowSearchBlock,
+  layerId: string | null,
+): KbChunk[] {
   const columns = new Set(parsed.columns.map(c => c.name))
   if (!columns.has(block.titleColumn)) {
     console.warn(
@@ -400,7 +412,7 @@ function rowChunks(entry: CatalogEntryRow, parsed: ParsedDataset, block: RowSear
       .filter(Boolean)
       .join(' · ')
       .slice(0, ROW_MAX_CHARS)
-    chunks.push(makeRowChunk(entry, index, title, key, snippet))
+    chunks.push(makeRowChunk(entry, index, title, key, snippet, layerId))
   }
   return chunks
 }
@@ -721,7 +733,7 @@ export async function buildKbIndex(): Promise<KbIndex> {
             schemaBySlug.set(entry.slug, chunk)
           }
           if (rowSearch) {
-            const rows = rowChunks(entry, parsed, rowSearch)
+            const rows = rowChunks(entry, parsed, rowSearch, layerId)
             chunks.push(...rows)
             counts.rows += rows.length
           }

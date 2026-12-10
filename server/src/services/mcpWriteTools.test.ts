@@ -713,6 +713,151 @@ describe('making and changing a working set (P14-6)', () => {
 })
 
 /**
+ * CH-3 — a working set adopts its datasets' layers.
+ *
+ * The set the transcript made named four datasets and held ZERO layers, so
+ * `build_index` had nothing to run on and the map showed nothing. Real
+ * datasets with real layer blocks here, through a real reindex: adoption has
+ * to agree with `listInternalLayers` or it would hand `build_index` an id the
+ * layer service does not serve.
+ */
+describe('a working set adopts a dataset’s layer (CH-3)', () => {
+  /** Two drawable datasets and one that draws nothing — the three cases
+   *  adoption has to tell apart. */
+  async function seedDrawableDatasets(): Promise<void> {
+    fake.seed('library/datasets/broadband-county/broadband.csv', 'GEOID,pct\n47157,88.2\n01001,71.0\n')
+    fake.seed(
+      'library/datasets/broadband-county/meta.json',
+      JSON.stringify({
+        title: 'Broadband availability',
+        category: 'infrastructure',
+        status: 'published',
+        tags: [],
+        layer: { geometry: 'county', geoKey: 'GEOID', valueKey: 'pct', name: 'Fixed broadband at 100/20' },
+      }),
+    )
+    fake.seed('library/datasets/hospitals/hospitals.csv', 'NAME,lat,lng\nBaptist,35.1,-90.0\n')
+    fake.seed(
+      'library/datasets/hospitals/meta.json',
+      JSON.stringify({
+        title: 'Hospitals (HIFLD)',
+        category: 'health',
+        status: 'published',
+        tags: [],
+        layer: { geometry: 'point', latKey: 'lat', lngKey: 'lng', labelKey: 'NAME', name: 'Hospitals (HIFLD)' },
+      }),
+    )
+    await reindexCatalog()
+  }
+
+  beforeEach(seedDrawableDatasets)
+
+  it('brings in a layer for every dataset that draws, and says which', async () => {
+    const made: any = await run('create_working_set', {
+      name: 'Infrastructure',
+      datasets: ['broadband-county', 'hospitals', 'orgs'],
+    })
+    // `orgs` has no layer block, so nothing is invented for it.
+    expect(made.adoptedLayers).toEqual(['internal-broadband-county', 'internal-hospitals'])
+    expect((await getWorkingSet(made.slug))?.layers).toEqual([
+      'internal-broadband-county',
+      'internal-hospitals',
+    ])
+  })
+
+  it('adopts nothing when the caller decided the layers itself', async () => {
+    const made: any = await run('create_working_set', {
+      name: 'Infrastructure',
+      datasets: ['broadband-county', 'hospitals'],
+      layers: ['pct_Black'],
+    })
+    expect(made.adoptedLayers).toEqual([])
+    expect((await getWorkingSet(made.slug))?.layers).toEqual(['pct_Black'])
+  })
+
+  it('takes a layer in with a dataset that is added', async () => {
+    const made: any = await run('create_working_set', { name: 'Infrastructure', datasets: ['broadband-county'] })
+    const changed: any = await run('set_working_set_datasets', {
+      workingSet: made.slug,
+      datasets: ['broadband-county', 'hospitals'],
+    })
+    expect(changed.adoptedLayers).toEqual(['internal-hospitals'])
+    expect(changed.removedLayers).toEqual([])
+    expect(changed.layers).toEqual(['internal-broadband-county', 'internal-hospitals'])
+  })
+
+  it('lets a layer go out with the dataset it came in with', async () => {
+    const made: any = await run('create_working_set', {
+      name: 'Infrastructure',
+      datasets: ['broadband-county', 'hospitals'],
+    })
+    const changed: any = await run('set_working_set_datasets', {
+      workingSet: made.slug,
+      datasets: ['broadband-county'],
+    })
+    expect(changed.removedLayers).toEqual(['internal-hospitals'])
+    expect(changed.adoptedLayers).toEqual([])
+    expect((await getWorkingSet(made.slug))?.layers).toEqual(['internal-broadband-county'])
+  })
+
+  it('never removes a layer the caller added by hand', async () => {
+    // The honest rule: `internal-<slug>` leaves only when `<slug>` just left
+    // the datasets. `pct_Black` and a held layer whose dataset was never a
+    // member are both somebody's choice, and neither is traceable to a
+    // dataset that departed.
+    const made: any = await run('create_working_set', {
+      name: 'Infrastructure',
+      datasets: ['broadband-county'],
+      layers: ['pct_Black', 'internal-hospitals'],
+    })
+    const changed: any = await run('set_working_set_datasets', {
+      workingSet: made.slug,
+      datasets: ['orgs'],
+    })
+    expect(changed.removedLayers).toEqual([])
+    expect(changed.layers).toEqual(['pct_Black', 'internal-hospitals'])
+  })
+
+  it('adopts a dataset’s own layer and never its measures', async () => {
+    fake.seed(
+      'library/datasets/broadband-county/meta.json',
+      JSON.stringify({
+        title: 'Broadband availability',
+        category: 'infrastructure',
+        status: 'published',
+        tags: [],
+        layer: {
+          geometry: 'county',
+          geoKey: 'GEOID',
+          valueKey: 'pct',
+          name: 'Fixed broadband at 100/20',
+          measures: [{ valueKey: 'pct', name: 'Same column, as a measure' }],
+        },
+      }),
+    )
+    await reindexCatalog()
+    const made: any = await run('create_working_set', { name: 'Infrastructure', datasets: ['broadband-county'] })
+    // The measure is reachable through list_layers and build_index takes it;
+    // a set that silently grew a second layer per column would be a layer
+    // list nobody chose.
+    expect(made.adoptedLayers).toEqual(['internal-broadband-county'])
+  })
+
+  it('records what it adopted on the audit row', async () => {
+    const made: any = await run('create_working_set', { name: 'Infrastructure', datasets: ['broadband-county'] })
+    const rows = await auditRows('workingset.create')
+    expect(rows.at(-1)?.target).toBe(made.slug)
+    expect(rows.at(-1)?.detail.adoptedLayers).toEqual(['internal-broadband-county'])
+  })
+
+  it('says so in both tool descriptions', () => {
+    expect(tool('create_working_set').description).toMatch(/adoptedLayers/)
+    expect(tool('create_working_set').description).toMatch(/LEAVE "layers" OUT/)
+    expect(tool('set_working_set_datasets').description).toMatch(/removedLayers/)
+  })
+})
+
+/**
  * P16-27 — `tags` takes the string the model passes.
  *
  * `create_note` was refused 17 times in 168 attempts on the 2026-11-28 eval

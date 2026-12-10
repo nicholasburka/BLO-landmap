@@ -9,7 +9,7 @@ import {
   WIKI_SLUG,
 } from './libraryCatalog.js'
 import { createLinkEntry } from './libraryLinks.js'
-import { listInternalLayers } from './internalLayers.js'
+import { listInternalLayers, isDerivedLayerSlug, INTERNAL_LAYER_ID_PREFIX } from './internalLayers.js'
 import {
   renameDerivedColumn,
   removeDerivedColumn,
@@ -601,6 +601,42 @@ async function renameColumn(args: Record<string, any>, ctx: McpToolContext) {
 }
 
 /**
+ * Which of these dataset slugs DRAW, as their layer ids (CH-3).
+ *
+ * The set the transcript made named four datasets and held zero layers, so
+ * `build_index` had nothing to run on and `get_working_set` reported an empty
+ * map. A dataset that draws has exactly one primary layer id —
+ * `internal-<slug>` — and it is the same string on every surface, so adopting
+ * it is a lookup rather than a decision.
+ *
+ * Only the PRIMARY layer: a dataset's measures (`internal-<slug>~<column>`)
+ * are reachable from it through `list_layers` and `build_index` takes any of
+ * them, and adding twenty-two CEJST measures to a set because somebody named
+ * CEJST would be a layer list nobody chose.
+ *
+ * Returned in the datasets' own order, so a set's layer list reads in the
+ * order its member list does.
+ */
+async function adoptableLayers(datasets: string[]): Promise<string[]> {
+  if (!datasets.length) return []
+  const held = await listInternalLayers().catch(err => {
+    // A manifest that cannot be read must not lose the set: the datasets are
+    // what the caller asked for, and the layers are a convenience on top.
+    console.error('[mcp] the held layers could not be listed, so none were adopted:', (err as Error)?.message || err)
+    return []
+  })
+  // Primary layers only: a slug with a `~` in it is a measure or a
+  // composite, which belongs to something else already in the list.
+  const drawn = new Set(held.filter(layer => !isDerivedLayerSlug(layer.slug)).map(layer => layer.id))
+  const out: string[] = []
+  for (const slug of datasets) {
+    const id = `${INTERNAL_LAYER_ID_PREFIX}${slug}`
+    if (drawn.has(id) && !out.includes(id)) out.push(id)
+  }
+  return out
+}
+
+/**
  * Make a working set (P14-6).
  *
  * The gap this closes is not only chat's. `PUT /api/working-sets/:slug` has
@@ -616,11 +652,19 @@ async function renameColumn(args: Record<string, any>, ctx: McpToolContext) {
 async function createSet(args: Record<string, any>, ctx: McpToolContext) {
   requireLibrary()
   const name = String(args.name).trim()
+  const datasets = Array.isArray(args.datasets) ? args.datasets.map(String) : []
+  // CH-3: the caller's own layer list wins whenever there is one. Passing
+  // `layers` is a decision about what the set draws, and a server that added
+  // to it would be overruling the person who made it; passing none is not a
+  // decision, and the old reading of it — "a set with no layers" — is what
+  // left the transcript's four county tables invisible to every analysis tool.
+  const named = Array.isArray(args.layers) ? args.layers.map(String) : null
+  const adopted = named === null ? await adoptableLayers(datasets) : []
   const made = await createWorkingSet({
     name,
     purpose: args.purpose ? String(args.purpose).trim() : '',
-    datasets: Array.isArray(args.datasets) ? args.datasets.map(String) : [],
-    layers: Array.isArray(args.layers) ? args.layers.map(String) : [],
+    datasets,
+    layers: named ?? adopted,
     savedBy: ctx.user?.username ?? 'unknown',
     savedById: ctx.user?.id ?? null,
   })
@@ -629,9 +673,19 @@ async function createSet(args: Record<string, any>, ctx: McpToolContext) {
   }
   auditWrite(ctx, 'workingset.create', made.slug, {
     name: made.name,
-    datasets: Array.isArray(args.datasets) ? args.datasets.length : 0,
+    datasets: datasets.length,
+    ...(adopted.length ? { adoptedLayers: adopted } : {}),
   })
-  return { slug: made.slug, name: made.name, href: `/sets/${made.slug}` }
+  return {
+    slug: made.slug,
+    name: made.name,
+    datasets,
+    layers: named ?? adopted,
+    /** The layers taken on from the datasets named, because the caller named
+     *  none of its own. Empty when `layers` was passed explicitly. */
+    adoptedLayers: adopted,
+    href: `/sets/${made.slug}`,
+  }
 }
 
 /**
@@ -649,15 +703,46 @@ async function setSetDatasets(args: Record<string, any>, ctx: McpToolContext) {
   const before = await getWorkingSet(slug)
   if (!before) throw new McpToolError(`No working set with the slug "${slug}".`)
   const datasets = Array.isArray(args.datasets) ? args.datasets.map(String) : []
-  const after = await updateWorkingSet(slug, { datasets })
+  const added = datasets.filter(d => !before.datasets.includes(d))
+  const dropped = before.datasets.filter(d => !datasets.includes(d))
+
+  /**
+   * CH-3: the layers follow the datasets, and nothing a person chose is lost.
+   *
+   * The honest rule, and the simplest one that is honest: `internal-<slug>` is
+   * removed only when `<slug>` was just dropped from the datasets. A layer the
+   * caller added by hand earlier is kept — it is not traceable to a dataset
+   * that left, so there is no evidence it was ever adopted, and guessing would
+   * silently delete somebody's choice. The cost is the other way round: a
+   * layer that WAS adopted and whose dataset is removed in the same call
+   * leaves with it, which is what the rule is for.
+   */
+  const adopted = (await adoptableLayers(added)).filter(id => !before.layers.includes(id))
+  const removedLayers = dropped
+    .map(d => `${INTERNAL_LAYER_ID_PREFIX}${d}`)
+    .filter(id => before.layers.includes(id))
+  const layers = [...before.layers.filter(id => !removedLayers.includes(id)), ...adopted]
+
+  const after = await updateWorkingSet(slug, { datasets, layers })
   if (!after) throw new McpToolError(`No working set with the slug "${slug}".`)
-  auditWrite(ctx, 'workingset.datasets', slug, { was: before.datasets.length, now: after.datasets.length })
+  auditWrite(ctx, 'workingset.datasets', slug, {
+    was: before.datasets.length,
+    now: after.datasets.length,
+    ...(adopted.length ? { adoptedLayers: adopted } : {}),
+    ...(removedLayers.length ? { removedLayers } : {}),
+  })
   return {
     slug,
     name: after.title,
     datasets: after.datasets,
-    added: after.datasets.filter(d => !before.datasets.includes(d)),
-    removed: before.datasets.filter(d => !after.datasets.includes(d)),
+    added,
+    removed: dropped,
+    layers: after.layers,
+    /** The layers taken on because their dataset was just added. */
+    adoptedLayers: adopted,
+    /** The layers let go because their dataset was just dropped. A layer the
+     *  caller added by hand is never in here. */
+    removedLayers,
     href: `/sets/${slug}`,
   }
 }
@@ -871,7 +956,7 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
         .trim()
         .min(1)
         .max(90)
-        .describe('The layer to measure distances TO — a point or line layer id from list_layers (internal-<slug>), or the bare dataset slug. Must be one the working set names.'),
+        .describe('The layer to measure distances TO — a point or line layer id from list_layers ("internal-<slug>"), or the bare dataset slug. list_layers marks these "scoreable": false precisely because distance, not weighting, is what they answer. Must be one the working set names.'),
       from: z
         .string()
         .trim()
@@ -893,7 +978,7 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
     name: 'create_working_set',
     title: 'Create a working set',
     description:
-      'Make a working set: a named group of the library\'s datasets and map layers that analysis then runs over. This is the FIRST step of "build me a set for the Delta and index it" — build_index, measure_proximity and the county table all take a set that already exists, so without this there is nothing for them to run on. Every dataset is a catalog slug from search_library; every layer is a public layer id from list_layers or an internal one (internal-<slug>). The set opens at /sets/<slug>. Two sets named the same thing are two sets: the server owns the slug and never overwrites one.',
+      'Make a working set: a named group of the library\'s datasets and map layers that analysis then runs over. This is the FIRST step of "build me a set for the Delta and index it" — build_index, measure_proximity and the county table all take a set that already exists, so without this there is nothing for them to run on. Every dataset is a catalog slug from search_library. LEAVE "layers" OUT and every dataset that draws brings its own layer in with it — the result says which, as "adoptedLayers" — so a set named by its datasets is ready for build_index without a second call. Pass "layers" only to decide the list yourself; then nothing is adopted and the list is exactly what you sent. A layer id is a public one from list_layers (pct_Black) or a held one: "internal-<slug>" for a dataset\'s own layer, "internal-<slug>~<column>" for one of its measures. The set opens at /sets/<slug>. Two sets named the same thing are two sets: the server owns the slug and never overwrites one.',
     inputSchema: {
       name: z
         .string()
@@ -916,7 +1001,7 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
         .array(z.string().trim().min(1).max(90))
         .max(WORKING_SET_LAYERS_MAX)
         .optional()
-        .describe('Map layer ids: a public one from list_layers (pct_Black) or an internal one (internal-<slug>).'),
+        .describe('Map layer ids, when you want to decide them rather than let the datasets bring theirs: a public one from list_layers (pct_Black) or a held one (internal-<slug>, or internal-<slug>~<column> for a measure). Omit it to adopt the datasets\' own layers.'),
     },
     write: true,
     run: createSet,
@@ -925,7 +1010,7 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
     name: 'set_working_set_datasets',
     title: 'Change what a working set holds',
     description:
-      "Replace the list of datasets a working set holds. This REPLACES rather than adds, so call get_working_set first and send the whole list you want: the ones to keep plus the ones to add, or the ones to keep minus the one to drop. Derived columns are untouched — an eleventh dataset does not discard an index or a proximity column already computed on the set. Nothing is deleted from the library; this only changes which of it this set names.",
+      "Replace the list of datasets a working set holds. This REPLACES rather than adds, so call get_working_set first and send the whole list you want: the ones to keep plus the ones to add, or the ones to keep minus the one to drop. The layers follow: a dataset you ADD brings its own layer in (\"adoptedLayers\" in the result), and a dataset you DROP takes its layer out (\"removedLayers\"). A layer somebody added by hand is never removed — only a layer whose dataset just left. Derived columns are untouched — an eleventh dataset does not discard an index or a proximity column already computed on the set. Nothing is deleted from the library; this only changes which of it this set names.",
     inputSchema: {
       workingSet: z.string().trim().min(1).max(80).describe('Slug of the set to change.'),
       datasets: z
@@ -972,7 +1057,7 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
               .trim()
               .min(1)
               .max(90)
-              .describe('A public map layer id from list_layers (pct_Black) or an internal one (internal-<slug>). Must be one the working set names.'),
+              .describe('A public map layer id from list_layers (pct_Black) or a held one: internal-<slug> for a dataset\'s own county layer, internal-<slug>~<column> for one of its measures or for another set column. Must be one the working set names.'),
             weight: z.number().positive().max(100).describe('How much this layer counts, relative to the others.'),
             direction: z
               .enum(['higher_better', 'lower_better'])

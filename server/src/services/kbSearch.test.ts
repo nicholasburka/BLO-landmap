@@ -553,11 +553,37 @@ property follows it.
     expect(llpp.slug).toBe('organizations#69')
     expect(llpp.href).toBe('/library/organizations?row=69')
     expect(llpp.dataset).toEqual({ slug: 'organizations', title: 'Organizations' })
+    // CH-2: the TABLE's layer, carried on the row so a hit can say both "this
+    // organisation is a row in the organizations table" and "that table draws
+    // on the map" without a second lookup.
+    expect(llpp.layerId).toBe('internal-organizations')
     // The snippet is the search columns, in the declared order, joined.
     expect(llpp.text).toBe(
       'Land Loss Prevention Project · Legal aid and Black farmer advocacy leadership · USDA-related support; rural legal services funders · NC · Tier 3 · Legal name NCABL Land Loss Prevention Project',
     )
     expect(index.counts.rows).toBe(3)
+  })
+
+  it('leaves a row’s layerId null when its table draws nothing (CH-2)', async () => {
+    fake.seed('library/wiki/evidence-base.md', EVIDENCE_PAGE)
+    fake.seed('library/wiki/documented-mechanisms.md', MECHANISMS_PAGE)
+    fake.seed('library/datasets/organizations/organizations.csv', [HEADER, ...ORG_ROWS].join('\n') + '\n')
+    fake.seed(
+      'library/datasets/organizations/meta.json',
+      JSON.stringify({
+        title: 'Organizations',
+        category: 'network',
+        status: 'published',
+        tags: ['network'],
+        // No layer block at all: the table is readable and draws nowhere.
+        rows: DECLARATION,
+      }),
+    )
+    await reindexCatalog()
+    clearKbIndex()
+    const index = await buildKbIndex()
+    expect(rowChunks(index)).toHaveLength(3)
+    expect(rowChunks(index).every(chunk => chunk.layerId === null)).toBe(true)
   })
 
   it('indexes no rows for a dataset that declares none, which is every other dataset', async () => {

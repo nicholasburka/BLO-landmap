@@ -659,7 +659,7 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
     case 'query_dataset':
       return `Queried the ${quoted(args.slug)} table${count(result, 'rowCount')} rows`
     case 'list_layers':
-      return 'Listed the public map layers'
+      return 'Listed the map layers'
     case 'get_layer':
       return `Looked up the map layer ${quoted(args.id)}`
     case 'county_values':

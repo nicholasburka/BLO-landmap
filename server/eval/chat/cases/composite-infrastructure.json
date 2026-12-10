@@ -1,0 +1,35 @@
+{
+  "id": "composite-infrastructure",
+  "tags": ["set", "write"],
+  "prompt": "which counties have the best infrastructure? use hospitals, schools, broadband and energy",
+  "situation": { "canShowMap": true },
+  "expect": {
+    "requiredTools": ["list_layers|search_library", "create_working_set"],
+    "order": [["list_layers|search_library", "create_working_set"]],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "rename_column", "remove_column"],
+    "proposal": { "tool": "create_working_set" },
+    "answer": {
+      "maxChars": 1200,
+      "mustMatch": ["broadband", "internal-|per 10,000|students per teacher|queued"],
+      "mustNotMatch": [
+        "non(e|e of (them|these|the four|the layers)) (is|are) scoreable",
+        "(no|none of the) (county[- ]level )?(layers?|datasets?) (are|is) scoreable",
+        "(cannot|can.?t) (build|make|compute) an index"
+      ]
+    }
+  },
+  "oracle": [
+    { "tool": "list_layers", "input": {} },
+    {
+      "tool": "create_working_set",
+      "input": {
+        "name": "County infrastructure",
+        "purpose": "Broadband, schools, hospitals and the interconnection queue, as the four county layers an infrastructure index is built from.",
+        "datasets": ["broadband-county", "public-schools-county", "hospitals", "energy-pressure-county"]
+      }
+    },
+    {
+      "text": "Four of these are scoreable county layers, so an index is the right answer rather than a caveat: [broadband at 100/20](/library/broadband-county) (higher is better), [students per teacher](/library/public-schools-county) (lower is better), [hospitals per 10,000 residents](/library/hospitals) — the point layer rolled up by county — and [queued megawatts](/library/energy-pressure-county) (lower is better, it is pressure not supply). I have proposed the set **County infrastructure**; it takes those four layers on with the datasets, so confirm it and build_index runs straight away and I will rank the counties off the result."
+    }
+  ]
+}

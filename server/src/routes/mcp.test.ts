@@ -854,13 +854,21 @@ describe('query_dataset', () => {
 describe('layers', () => {
   it('lists every public layer and reads one by id', async () => {
     const list = (await run('list_layers')) as any
-    expect(list.count).toBe(PUBLIC_LAYERS.length)
+    // CH-1: `count` is the TOTAL of both halves. This fixture's catalog holds
+    // no dataset with a layer block, so the held half is empty and the two
+    // numbers agree; `mcpTools.test.ts` covers a catalog that does.
+    expect(list.publicLayers).toBe(PUBLIC_LAYERS.length)
+    expect(list.count).toBe(PUBLIC_LAYERS.length + list.heldLayers)
     expect(list.layers.map((l: any) => l.id)).toContain('pct_Black')
 
     const one = (await run('get_layer', { id: 'pct_Black' })) as any
     expect(one.name).toBe('Percent Black')
     expect(one.mapHref).toBe('/?layers=pct_Black')
-    await expect(run('get_layer', { id: 'internal-anything' })).rejects.toThrow(/No public map layer/)
+    // CH-1: a held id is a real shape now, so the refusal names both shapes
+    // rather than calling every id "not a public layer".
+    await expect(run('get_layer', { id: 'internal-anything' })).rejects.toThrow(
+      /No map layer with the id "internal-anything".*internal-<slug>~<column>/s,
+    )
   })
 
   it('holds no internal layer — internal material is never in the committed registry', async () => {
@@ -927,7 +935,7 @@ describe('county_values', () => {
     await expect(
       countyValues({ layerId: 'median_home_value', geoids: new Array(COUNTY_VALUES_MAX + 1).fill('47157') }),
     ).rejects.toThrow(new RegExp(`${COUNTY_VALUES_MAX} counties`))
-    await expect(countyValues({ layerId: 'made_up', geoids: ['47157'] })).rejects.toThrow(/No public map layer/)
+    await expect(countyValues({ layerId: 'made_up', geoids: ['47157'] })).rejects.toThrow(/No map layer with the id "made_up"/)
   })
 
   it('says so plainly when the files are absent and no site URL is configured, and fetches them when one is', async () => {

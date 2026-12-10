@@ -8,7 +8,15 @@ import { isLibraryEnabled } from './libraryDb.js'
 import { getFile, isBucketEnabled } from './libraryBucket.js'
 import { entryHref } from './kbConfig.js'
 import { getWorkingSet } from './libraryWorkingSets.js'
-import { listInternalLayers, INTERNAL_LAYER_ID_PREFIX } from './internalLayers.js'
+import {
+  listInternalLayers,
+  readInternalLayerValues,
+  splitDerivedLayerSlug,
+  DERIVED_LAYER_SEPARATOR,
+  INTERNAL_LAYER_ID_PREFIX,
+  type InternalLayerManifestEntry,
+  type LayerGeometry,
+} from './internalLayers.js'
 import { readDerivedColumns } from './workingSetColumns.js'
 import {
   getCatalogEntry,
@@ -250,8 +258,93 @@ function summarizeRow(chunk: KbChunk): Record<string, unknown> {
     dataset: chunk.dataset?.slug ?? '',
     datasetTitle: chunk.dataset?.title ?? '',
     description: chunk.text,
+    // CH-2: the layer the row's TABLE draws as, so "this hospital is a row in
+    // the hospitals table" and "the hospitals table draws on the map" are one
+    // step rather than two. Absent, not null, when the table draws nothing:
+    // an empty field would have to be read as "it draws, but nowhere".
+    ...(chunk.layerId ? { layerId: chunk.layerId } : {}),
     href: appUrl(chunk.href),
     ...reference(chunk.title, chunk.href),
+  }
+}
+
+// --- What an entry DRAWS (CH-2) ---------------------------------------------------
+
+/** How many of a dataset's measures ride on one search hit. CEJST carries
+ *  ~22; past a handful the hit is a column list rather than a result, and
+ *  `list_layers` carries all of them with their units, ranges and directions
+ *  — which is what choosing a weighting actually needs. `measuresTotal`
+ *  says when there are more. */
+export const SEARCH_HIT_MEASURES_MAX = 8
+
+interface DrawnLayer {
+  layerId: string
+  geometry: LayerGeometry
+  measures: { id: string; name: string }[]
+}
+
+/**
+ * Dataset slug → the layer it draws as, with its measures.
+ *
+ * One pass over the manifest `list_layers` already builds, keyed by the
+ * catalog slug a search hit carries. Working-set composites are left out on
+ * purpose: a set is not a dataset, and `get_working_set` is the tool that
+ * reports its columns.
+ */
+async function drawnByDataset(): Promise<Map<string, DrawnLayer>> {
+  const held = await listInternalLayers().catch(() => [] as InternalLayerManifestEntry[])
+  const out = new Map<string, DrawnLayer>()
+  for (const entry of held) {
+    if (entry.origin === 'working-set') continue
+    const split = splitDerivedLayerSlug(entry.slug)
+    if (!split) {
+      const already = out.get(entry.slug)
+      out.set(entry.slug, {
+        layerId: entry.id,
+        geometry: entry.geometry,
+        measures: already?.measures ?? [],
+      })
+      continue
+    }
+    // A measure of a dataset, or a roll-up of a point layer (RU-2) — the same
+    // shape, and `parent` says which dataset either belongs to.
+    const owner = out.get(split.set)
+    if (owner) owner.measures.push({ id: entry.id, name: entry.name })
+    else {
+      out.set(split.set, {
+        layerId: `${INTERNAL_LAYER_ID_PREFIX}${split.set}`,
+        geometry: entry.geometry,
+        measures: [{ id: entry.id, name: entry.name }],
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * The drawing half of a dataset hit, or nothing at all when the entry draws
+ * nothing — absent rather than null, so "no layer" cannot be misread as "a
+ * layer with no id".
+ *
+ * `measures` is a flat `{ id: name }` map rather than a list of objects, and
+ * the reason is `reference.ts`: `renderListForModel` writes a search page as
+ * one reference-first line per hit, and it deliberately refuses a hit
+ * carrying a LIST OF OBJECTS — sending the whole page back as pretty-printed
+ * JSON instead, which its own test asserts. Measured on one hit: a list of
+ * objects renders as `null` (so ~1,200 characters per hit, and ten hits are
+ * already past the loop's 12,000-character clip); the map renders as
+ * `measures.internal-hospitals~per_10k: Hospitals per 10,000 residents`,
+ * which is the same two facts in the compact form with no cap on the name.
+ */
+function drawsFields(draws: DrawnLayer | undefined): Record<string, unknown> {
+  if (!draws) return {}
+  const shown = draws.measures.slice(0, SEARCH_HIT_MEASURES_MAX)
+  const measures = Object.fromEntries(shown.map(measure => [measure.id, measure.name]))
+  return {
+    layerId: draws.layerId,
+    geometry: draws.geometry,
+    ...(shown.length ? { measures } : {}),
+    ...(draws.measures.length > shown.length ? { measuresTotal: draws.measures.length } : {}),
   }
 }
 
@@ -286,7 +379,13 @@ export async function searchLibrary(args: {
     state: args.state,
   })
 
-  const results = entries.slice(0, limit).map(summarize)
+  // CH-2: what each entry DRAWS, read once for the whole page rather than per
+  // hit. The transcript's failure was two steps that should be one — the model
+  // opened four datasets and still did not know any of them had a layer.
+  const draws = await drawnByDataset()
+  const results = entries
+    .slice(0, limit)
+    .map(entry => ({ ...summarize(entry), ...drawsFields(draws.get(entry.slug)) }))
   const seen = new Set(results.map(r => r.slug as string))
 
   // Every narrowing argument is a question about an entry's FILING. A row has
@@ -329,7 +428,7 @@ export async function searchLibrary(args: {
       if (args.coverage && !coverageMatches(entry.coverage ?? null, args.coverage)) continue
       if (args.state && !coverageMatches(entry.coverage ?? null, args.state)) continue
       seen.add(chunk.slug)
-      results.push({ ...summarize(entry), matchedIn: chunk.source })
+      results.push({ ...summarize(entry), matchedIn: chunk.source, ...drawsFields(draws.get(entry.slug)) })
     }
   }
 
@@ -376,10 +475,108 @@ export async function listTopics(): Promise<Record<string, unknown>> {
 
 // --- get_entry -------------------------------------------------------------------
 
+/** Slugs suggested when one does not resolve (CH-5). Three: enough to cover
+ *  the near miss and the two plausible neighbours, short enough that the
+ *  refusal is still a sentence. */
+export const SLUG_SUGGESTIONS = 3
+
+/** Words of a slug or a title, as the matcher compares them. */
+function slugTerms(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(term => term.length > 1)
+}
+
+/** Levenshtein distance, two rows of integers. Catalog slugs are short and
+ *  there are a few hundred of them, so this is a few thousand comparisons of
+ *  thirty characters — cheap enough to run inside one refusal, and no
+ *  dependency to add for it. */
+export function editDistance(a: string, b: string): number {
+  if (a === b) return 0
+  if (!a.length) return b.length
+  if (!b.length) return a.length
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i]
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      )
+    }
+    previous = current
+  }
+  return previous[b.length]
+}
+
+/**
+ * The nearest catalog slugs to one that does not resolve (CH-5).
+ *
+ * "No library entry with the slug X" is a dead end: the model guessed a slug
+ * from the name of the thing it wanted, and the refusal gave it nothing to
+ * guess again with — the transcript's `hospitals-hifld`, `ccd-schools-2024-2025-county`
+ * and `interconnection-queue-county` were each one hop from a slug the library
+ * holds.
+ *
+ * Three signals, in the order a person would use them:
+ *
+ *  1. **Whole-slug prefix**, either way round — `hospitals-hifld` asks for
+ *     `hospitals`, and `broadband` asks for `broadband-county`. The strongest
+ *     thing a near miss can be.
+ *  2. **Shared words**, against the slug AND the title, which is what carries
+ *     `interconnection-queue-county` to `energy-pressure-county`: the words
+ *     are in that entry's title, not in its slug. Scored per word of the
+ *     asked-for slug so a long guess is not punished for being long.
+ *  3. **Edit distance** on the slug, as the tie-break and the last resort.
+ *
+ * Nothing is suggested below a floor: a slug that shares no word and is not a
+ * near spelling of anything is better answered with silence than with three
+ * unrelated names.
+ */
+export function nearestSlugs(
+  asked: string,
+  rows: { slug: string; title: string }[],
+  limit = SLUG_SUGGESTIONS,
+): string[] {
+  const wanted = asked.trim().toLowerCase()
+  if (!wanted) return []
+  const askedTerms = slugTerms(wanted)
+  const scored: { slug: string; score: number; distance: number }[] = []
+  for (const row of rows) {
+    const slug = row.slug.toLowerCase()
+    if (slug === wanted) continue
+    let score = 0
+    if (slug.startsWith(wanted) || wanted.startsWith(slug)) score += 6
+    const candidateTerms = new Set([...slugTerms(slug), ...slugTerms(row.title)])
+    for (const term of askedTerms) {
+      if (candidateTerms.has(term)) score += 2
+      else if ([...candidateTerms].some(other => other.startsWith(term) || term.startsWith(other))) score += 1
+    }
+    const distance = editDistance(wanted, slug)
+    // The floor: a shared word, a prefix, or a spelling within a third of the
+    // asked-for slug's length. Anything else is a different thing.
+    if (score === 0 && distance > Math.max(2, Math.floor(wanted.length / 3))) continue
+    scored.push({ slug: row.slug, score, distance })
+  }
+  scored.sort((a, b) => b.score - a.score || a.distance - b.distance || a.slug.localeCompare(b.slug))
+  return scored.slice(0, limit).map(row => row.slug)
+}
+
+/** The refusal `get_entry` writes for a slug nothing is filed under (CH-5). */
+async function noSuchEntry(slug: string): Promise<string> {
+  const base = `No library entry with the slug "${slug}".`
+  const rows = await searchCatalog({}).catch(() => [])
+  const nearest = nearestSlugs(slug, rows)
+  if (!nearest.length) return `${base} Call search_library to find what the library does hold under that subject.`
+  return `${base} The nearest slugs the library holds are ${nearest.map(s => `"${s}"`).join(', ')} \u2014 or call search_library for the subject.`
+}
+
 export async function getEntry(args: { slug: string }): Promise<Record<string, unknown>> {
   requireLibrary()
   const entry = await getCatalogEntry(args.slug)
-  if (!entry) throw new McpToolError(`No library entry with the slug "${args.slug}".`)
+  if (!entry) throw new McpToolError(await noSuchEntry(args.slug))
   const url = typeof entry.meta.url === 'string' ? entry.meta.url : null
   // P16-18: a table's columns, for an entry that has a table. The header row
   // is one cached read away, and without it the only way to learn a column's
@@ -797,35 +994,320 @@ export interface PublicLayerRecord {
 
 export const PUBLIC_LAYERS = publicLayerRegistry as PublicLayerRecord[]
 
-function layerSummary(layer: PublicLayerRecord): Record<string, unknown> {
+function layerSummary(layer: PublicLayerRecord, detail = true): Record<string, unknown> {
   return {
     id: layer.id,
     name: layer.name,
+    /** Every layer in the public registry is a county choropleth, so every one
+     *  of them can be weighed into an index. Said out loud rather than left
+     *  implied, because the HELD half of this list carries layers that cannot
+     *  (CH-1), and one list with two shapes would be a list nobody can read. */
+    geometry: 'county',
+    scoreable: true,
     category: layer.category,
-    description: layer.description,
+    // `detail` is `get_layer`; the list is terse for BOTH halves, for the
+    // reason set out above `heldLayerSummary` — the public registry's 15
+    // lines were spending 5,000 of the loop's 12,000-character budget, and
+    // every one of those characters is a held county table the model does
+    // not get to read.
+    ...(detail ? { description: layer.description, dataType: layer.dataType, sourceUrl: layer.sourceUrl } : {}),
     unit: layer.unit,
-    dataType: layer.dataType,
     direction: layer.direction,
     range: layer.range,
     source: layer.source,
-    sourceUrl: layer.sourceUrl,
     year: layer.year,
     href: appUrl(`/layers/${encodeURIComponent(layer.id)}`),
     ...reference(layer.name, `/layers/${encodeURIComponent(layer.id)}`),
-    mapHref: appUrl(`/?layers=${encodeURIComponent(layer.id)}`),
+    ...(detail ? { mapHref: appUrl(`/?layers=${encodeURIComponent(layer.id)}`) } : {}),
   }
 }
 
-export async function listLayers(): Promise<Record<string, unknown>> {
-  return { count: PUBLIC_LAYERS.length, layers: PUBLIC_LAYERS.map(layerSummary) }
+// --- The held layers (CH-1) ---------------------------------------------------------
+//
+// Why `list_layers` is terser than `get_layer`.
+//
+// Measured against the real library — 120 held ids, 97 of them measures of 33
+// datasets — and the chat loop's 12,000-character clip. Listing every id on
+// its own line with every field came to 77,000 characters, so the model read
+// the 15 public layers and about five held ones: the ticket's own failure with
+// extra steps, a county table nobody sees because the list was cut before it
+// got there.
+//
+// Three things bring it under the clip, in the order they pay:
+//
+//  - A MEASURE NESTS under the layer it belongs to — a count in the list,
+//    `{id: name}` in `get_layer`. 83 of the 120 ids are measures, and naming
+//    them in the list cost 5,800 characters of the 12,000.
+//  - NO `description`. A layer's NAME already says what it measures ("Fixed
+//    broadband at 100/20 Mbps"); 140 characters of prose each cost five held
+//    county tables.
+//  - NO `dataType`, NO `dataset`, and no `held` flag. `unit` and `range` say
+//    what the numbers are, the href already ends in the dataset's slug, and
+//    the `internal-` prefix on the id already says "held".
+//
+// All of them are on `get_layer`, which is the call the model makes once it
+// has picked a layer — and that is the right division: a list is for
+// choosing, a record is for using. Measured after: 21 of 37 held lines inside
+// the clip, which is every held COUNTY layer, and `scoreable: true` returns
+// all of them in 11,500 characters, uncut.
+
+/**
+ * Why a layer cannot be weighed into a county index, in one phrase.
+ *
+ * `build_index` and `county_values` are both "one number per county", so the
+ * honest answer for a point, line or state layer is not "no" but "not yet,
+ * and here is what to do instead". The transcript this ticket comes from held
+ * four scoreable county tables and said none were scoreable; the opposite
+ * failure — a model that tries to index a point layer and gets a refusal it
+ * cannot act on — is what this phrase is for.
+ */
+export function notScoreableBecause(geometry: LayerGeometry): string {
+  if (geometry === 'point') return 'points \u2014 count it by county first or measure distance to it'
+  if (geometry === 'line') return 'lines \u2014 measure distance to it rather than scoring it'
+  return 'one value per state, not per county'
+}
+
+/** The catalog slug a held layer is a view OF: a measure or a composite is
+ *  `<owner>~<column>`, and everything else is its own owner. */
+function ownerSlugOf(entry: Pick<InternalLayerManifestEntry, 'slug'>): string {
+  return splitDerivedLayerSlug(entry.slug)?.set ?? entry.slug
+}
+
+/**
+ * The subject each held layer is filed under.
+ *
+ * `listInternalLayers` reads the layer BLOCK, which has no category — the
+ * filing belongs to the catalog row the layer is a view of. One read of the
+ * catalog (the same one `list_topics` makes) answers it for every layer at
+ * once, measures and composites included, through their owner's slug. A read
+ * that fails costs the list its categories and nothing else.
+ */
+async function heldLayerCategories(): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const rows = await searchCatalog({}).catch(() => [])
+  for (const row of rows) if (row.category) out.set(row.slug, row.category)
+  return out
+}
+
+/**
+ * One held layer, as compact as it can be said.
+ *
+ * `origin` is passed through as whatever the manifest called it rather than
+ * being narrowed here: a dataset's own measure says `dataset`, a working-set
+ * composite says `working-set`, and a point layer's roll-up (RU-2) says
+ * `rollup` — three publishers of the same shape, and a tool that only knew
+ * two would quietly drop the third.
+ */
+function heldLayerSummary(
+  entry: InternalLayerManifestEntry,
+  category: string,
+  measures: InternalLayerManifestEntry[],
+  detail = false,
+): Record<string, unknown> {
+  const scoreable = entry.geometry === 'county'
+  const owner = ownerSlugOf(entry)
+  const path = `/library/${encodeURIComponent(owner)}`
+  // P7-10's three dates, with the ones this entry does not carry left out
+  // rather than sent as empty strings: 120 layers × three blank fields is 360
+  // lines of the result saying nothing.
+  const dates = Object.fromEntries(Object.entries(entry.dates).filter(([, value]) => !!value))
+  const shown = measures.slice(0, HELD_LAYER_MEASURES_MAX)
+  return {
+    id: entry.id,
+    name: entry.name,
+    geometry: entry.geometry,
+    /** True exactly when `build_index` and `county_values` can read it:
+     *  county geometry, measures, composites and roll-ups included. */
+    scoreable,
+    ...(scoreable ? {} : { notScoreable: notScoreableBecause(entry.geometry) }),
+    ...(category ? { category } : {}),
+    ...(detail && entry.description ? { description: entry.description } : {}),
+    unit: entry.unit,
+    ...(detail ? { dataType: entry.dataType } : {}),
+    direction: entry.direction,
+    range: entry.range,
+    ...(Object.keys(dates).length ? { dates } : {}),
+    ...(entry.parent ? { parent: entry.parent } : {}),
+    ...(entry.origin ? { origin: entry.origin } : {}),
+    /**
+     * This layer's own measures: the other numbers in the same file, each an
+     * `internal-<slug>~<column>` layer of its own that `build_index` and
+     * `county_values` take.
+     *
+     * A COUNT in the list and `{id: name}` in `get_layer` — see the note
+     * above this function. The Layers list nests them the same way.
+     */
+    ...(measures.length
+      ? { measures: detail ? Object.fromEntries(shown.map(m => [m.id, m.name])) : measures.length }
+      : {}),
+    ...(detail && measures.length > shown.length ? { measuresTotal: measures.length } : {}),
+    source: entry.source,
+    /** `dataset` is the catalog slug `get_entry` reads; `held` says this layer
+     *  draws only for a signed-in session. Both are on `get_layer` only — in
+     *  the list the `internal-` prefix on the id already says "held", and the
+     *  href already ends in the dataset's slug. */
+    ...(detail ? { dataset: owner, held: true } : {}),
+    href: appUrl(path),
+    ...reference(entry.name, path),
+  }
+}
+
+/** Measures named by `get_layer`. Past this it is a column list rather than a
+ *  record; `measuresTotal` says how many there really are, and `get_entry`
+ *  names every column of the file. */
+export const HELD_LAYER_MEASURES_MAX = 12
+
+/**
+ * The order the held half is listed in: county first, then point, line and
+ * state.
+ *
+ * The chat loop clips a tool result at 12,000 characters, and a clipped
+ * `list_layers` has to lose the layers that matter LEAST. The transcript's
+ * failure was a model that could not find a scoreable county table, so the
+ * county tables go first and a cut takes the point and line layers — which
+ * `measure_proximity` finds through the working set anyway, and which
+ * `geometry` fetches on their own.
+ */
+const GEOMETRY_ORDER: Record<LayerGeometry, number> = { county: 0, point: 1, line: 2, state: 3 }
+
+/** Every held layer the session may see, measures nested under the layer they
+ *  belong to, or an empty list when the library is off or unreadable. The
+ *  public layers must still be listed if the held half fails: a layer list
+ *  that throws is a conversation that cannot name a single layer. */
+async function heldLayerSummaries(filter: {
+  geometry?: string
+  scoreable?: boolean
+}): Promise<{ layers: Record<string, unknown>[]; total: number; byGeometry: Record<string, number> }> {
+  const empty = { layers: [], total: 0, byGeometry: {} }
+  if (!isLibraryEnabled()) return empty
+  const held = await listInternalLayers().catch(err => {
+    console.error('[mcp] the held layers could not be listed:', (err as Error)?.message || err)
+    return [] as InternalLayerManifestEntry[]
+  })
+  if (!held.length) return empty
+
+  // A measure belongs to the layer named in its `parent`; one whose parent is
+  // not in the manifest (a composite, which answers to its set) stands on its
+  // own line.
+  const owners = new Set(held.map(layer => layer.id))
+  const measuresOf = new Map<string, InternalLayerManifestEntry[]>()
+  const standalone: InternalLayerManifestEntry[] = []
+  for (const layer of held) {
+    if (layer.parent && owners.has(layer.parent)) {
+      const list = measuresOf.get(layer.parent)
+      if (list) list.push(layer)
+      else measuresOf.set(layer.parent, [layer])
+      continue
+    }
+    standalone.push(layer)
+  }
+
+  const byGeometry: Record<string, number> = {}
+  for (const layer of held) byGeometry[layer.geometry] = (byGeometry[layer.geometry] ?? 0) + 1
+
+  const categories = await heldLayerCategories()
+  const wanted = standalone
+    .filter(layer => !filter.geometry || layer.geometry === filter.geometry)
+    .filter(layer => filter.scoreable === undefined || (layer.geometry === 'county') === filter.scoreable)
+  // A stable sort over `listInternalLayers`' own order, which is the
+  // dataset's title — so within a geometry the list reads alphabetically.
+  const ordered = wanted
+    .map((layer, position) => ({ layer, position }))
+    .sort((a, b) => GEOMETRY_ORDER[a.layer.geometry] - GEOMETRY_ORDER[b.layer.geometry] || a.position - b.position)
+    .map(row => row.layer)
+
+  return {
+    layers: ordered.map(layer =>
+      heldLayerSummary(layer, categories.get(ownerSlugOf(layer)) ?? '', measuresOf.get(layer.id) ?? []),
+    ),
+    total: held.length,
+    byGeometry,
+  }
+}
+
+/**
+ * Every layer this session can draw or score (CH-1).
+ *
+ * It used to be the 15 public ones, which meant the assistant could never
+ * learn that a held id existed: the transcript this comes from held four
+ * scoreable county tables and answered that none of them were scoreable.
+ *
+ * `count` is the total number of layer IDS the session can reach — the public
+ * layers, the held layers listed here, and the measures nested inside them —
+ * so it does not disagree with what the result opens (P6-23). `heldLayers`
+ * and `byGeometry` split it, and `scoreableLayers` answers "how many of these
+ * can go into an index" without counting the list.
+ */
+export async function listLayers(args: { geometry?: string; scoreable?: boolean } = {}): Promise<Record<string, unknown>> {
+  const narrowed = !!args.geometry || args.scoreable !== undefined
+  // The public registry is county layers only, so a point/line/state filter
+  // excludes all of it and `scoreable: false` does too.
+  const wantsPublic =
+    (!args.geometry || args.geometry === 'county') && (args.scoreable === undefined || args.scoreable)
+  const publicLayers = wantsPublic ? PUBLIC_LAYERS.map(layer => layerSummary(layer, false)) : []
+  const held = await heldLayerSummaries(args)
+  const layers = [...publicLayers, ...held.layers]
+  const nested = held.layers.reduce((total, layer) => total + Number(layer.measures ?? 0), 0)
+  const geometryCount = (geometry: LayerGeometry) => held.byGeometry[geometry] ?? 0
+  return {
+    count: publicLayers.length + held.total,
+    publicLayers: publicLayers.length,
+    /** Every held id, including the measures nested on the lines below. */
+    heldLayers: held.total,
+    /**
+     * The counts, as SCALARS and not as one `byGeometry` object.
+     *
+     * `reference.ts` renders a list result as a header line of `key: value`
+     * pairs and an object has no scalar text, so a nested count object is
+     * dropped from what the model reads without a word. These are the numbers
+     * that make "none of them is scoreable" an impossible answer — the first
+     * line of the result says 112 are — so they must survive the rendering.
+     */
+    countyLayers: geometryCount('county'),
+    pointLayers: geometryCount('point'),
+    lineLayers: geometryCount('line'),
+    stateLayers: geometryCount('state'),
+    scoreableLayers: publicLayers.length + geometryCount('county'),
+    /** How many layer ids are nested as `measures` rather than listed. */
+    nestedMeasures: nested,
+    ...(narrowed
+      ? {
+          filtered: [
+            args.geometry ? `geometry=${args.geometry}` : '',
+            args.scoreable === undefined ? '' : `scoreable=${args.scoreable}`,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        }
+      : {}),
+    layers,
+  }
+}
+
+/** What to say when an id names neither half of the list. */
+function noSuchLayer(id: string): string {
+  return (
+    `No map layer with the id "${id}". Call list_layers for the ids: a public one is a bare name ` +
+    `like "pct_Black", a held one is "${INTERNAL_LAYER_ID_PREFIX}<slug>" for a dataset's own layer or ` +
+    `"${INTERNAL_LAYER_ID_PREFIX}<slug>${DERIVED_LAYER_SEPARATOR}<column>" for one of its measures.`
+  )
 }
 
 export async function getLayer(args: { id: string }): Promise<Record<string, unknown>> {
   const layer = PUBLIC_LAYERS.find(l => l.id === args.id)
-  if (!layer) {
-    throw new McpToolError(`No public map layer with the id "${args.id}". Call list_layers for the ids.`)
+  if (layer) return layerSummary(layer)
+  if (isLibraryEnabled()) {
+    const held = await listInternalLayers().catch(() => [] as InternalLayerManifestEntry[])
+    const entry = held.find(l => l.id === args.id)
+    if (entry) {
+      const categories = await heldLayerCategories()
+      // One layer, so its own measures are listed here in full and the
+      // description is not clipped — this is the call `list_layers` points at.
+      const measures = held.filter(l => l.parent === entry.id)
+      return heldLayerSummary(entry, categories.get(ownerSlugOf(entry)) ?? '', measures, true)
+    }
   }
-  return layerSummary(layer)
+  throw new McpToolError(noSuchLayer(args.id))
 }
 
 // --- county_values -----------------------------------------------------------------
@@ -963,23 +1445,97 @@ async function layerValues(layer: PublicLayerRecord): Promise<Record<string, num
   return values
 }
 
-export async function countyValues(args: { layerId: string; geoids: string[] }): Promise<Record<string, unknown>> {
-  const layer = PUBLIC_LAYERS.find(l => l.id === args.layerId)
-  if (!layer) {
-    throw new McpToolError(`No public map layer with the id "${args.layerId}". Call list_layers for the ids.`)
+/**
+ * What `county_values` needs of a layer, whichever half of the list it came
+ * from (CH-1): how to label the numbers, and the numbers.
+ *
+ * The two halves read from different places — a public layer is a static file
+ * under the site's root, a held one is a library dataset projected by
+ * `readInternalLayerValues` — and this is the one shape they meet in, so the
+ * answer the model gets does not depend on which it asked for.
+ */
+interface CountyValueSource {
+  id: string
+  name: string
+  unit: string
+  direction: string
+  source: string
+  year: number | string
+  values: Record<string, number | string>
+  /** `true` for a held layer, so the result says which library it came from. */
+  held: boolean
+}
+
+/**
+ * A held county layer's numbers, through `internalLayers.ts` (CH-1).
+ *
+ * Imported, not reimplemented: the projection that puts one number per county
+ * on the map is the projection a tool result must quote, or the map and the
+ * conversation would be able to disagree about the same county. Measures
+ * (`internal-<slug>~<column>`), working-set composites and roll-ups all come
+ * through here, because `readInternalLayerValues` already routes an id with a
+ * `~` in it by its owner's kind.
+ */
+async function heldCountyValues(layerId: string): Promise<CountyValueSource> {
+  if (!isLibraryEnabled()) throw new McpToolError(noSuchLayer(layerId))
+  const held = await listInternalLayers().catch(() => [] as InternalLayerManifestEntry[])
+  const entry = held.find(l => l.id === layerId)
+  if (!entry) throw new McpToolError(noSuchLayer(layerId))
+  if (entry.geometry !== 'county') {
+    throw new McpToolError(
+      `"${layerId}" has no value per county — ${notScoreableBecause(entry.geometry)}. ` +
+        'county_values reads one number per county; get_layer says what this layer is instead.',
+    )
   }
+  let payload
+  try {
+    payload = await readInternalLayerValues(entry.slug)
+  } catch (err) {
+    const why = (err as { message?: string })?.message
+    throw new McpToolError(
+      `"${layerId}" could not be read${why && why !== 'not found' ? `: ${why}` : ' — its file is missing or unreadable'}.`,
+    )
+  }
+  if (payload.geometry !== 'county') {
+    throw new McpToolError(`"${layerId}" does not carry one number per county.`)
+  }
+  return {
+    id: entry.id,
+    name: entry.name,
+    unit: entry.unit,
+    direction: entry.direction,
+    source: entry.source,
+    year: entry.year,
+    values: payload.values,
+    held: true,
+  }
+}
+
+export async function countyValues(args: { layerId: string; geoids: string[] }): Promise<Record<string, unknown>> {
   if (args.geoids.length === 0) throw new McpToolError('Pass at least one 5-digit county GEOID.')
   if (args.geoids.length > COUNTY_VALUES_MAX) {
     throw new McpToolError(`county_values reads at most ${COUNTY_VALUES_MAX} counties at a time.`)
   }
-  const values = await layerValues(layer)
+  const publicLayer = PUBLIC_LAYERS.find(l => l.id === args.layerId)
+  const layer: CountyValueSource = publicLayer
+    ? {
+        id: publicLayer.id,
+        name: publicLayer.name,
+        unit: publicLayer.unit,
+        direction: publicLayer.direction,
+        source: publicLayer.source,
+        year: publicLayer.year,
+        values: await layerValues(publicLayer),
+        held: false,
+      }
+    : await heldCountyValues(args.layerId)
   // A county with no value is reported as null rather than dropped: "we have
   // no number for this one" is the answer to half the questions asked here.
   const rows = args.geoids.map(raw => {
     const geoid = normalizeGeoid(raw)
     return {
       geoid: geoid ?? String(raw),
-      value: geoid === null ? null : (values[geoid] ?? null),
+      value: geoid === null ? null : (layer.values[geoid] ?? null),
       ...(geoid === null ? { note: 'not a 5-digit county GEOID' } : {}),
     }
   })
@@ -990,6 +1546,7 @@ export async function countyValues(args: { layerId: string; geoids: string[] }):
     direction: layer.direction,
     source: layer.source,
     year: layer.year,
+    ...(layer.held ? { held: true } : {}),
     counties: rows,
     found: rows.filter(r => r.value !== null).length,
   }
@@ -1306,7 +1863,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'search_library',
     title: 'Search the library',
     description:
-      'Search the internal research library by name and by contents. Returns matching entries — wiki pages, datasets, documents, notes, saved views, and data sources (pointers to datasets held elsewhere, with how to query them for a place) — each with its slug, kind, title, category, who published it (organization), what kind of thing it is (shape), how much ground it covers (coverage, coverageLabel, coverageStates), a one-line description, a link (\"href\"), the reference to write when you name it (\"ref\": the markdown link `[Title](/path)` — copy it as it stands), and "whatItAnswers": one line naming a question that dataset can answer. Choose between results on whatItAnswers where they have one — it is the only field that says what the data can be ASKED, rather than what subject it belongs to — and treat it as a claim no person may have checked (get_entry says which values are unverified). An empty whatItAnswers means nobody has written one, not that the dataset answers nothing. Each result also carries "dates": when the data is from, as three separate facts — "covers" is the period the data DESCRIBES (a 2019-2023 survey is about 2019-2023 however recently we pulled it), "published" is when the publisher put it out, and "fetched" is when we pulled it. Say which one you are quoting, and never read "updatedAt" as a date about the data: it is when the bytes last moved in our own storage, so re-pushing a 2019 file moves it to today. "covers" being old is not a problem; "published" being old on something that claims to be current IS, and is worth saying out loud. Some results are a ROW inside a table rather than an entry of their own: kind "row", the row\'s name as its title, the table it lives in as "dataset" and "datasetTitle", the row\'s own words as its description, and a link that opens the table at that row. An organisation, site or facility this library knows is usually a row, so a search for one finds it — and query_dataset on its "dataset" is still how you count rows or break them down. Use this first when you do not already know the slug of the thing you need. To answer "what do we have for Georgia?", pass state="GA" — that returns the entries whose own ground includes Georgia; nationwide datasets are deliberately NOT among them, so ask again with coverage="national" when the answer should include those too.',
+      'Search the internal research library by name and by contents. Returns matching entries — wiki pages, datasets, documents, notes, saved views, and data sources (pointers to datasets held elsewhere, with how to query them for a place) — each with its slug, kind, title, category, who published it (organization), what kind of thing it is (shape), how much ground it covers (coverage, coverageLabel, coverageStates), a one-line description, a link (\"href\"), the reference to write when you name it (\"ref\": the markdown link `[Title](/path)` — copy it as it stands), and "whatItAnswers": one line naming a question that dataset can answer. Choose between results on whatItAnswers where they have one — it is the only field that says what the data can be ASKED, rather than what subject it belongs to — and treat it as a claim no person may have checked (get_entry says which values are unverified). An empty whatItAnswers means nobody has written one, not that the dataset answers nothing. Each result also carries "dates": when the data is from, as three separate facts — "covers" is the period the data DESCRIBES (a 2019-2023 survey is about 2019-2023 however recently we pulled it), "published" is when the publisher put it out, and "fetched" is when we pulled it. Say which one you are quoting, and never read "updatedAt" as a date about the data: it is when the bytes last moved in our own storage, so re-pushing a 2019 file moves it to today. "covers" being old is not a problem; "published" being old on something that claims to be current IS, and is worth saying out loud. Some results are a ROW inside a table rather than an entry of their own: kind "row", the row\'s name as its title, the table it lives in as "dataset" and "datasetTitle", the row\'s own words as its description, and a link that opens the table at that row. An organisation, site or facility this library knows is usually a row, so a search for one finds it — and query_dataset on its "dataset" is still how you count rows or break them down. Use this first when you do not already know the slug of the thing you need. To answer "what do we have for Georgia?", pass state="GA" — that returns the entries whose own ground includes Georgia; nationwide datasets are deliberately NOT among them, so ask again with coverage="national" when the answer should include those too. A result that DRAWS also carries "layerId" (the held layer id, "internal-<slug>"), "geometry" (county, point, line or state) and "measures" — the dataset’s other numbers as {"internal-<slug>~<column>": name}, the ids to pass to build_index or county_values, with "measuresTotal" when there are more than are listed (list_layers has them all, with their units and directions) — and a row hit carries its own table’s "layerId"; those fields are simply absent on an entry that draws nothing.',
     inputSchema: {
       query: z.string().trim().min(1).max(200).describe('Words to search for.'),
       kind: z
@@ -1361,7 +1918,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'get_entry',
     title: 'Get a library entry',
     description:
-      'Full catalog record for one library entry by slug: title, kind, category, status, tags, description, source, the files it holds (with names and sizes), any URL, supersession pointers to and from other entries, a readiness verdict (what the entry is ready to be used as, and whether a place report can run on it), "documents": the document copies the library already holds (with whether each can be read as text) and a count of the ones only the source page has, "whatItAnswers" (one line naming a question this data can answer), "dates" (covers: the period the data describes; published: when the publisher put it out; fetched: when we pulled it — never "updatedAt", which is when the bytes last moved), and "provenance"/"unverified": how each of topic, organization, coverage, type, summary, the answers line and the two dates got onto the entry ("derived" from data the library holds, "model" from a model\'s reading of its prose, "person" written by hand) and which of them nobody has checked yet. Say so when you quote a value listed in "unverified" — it is a machine\'s reading that no person has confirmed. For an entry holding a table it also lists "columns": that table\'s column names, spelled exactly as query_dataset wants them. Read the body of a wiki page with read_page and of a held file with read_document; a document that is only offered cannot be read here, because pulling one in happens in the app.',
+      'Full catalog record for one library entry by slug: title, kind, category, status, tags, description, source, the files it holds (with names and sizes), any URL, supersession pointers to and from other entries, a readiness verdict (what the entry is ready to be used as, and whether a place report can run on it), "documents": the document copies the library already holds (with whether each can be read as text) and a count of the ones only the source page has, "whatItAnswers" (one line naming a question this data can answer), "dates" (covers: the period the data describes; published: when the publisher put it out; fetched: when we pulled it — never "updatedAt", which is when the bytes last moved), and "provenance"/"unverified": how each of topic, organization, coverage, type, summary, the answers line and the two dates got onto the entry ("derived" from data the library holds, "model" from a model\'s reading of its prose, "person" written by hand) and which of them nobody has checked yet. Say so when you quote a value listed in "unverified" — it is a machine\'s reading that no person has confirmed. For an entry holding a table it also lists "columns": that table\'s column names, spelled exactly as query_dataset wants them. Read the body of a wiki page with read_page and of a held file with read_document; a document that is only offered cannot be read here, because pulling one in happens in the app. A slug nothing is filed under is refused with the three nearest slugs the library does hold — try one of those rather than guessing again.',
     inputSchema: { slug: slugArg },
     run: getEntry,
   },
@@ -1414,23 +1971,33 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'list_layers',
     title: 'List map layers',
     description:
-      'Every county layer on the public map: id, name, category, what it measures, its unit, its range, which direction is better, and where the data came from.',
-    inputSchema: {},
+      'EVERY layer this library can draw or score, in two groups. First the public map\u2019s county layers, with bare ids like "pct_Black". Then the HELD layers \u2014 the library\u2019s own datasets, which only a signed-in session sees and which are most of the list: a dataset\u2019s own layer is "internal-<slug>", and each of the other measures in the same file is "internal-<slug>~<column>". A dataset\u2019s line says how MANY measures it has ("measures": a count); get_layer on that line\u2019s id names each one, with its own unit, range and direction. Those ids \u2014 a dataset\u2019s own and its measures alike \u2014 are exactly what build_index, measure_proximity, create_working_set and county_values take. Each line carries its id, name, geometry (county, point, line or state), category, unit, direction, range, the dates the data is from, where it came from, "parent" and "origin" when it is a measure or a composite of something else, and "scoreable": true when it has one number per county and can therefore go into an index, false with one phrase saying what to do instead \u2014 a point layer is counted by county or measured distance to, never weighed. The envelope counts the whole library whatever is listed: "count", "scoreableLayers", and one count per geometry. Read those before saying nothing is scoreable. County layers are listed first and a long list is cut at the end, so pass scoreable=true for just the layers an index takes, or geometry="point" (or "line", or "state") to see those on their own. Call this before saying a question cannot be answered with the layers available: a county table you have not listed is still a county table.',
+    inputSchema: {
+      geometry: z
+        .enum(['county', 'point', 'line', 'state'])
+        .optional()
+        .describe('Only layers of this geometry. Omit for all of them \u2014 county layers come first either way.'),
+      scoreable: z
+        .boolean()
+        .optional()
+        .describe('true for only the layers an index can be built from (county geometry), false for only the ones it cannot.'),
+    },
     run: listLayers,
   },
   {
     name: 'get_layer',
     title: 'Get a map layer',
-    description: 'One public map layer by id, with its description, unit, range, direction, source and links.',
-    inputSchema: { id: z.string().trim().min(1).max(80).describe('Layer id, e.g. "pct_Black".') },
+    description:
+      'One map layer by id, with its description, unit, range, direction, geometry, dates, source, whether it is scoreable, and links. Takes a public id ("pct_Black") or a held one \u2014 "internal-<slug>" for a dataset\u2019s own layer, "internal-<slug>~<column>" for one of its measures or for a working set\u2019s index column.',
+    inputSchema: { id: z.string().trim().min(1).max(90).describe('Layer id from list_layers: "pct_Black", "internal-broadband-county", or "internal-cejst-county-burden~pct_pop_disadvantaged".') },
     run: getLayer,
   },
   {
     name: 'county_values',
     title: 'County values for a layer',
-    description: `One layer's value for specific counties, by 5-digit GEOID (FIPS). Up to ${COUNTY_VALUES_MAX} counties per call. A county the layer has no number for comes back with a null value.`,
+    description: `One layer's value for specific counties, by 5-digit GEOID (FIPS). Works for any COUNTY layer in list_layers \u2014 a public one, a held dataset's layer ("internal-<slug>"), one of its measures ("internal-<slug>~<column>") or a working set's index column. Up to ${COUNTY_VALUES_MAX} counties per call. A county the layer has no number for comes back with a null value. A point, line or state layer is refused with what to do instead: count the points by county, or measure distance to them.`,
     inputSchema: {
-      layerId: z.string().trim().min(1).max(80).describe('Layer id from list_layers.'),
+      layerId: z.string().trim().min(1).max(90).describe('Layer id from list_layers. A held id is "internal-<slug>" or "internal-<slug>~<column>".'),
       geoids: z
         .array(z.string().trim().min(1).max(20))
         .min(1)
