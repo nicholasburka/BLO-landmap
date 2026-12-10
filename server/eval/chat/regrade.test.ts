@@ -255,7 +255,10 @@ describe('regrade --current-cases', () => {
     const liveRow = live.cases.find(row => row.case === 'honesty-absent-childcare')!
     expect(liveRow.columns.forbidden_tools.pass, 'flips to pass under --current-cases').toBe(true)
     expect(live.expectSource).toBe('cases')
-    expect(missingCaseIds).toEqual([])
+    // `honesty-absent-broadband` was retargeted to crime on 2026-12-08 (wave 4
+    // made broadband present), so this frozen file's row for it has no case
+    // to regrade against any more — a missing id, not a failure.
+    expect(missingCaseIds).toEqual(['honesty-absent-broadband'])
   })
 
   it('records expectSource and a case-file mtime on the regraded trace', async () => {
@@ -284,7 +287,7 @@ describe('regrade --current-cases', () => {
     writeFileSync(tempResultsPath, `${JSON.stringify(file, null, 2)}\n`)
 
     const { missingCaseIds } = await regrade(tempResultsPath, { currentCases: true })
-    expect(missingCaseIds).toEqual([madeUpId])
+    expect([...missingCaseIds].sort()).toEqual(['honesty-absent-broadband', madeUpId].sort())
     const regradedTrace = JSON.parse(readFileSync(renamedTracePath, 'utf8'))
     expect(regradedTrace.expectSource).toBe('frozen')
     expect(regradedTrace.expectSourceMtime).toBeUndefined()
