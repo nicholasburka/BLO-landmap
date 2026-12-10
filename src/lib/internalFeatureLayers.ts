@@ -196,7 +196,7 @@ export function boundsForFeatures(features: InternalFeature[]): MapBounds | null
   return boundsForVertices(vertices)
 }
 
-function boundsForVertices(vertices: [number, number][]): MapBounds | null {
+function boundsForVertices(vertices: readonly [number, number][]): MapBounds | null {
   if (vertices.length === 0) return null
   // A frame is for FINDING the layer, not for containing every point of it.
   // Hospitals, park units and Superfund sites reach Guam (+145°), American
