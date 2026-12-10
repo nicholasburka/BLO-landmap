@@ -332,7 +332,12 @@ async function resolveTerm(term: CompositeTerm): Promise<ResolvedTerm> {
     }
   }
   const slug = bareSlug(term.layer)
-  const entry = await getCatalogEntry(slug)
+  // A measure (`<slug>~<column>`, DW-1) and a roll-up (`<slug>~count`,
+  // `~per_10k`, RU-2) are columns OF an entry, not entries: the catalog row
+  // to check is the owner's. `readInternalLayerValues` takes the full slug
+  // and knows both kinds (2026-12-09).
+  const owner = splitDerivedLayerSlug(slug)?.set ?? slug
+  const entry = await getCatalogEntry(owner)
   if (!entry) {
     throw new CompositeError(400, `“${term.layer}” is not a layer we hold, so it has no numbers to index.`)
   }
