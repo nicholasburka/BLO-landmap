@@ -1379,19 +1379,16 @@ describe('roll-ups, end to end through a reindex', () => {
 })
 
 describe('boundsOf', () => {
-  /** A frame is for finding the layer. Hospitals reach Guam and American Samoa;
-   *  a box over all of them is the planet. Fifty points or more → the central
-   *  96 % of longitudes and latitudes; fewer → every point, unless the span
-   *  passes 180°, when the bigger hemisphere wins (2026-12-09). */
-  it('frames where most of the layer is', () => {
-    const conus: [number, number][] = Array.from({ length: 196 }, (_, k) => [-120 + (k % 12) * 4, 30 + Math.floor(k / 12) * 2])
-    const pacific: [number, number][] = [[144.8, 13.5], [145.7, 15.2], [-170.7, -14.3], [-170.6, -14.2]]
-    const [w, s, e, n] = boundsOf([...conus, ...pacific])!
-    expect(w).toBeGreaterThanOrEqual(-120); expect(e).toBeLessThanOrEqual(-76)
-    expect(s).toBeGreaterThanOrEqual(30); expect(n).toBeLessThanOrEqual(62)
-    expect(boundsOf([[-157.8, 21.3], [-149.9, 61.2], [-73.9, 40.7]])).toEqual([-157.8, 21.3, -73.9, 61.2])
-    expect(boundsOf([[144.8, 13.5], [145.7, 15.2], [-73.9, 40.7]])).toEqual([144.8, 13.5, 145.7, 15.2])
-    expect(boundsOf([[-90.3, 35.4], [-84.4, 33.7], [144.8, 13.5]])).toEqual([-90.3, 33.7, -84.4, 35.4])
+  /** A frame is for finding the layer on a map of the continental US (Nick,
+   *  2026-12-09): a layer with anything in the lower 48 is framed on that
+   *  part; Alaska, Hawaii, the territories are drawn but not framed. A layer
+   *  with nothing there keeps its own extent. */
+  it('frames the lower 48 when a layer has anything there, and the layer itself otherwise', () => {
+    const conus: [number, number][] = [[-90.3, 35.4], [-84.4, 33.7], [-118.2, 34.1], [-73.9, 40.7]]
+    const outside: [number, number][] = [[-149.9, 61.2], [-157.8, 21.3], [-66.1, 18.4], [144.8, 13.5], [-170.7, -14.3]]
+    expect(boundsOf([...conus, ...outside])).toEqual([-118.2, 33.7, -73.9, 40.7])
+    expect(boundsOf([[-90.31, 35.35], [-89.6, 34.99]])).toEqual([-90.31, 34.99, -89.6, 35.35])
+    expect(boundsOf([[-157.8, 21.3], [-155.5, 19.6]])).toEqual([-157.8, 19.6, -155.5, 21.3])
     expect(boundsOf([])).toBeNull()
   })
 })

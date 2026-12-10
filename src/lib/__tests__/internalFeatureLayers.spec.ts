@@ -133,17 +133,15 @@ describe('boundsForFeatures', () => {
   /** Hospitals reach Guam (+145) and American Samoa (-170, -14). A box over
    *  all of them spans 320° and fitBounds reads it as the whole planet; the
    *  frame keeps the hemisphere most of the layer is in (2026-12-09). */
-  it('frames where most of the layer is: a trimmed box for a big layer, the bigger hemisphere for a small one', () => {
-    // 196 CONUS points (2 % of the layer is far away), plus Guam, the Marianas and American Samoa: the frame is CONUS.
-    const conus = Array.from({ length: 196 }, (_, k) => at(-120 + (k % 12) * 4, 30 + Math.floor(k / 12) * 2))
-    const pacific = [at(144.8, 13.5), at(145.7, 15.2), at(-170.7, -14.3), at(-170.6, -14.2)]
-    const [w, s, e, n] = boundsForFeatures([...conus, ...pacific])!
-    expect(w).toBeGreaterThanOrEqual(-120); expect(e).toBeLessThanOrEqual(-76)
-    expect(s).toBeGreaterThanOrEqual(30); expect(n).toBeLessThanOrEqual(62)
-    // A small layer keeps every point unless it spans past 180°, when the bigger hemisphere wins.
-    expect(boundsForFeatures([at(-157.8, 21.3), at(-149.9, 61.2), at(-73.9, 40.7)])).toEqual([-157.8, 21.3, -73.9, 61.2])
-    expect(boundsForFeatures([at(144.8, 13.5), at(145.7, 15.2), at(-73.9, 40.7)])).toEqual([144.8, 13.5, 145.7, 15.2])
-    expect(boundsForFeatures([at(-90.3, 35.4), at(-84.4, 33.7), at(144.8, 13.5)])).toEqual([-90.3, 33.7, -84.4, 35.4])
+  it('frames the lower 48 when a layer has anything there, and the layer itself otherwise', () => {
+    // Hospitals: the lower 48 plus Alaska, Hawaii, Puerto Rico, Guam and American Samoa.
+    const conus = [at(-90.3, 35.4), at(-84.4, 33.7), at(-118.2, 34.1), at(-73.9, 40.7)]
+    const outside = [at(-149.9, 61.2), at(-157.8, 21.3), at(-66.1, 18.4), at(144.8, 13.5), at(-170.7, -14.3)]
+    expect(boundsForFeatures([...conus, ...outside])).toEqual([-118.2, 33.7, -73.9, 40.7])
+    // A Memphis layer frames Memphis: everything is inside the lower 48.
+    expect(boundsForFeatures([at(-90.31, 35.35), at(-89.6, 34.99)])).toEqual([-90.31, 34.99, -89.6, 35.35])
+    // A Hawaii study has nothing in the lower 48 and keeps its own extent.
+    expect(boundsForFeatures([at(-157.8, 21.3), at(-155.5, 19.6)])).toEqual([-157.8, 19.6, -155.5, 21.3])
   })
 
   const at = (lng: number, lat: number): PointFeature => ({
@@ -430,7 +428,7 @@ describe('state layers (P7-9)', () => {
   it('frames a state on its outline and anchors on a vertex of it', () => {
     expect(boundsOfFeature(georgia)).toEqual([-85, 31, -81, 35])
     expect(boundsOfFeature(hawaii)).toEqual([-158, 19, -155, 22])
-    expect(boundsForFeatures([georgia, hawaii])).toEqual([-158, 19, -81, 35])
+    expect(boundsForFeatures([georgia, hawaii])).toEqual([-85, 31, -81, 35]) // Hawaii is drawn, not framed: the frame is the lower 48 (Nick, 2026-12-09)
 
     const anchor = anchorOfFeature(georgia)!
     expect(georgia.geometry.coordinates[0]).toContainEqual(anchor)
