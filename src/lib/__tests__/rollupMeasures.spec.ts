@@ -176,6 +176,9 @@ describe('the words on the popup link and the chip', () => {
 
   it('names the layer and the county on the chip', () => {
     expect(countyFilterChipLabel('Hospitals', 'Shelby County, TN')).toBe('Hospitals in Shelby County, TN')
+    // A trailing publisher parenthetical is the catalog's, not the reader's.
+    expect(countyFilterChipLabel('Hospitals (HIFLD)', 'Shelby County, TN')).toBe('Hospitals in Shelby County, TN')
+    expect(countyFilterChipLabel('Data centers (FracTracker)', 'Loudoun County, VA')).toBe('Data centers in Loudoun County, VA')
   })
 })
 

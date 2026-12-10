@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
  * routes/layers.test.ts against the real app.
  */
 const {
+  boundsOf,
   parseLayerBlock,
   parseMeasures,
   parseRowSearch,
@@ -1374,5 +1375,23 @@ describe('roll-ups, end to end through a reindex', () => {
   it('404s a roll-up measure the cache cannot answer, and leaves declared measures alone', async () => {
     await expect(readInternalLayerValues('clinics-national~sum_NOPE')).rejects.toMatchObject({ status: 404 })
     await expect(readInternalLayerValues('no-such-layer~count')).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+describe('boundsOf', () => {
+  /** A frame is for finding the layer. Hospitals reach Guam and American Samoa;
+   *  a box over all of them is the planet. Fifty points or more → the central
+   *  96 % of longitudes and latitudes; fewer → every point, unless the span
+   *  passes 180°, when the bigger hemisphere wins (2026-12-09). */
+  it('frames where most of the layer is', () => {
+    const conus: [number, number][] = Array.from({ length: 196 }, (_, k) => [-120 + (k % 12) * 4, 30 + Math.floor(k / 12) * 2])
+    const pacific: [number, number][] = [[144.8, 13.5], [145.7, 15.2], [-170.7, -14.3], [-170.6, -14.2]]
+    const [w, s, e, n] = boundsOf([...conus, ...pacific])!
+    expect(w).toBeGreaterThanOrEqual(-120); expect(e).toBeLessThanOrEqual(-76)
+    expect(s).toBeGreaterThanOrEqual(30); expect(n).toBeLessThanOrEqual(62)
+    expect(boundsOf([[-157.8, 21.3], [-149.9, 61.2], [-73.9, 40.7]])).toEqual([-157.8, 21.3, -73.9, 61.2])
+    expect(boundsOf([[144.8, 13.5], [145.7, 15.2], [-73.9, 40.7]])).toEqual([144.8, 13.5, 145.7, 15.2])
+    expect(boundsOf([[-90.3, 35.4], [-84.4, 33.7], [144.8, 13.5]])).toEqual([-90.3, 33.7, -84.4, 35.4])
+    expect(boundsOf([])).toBeNull()
   })
 })

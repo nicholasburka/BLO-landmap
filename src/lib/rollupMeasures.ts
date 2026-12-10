@@ -174,9 +174,15 @@ export function allInCountyLabel(count: number | null | undefined, countyLabel: 
     : `all in ${where}`
 }
 
-/** The filter chip beside the legend (RU-3): "Hospitals in Shelby County, TN". */
+/** The filter chip beside the legend (RU-3): "Hospitals in Shelby County, TN".
+ *  The layer's name without a trailing publisher parenthetical — "Hospitals
+ *  (HIFLD) in Shelby County" is the catalog talking, not the reader (seen in
+ *  the browser, 2026-12-09). The roll-up noun is not used here: a manifest's
+ *  unit can be a bare "sites", and "Sites in Shelby County" says less than
+ *  the layer's own name does. */
 export function countyFilterChipLabel(layerName: string, countyLabel: string): string {
-  return `${layerName} in ${countyLabel || 'this county'}`
+  const what = layerName.replace(/\s*\([^)]*\)\s*$/, '').trim() || layerName
+  return `${what} in ${countyLabel || 'this county'}`
 }
 
 /** The property every point carries once the client has placed it (RU-3), so

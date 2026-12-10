@@ -1442,10 +1442,37 @@ export function lineLayerBounds(ds: ParsedDataset, block: LineLayerBlock): Layer
  *  place the extent arithmetic lives. */
 export function boundsOf(coordinates: readonly [number, number][]): LayerBounds | null {
   if (coordinates.length === 0) return null
+  // A frame is for FINDING the layer, not for containing every point of it.
+  // Hospitals, park units and Superfund sites reach Guam (+145°), American
+  // Samoa (-170°, -14°), Alaska and Puerto Rico; a box over all of them is the
+  // planet, and one from -177° to +152° handed to fitBounds is read as
+  // crossing the antimeridian — the whole world, centred on the Atlantic
+  // (seen in the browser, 2026-12-09). So a layer of fifty or more points is
+  // framed on the central 96 % of its longitudes and latitudes: the far-side
+  // and far-corner points are still drawn, just not in the frame. A smaller
+  // layer keeps every point, except that a span past 180° still keeps only
+  // the hemisphere holding most of it. Same rule as the client, so a manifest
+  // bbox and a client-computed one agree.
+  const TRIM_FROM = 50
+  const TRIM = 0.02
+  let pts: readonly [number, number][] = coordinates
+  if (pts.length >= TRIM_FROM) {
+    const lo = Math.floor(pts.length * TRIM)
+    const hi = Math.ceil(pts.length * (1 - TRIM)) - 1
+    const lngs = pts.map(([lng]) => lng).sort((a, b) => a - b)
+    const lats = pts.map(([, lat]) => lat).sort((a, b) => a - b)
+    return [lngs[lo], lats[lo], lngs[hi], lats[hi]]
+  }
   let minLng = Infinity, minLat = Infinity, maxLng = -Infinity, maxLat = -Infinity
-  for (const [lng, lat] of coordinates) {
+  for (const [lng, lat] of pts) {
     minLng = Math.min(minLng, lng); maxLng = Math.max(maxLng, lng)
     minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat)
+  }
+  if (maxLng - minLng > 180) {
+    const west = pts.filter(([lng]) => lng < 0)
+    const east = pts.filter(([lng]) => lng >= 0)
+    pts = west.length >= east.length ? west : east
+    if (pts.length < coordinates.length) return boundsOf(pts)
   }
   return [minLng, minLat, maxLng, maxLat]
 }
