@@ -109,8 +109,11 @@ the browser, is not a layer, and the assistant cannot see it. Promote it.
   bucket. Per-capita terms favour small Plains counties; weights are Nick's
   to tune. The composite resolves a `~` term through its owner (53cee90).
 - Found in the browser: layer frames spanning Guam to Maine put the map on
-  the Atlantic world view — frames now take the central 96 % of a big layer
-  (b14b68a). The county chip drops the publisher parenthetical.
+  the Atlantic world view. Frames are now of the continental US: a layer
+  with anything in the lower 48 is framed on that part, and Alaska, Hawaii
+  and the territories are drawn but not framed (5e43c09; Nick: "mostly
+  continental"). A single Hawaii feature still frames Hawaii. The county
+  chip drops the publisher parenthetical.
 - Open: RU-6 measure descriptions, RU-7 Connecticut geometry, RU-8 line
   miles; `listInternalLayers()` first call is 18 s with 219 layers (warm
   the cache at boot); the set editor's own add-dataset does not adopt a layer
