@@ -92,6 +92,30 @@ the browser, is not a layer, and the assistant cannot see it. Promote it.
 - **RU-8 Line miles per county** (clip, not touch) for pipelines and
   transmission.
 
+## Done 2026-12-09
+
+- CH-1/2/3/5 (adca52b), CH-4 (362b557), CH-6 cases composite-infrastructure,
+  access-proximity, follow-up-try-it. Live check on the local stack: the
+  transcript's question now ends in a drawn map over broadband, hospitals per
+  10,000, students per teacher and queue pressure, with build_index proposed.
+- RU-1/2 (bfa939b): 27 roll-up measures across the 16 point/line layers;
+  manifests carry `layer.rollup` (noun, direction, sum, countyKey) — pushed,
+  so they light up on the next deploy. RU-3/4 (c96ea20) browser-checked:
+  switch, "14 hospitals · show them", drill-through, chip, filter.
+- RU-5: the set from Nick's transcript now holds six datasets and seven
+  layers and a stored "Infrastructure access index" (broadband 100/20 ×3,
+  hospitals per 10,000 ×2, drinking-water violation share ×2 lower, students
+  per teacher ×1 lower, 345 kV lines touching ×1) — 3,233 counties, in the
+  bucket. Per-capita terms favour small Plains counties; weights are Nick's
+  to tune. The composite resolves a `~` term through its owner (53cee90).
+- Found in the browser: layer frames spanning Guam to Maine put the map on
+  the Atlantic world view — frames now take the central 96 % of a big layer
+  (b14b68a). The county chip drops the publisher parenthetical.
+- Open: RU-6 measure descriptions, RU-7 Connecticut geometry, RU-8 line
+  miles; `listInternalLayers()` first call is 18 s with 219 layers (warm
+  the cache at boot); the set editor's own add-dataset does not adopt a layer
+  (server-side adoption only reaches the chat tools).
+
 ## Parked UI notes (Nick, 2026-12-09)
 
 - A visual of the spread of held datasets by theme, geometry and vintage.
