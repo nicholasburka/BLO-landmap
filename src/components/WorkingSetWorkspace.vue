@@ -37,12 +37,12 @@
  * CSV — pointed at the set's anchor by a prop. The map half is P6-14's
  * `useShowOnMap` + `MapPane`, which is six lines. `MapCanvas` is untouched.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import MapPane from '@/components/MapPane.vue'
 import type { MapFocus } from '@/lib/mapDeepLinks'
-import SetCountyTable from '@/components/SetCountyTable.vue'
+import SetCountyTable, { type SetColumnControls } from '@/components/SetCountyTable.vue'
 import SetDatasetList from '@/components/SetDatasetList.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
 import IndexCompareCard from '@/components/IndexCompareCard.vue'
@@ -368,11 +368,25 @@ function drawIndex(layerId: string): void {
   drawnIndex.value = drawnIndex.value === layerId ? '' : layerId
 }
 
-/** A column dropping out from under the switch — a re-run that renamed it, a
- *  set edited elsewhere — must not leave the map drawing a layer that is no
- *  longer there. */
+/**
+ * A column dropping out from under the switch — a re-run that renamed it, a
+ * set edited elsewhere — must not leave the map drawing a layer that is no
+ * longer there.
+ *
+ * Scoped to a DERIVED column's own layer, which is `internal-<set>~<column>`
+ * and nothing else. DP-A4 sends a raw layer column down this same switch
+ * ("Draw on the map" on a layer's header), and that id does not answer to the
+ * set's column list — clearing it on the next `reloadColumns()` would undraw a
+ * layer nobody touched.
+ */
 watch(columns, list => {
-  if (drawnIndex.value && !list.some(column => column.layerId === drawnIndex.value)) drawnIndex.value = ''
+  const derivedPrefix = `internal-${props.slug}~`
+  if (
+    drawnIndex.value.startsWith(derivedPrefix) &&
+    !list.some(column => column.layerId === drawnIndex.value)
+  ) {
+    drawnIndex.value = ''
+  }
   if (editing.value && !list.some(column => column.id === editing.value)) closeEditor()
 })
 
@@ -807,9 +821,57 @@ watch(
   { immediate: true },
 )
 
+/**
+ * DP-A3: has the layer manifest arrived?
+ *
+ * `MapLayerState` carries no "loaded" flag, and the page that awaits the
+ * manifest is the only thing that knows — so this is where the answer lives,
+ * and `SetLayerList` is told rather than guessing. Without it an id the
+ * manifest has not described yet is indistinguishable from one the library has
+ * lost, which is why the ON THIS MAP list rendered
+ * `internal-broadband-county — not in the library any more` seven times for
+ * about five seconds on every load of this page.
+ *
+ * Gated on the pane being OPEN, not on mount: the manifest fetch belongs to
+ * the map, and a reader who deep-links to the Counties tab should not pay for
+ * one. `loadInternalLayers` is promise-cached and `useShowOnMap.sync()` has
+ * usually already called it, so this costs a second `await` on a settled
+ * promise.
+ */
+const manifestReady = ref(false)
+watch(
+  map.isOpen,
+  async open => {
+    if (!open || manifestReady.value) return
+    try {
+      await map.state.loadInternalLayers()
+    } finally {
+      // Either way the manifest is as arrived as it is going to get: a failed
+      // load must not leave the list in a permanent loading state (it logs and
+      // empties the definitions, and then "lost" is the honest word).
+      manifestReady.value = true
+    }
+  },
+  { immediate: true },
+)
+
 /** A county pressed on the map, so the readout can say what this column says
  *  about that one. Reset when the subset moves under it. */
 const clickedGeoId = ref<string | null>(null)
+
+/**
+ * DP-A4: the county a row click asked the map to frame.
+ *
+ * Separate from `map.focus`, which is MW-2's *record* in a point layer — a row
+ * of a dataset, named by its label. This is a county polygon, which the canvas
+ * takes as `focusGeoId`, and the two are different gestures over different
+ * geometry.
+ */
+const focusCounty = ref<string | null>(null)
+
+/** DP-A4: which layer the free analyses should open on, set by "Look at a
+ *  layer" on that layer's own column header. */
+const analysisFocus = ref('')
 watch(
   () => shown.value.geoIds.join(','),
   () => {
@@ -1006,6 +1068,96 @@ async function rerun(column: DerivedColumn): Promise<void> {
   }
 }
 
+// --- DP-A4: the county table's own controls --------------------------------
+//
+// The table is the other place a column is READ, and every control for a
+// column used to live only under the Map tab — so a reader looking at the
+// number had to go and find the thing that changes it somewhere else. These
+// handlers are deliberately thin: the table emits what was pressed, and the
+// SAME functions the Map tab's derived row calls do the work, so the two
+// surfaces cannot drift into offering different things.
+
+/** What one derived column can do, read off the Map tab's own row so there is
+ *  exactly one answer. Null for a column that has gone. */
+function columnControls(id: string): SetColumnControls | null {
+  const row = mapColumns.value.find(column => column.id === id)
+  if (!row) return null
+  return {
+    // The same gate the Map tab's button uses: a fresh column has nothing to
+    // re-run, and a column that records no analysis cannot say what it would.
+    canRerun: row.freshness === 'stale' && row.canRerun,
+    rerunning: rerunning.value === id,
+    layerId: row.layerId,
+    drawing: row.drawing,
+    canWeigh: row.canWeigh,
+    isIndex: row.isIndex,
+    weighing: row.weighing,
+    opening: row.opening,
+    busy: busyColumn.value === id,
+  }
+}
+
+function columnById(id: string): DerivedColumn | null {
+  return columns.value.find(column => column.id === id) ?? null
+}
+
+function rerunFromTable(id: string): void {
+  const column = columnById(id)
+  if (column) void rerun(column)
+}
+
+function renameFromTable(id: string): void {
+  const column = columnById(id)
+  if (column) void startRename(column.id, column.label)
+}
+
+/**
+ * Draw one layer, from the column that reports it.
+ *
+ * `drawnIndex` is the switch for this already — "this one county layer instead
+ * of the set's own" — and a roll-up measure goes down it exactly as a
+ * composite does, because both are county layers. The tab switch is the half
+ * that was missing: pressing "Draw on the map" on the Counties tab with no
+ * switch repaints a canvas the reader cannot see.
+ */
+function drawFromTable(layerId: string): void {
+  if (!layerId) return
+  drawIndex(layerId)
+  show('map')
+}
+
+/** The free analyses live in the map pane, so this names the layer and goes
+ *  there. `jumpTo` once the tab has actually rendered it. */
+async function lookAtFromTable(layerId: string): Promise<void> {
+  analysisFocus.value = layerId
+  show('map')
+  await nextTick()
+  jumpTo('set-analysis')
+}
+
+/** The weight editor lives in the map pane too — beside the choropleth it
+ *  repaints, which is the whole feature (P9-6a). */
+function weighFromTable(id: string): void {
+  const column = columnById(id)
+  if (!column) return
+  show('map')
+  void openEditor(column)
+}
+
+/**
+ * DP-A4: one county, on the map, framed.
+ *
+ * Also sets `clickedGeoId`, so the derived-column readout under the map says
+ * what each column says about the county the reader just came from — the
+ * number and the map agreeing about which county is which.
+ */
+function showCountyOnMap(geoId: string): void {
+  focusCounty.value = geoId
+  clickedGeoId.value = geoId
+  if (iface.value === 'map') map.open()
+  else show('map')
+}
+
 /**
  * P9-14: what is on this page, below the map.
  *
@@ -1065,12 +1217,28 @@ const siblingViews = computed(() => set.value?.views ?? [])
 // table tab opens on the set's anchor, and a link carrying its own filters is
 // read by the explorer exactly as before.
 
-/** P14-6: the membership changed, so re-read it rather than patching the
- *  local copy — the server owns the anchor rule (`withAnchor`) and the order
- *  it stores them in. */
+/**
+ * P14-6/DP-A1: the membership changed, so re-read it.
+ *
+ * Re-read rather than patched, because the server owns the rules: the anchor
+ * (`withAnchor`), the order it stores members in, and — since DP-A1 — which
+ * LAYERS the set holds, because `updateWorkingSet` adopts `internal-<slug>`
+ * for every dataset that draws and drops it when the dataset leaves. That
+ * last one is what makes this function the UI half of the ticket: everything
+ * downstream of `set.layers` follows for free once it lands —
+ * `drawnLayerIds` → `useShowOnMap`'s watcher → the canvas, the ON THIS MAP
+ * list, and the header's own "7 layers", which used to stay at seven after a
+ * remove because nothing re-read it.
+ *
+ * The manifest is dropped on the way through: a dataset published since this
+ * page loaded has a layer the cached manifest never described, and an id the
+ * manifest cannot place is one the layer list calls lost (DP-A3). One fetch,
+ * on an action a reader takes by hand a few times a session.
+ */
 async function reloadSet(): Promise<void> {
   try {
-    const detail = await fetchWorkingSet(props.slug)
+    invalidateInternalManifest()
+    const [detail] = await Promise.all([fetchWorkingSet(props.slug), map.state.loadInternalLayers()])
     if (detail) set.value = detail
   } catch (err) {
     error.value = friendlyError(err, 'That change was saved but the set could not be re-read.')
@@ -1245,6 +1413,7 @@ onMounted(async () => {
               :data="map.state.data"
               :fit="map.fit.value"
               :focus="map.focus.value"
+              :focus-geo-id="focusCounty"
               :expanded="map.expanded.value"
               :note="paneNote"
               :address-search="true"
@@ -1265,6 +1434,7 @@ onMounted(async () => {
                   :layers="map.state.layers"
                   :ids="setLayerIds"
                   :readonly="!!previewQuery"
+                  :loading="!manifestReady"
                 />
               </template>
             </MapPane>
@@ -1321,6 +1491,7 @@ onMounted(async () => {
                 :choices="analysableLayers"
                 :values-for="analysisValues"
                 :universe="analysisUniverse"
+                :focus-layer="analysisFocus"
               />
             </div>
             <!-- P9-6: when a set holds more than one index, the useful question
@@ -1485,12 +1656,29 @@ onMounted(async () => {
       <!-- P11-5: what the set says per county. `v-if`, not `v-show`: the
            rollup is real work and a reader on another tab must not pay it. -->
       <section v-if="iface === 'counties'" class="interface" data-testid="interface-counties">
+        <!-- DP-A4: the controls for a column live where its column is, and
+             they are the SAME controls the Map tab's derived row offers —
+             `columnControls` reads that row, so neither surface can grow a
+             control the other lacks. The verbs go back to the one set of
+             handlers for the same reason. -->
         <SetCountyTable
           :layers="analysableLayers"
           :columns="columns"
           :values-for="analysisValues"
           :universe="analysisUniverse"
+          :set-name="set.name"
+          :set-slug="set.slug"
+          :controls-for="columnControls"
+          @rerun="rerunFromTable"
+          @weigh="weighFromTable"
+          @rename="renameFromTable"
+          @remove-column="removeColumn"
+          @draw="drawFromTable"
+          @look-at="lookAtFromTable"
+          @show-on-map="showCountyOnMap"
         />
+        <p v-if="rerunError" class="state-note error" data-testid="counties-rerun-error">{{ rerunError }}</p>
+        <p v-if="columnError" class="state-note error" data-testid="counties-column-error">{{ columnError }}</p>
       </section>
 
       <!-- P11-6: what the set is made of, each one openable in place.

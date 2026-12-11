@@ -7,11 +7,109 @@
 
     <template v-else>
       <p class="counties-line" data-testid="counties-line">
-        {{ shown.length.toLocaleString() }} of {{ rows.length.toLocaleString() }}
+        {{ rows.length.toLocaleString() }}
         {{ rows.length === 1 ? 'county' : 'counties' }}, by
-        <strong>{{ sortLabel }}</strong
-        >. <span class="counties-hint">Press a column to sort by it.</span>
+        <strong>{{ sortLabel }}</strong>.
+        <!-- DP-A4: the cap, said out loud with the way past it. It was a
+             silent `.slice(0, 250)` — a reader sorting 3,233 counties saw a
+             complete-looking table that stopped. -->
+        <template v-if="capped">
+          <span data-testid="counties-cap">
+            Showing {{ shown.length.toLocaleString() }} of {{ rows.length.toLocaleString() }}.
+          </span>
+          <button type="button" class="blo-act" data-testid="counties-show-all" @click="showAll = true">
+            Show all
+          </button>
+        </template>
+        <span class="counties-hint">Press a column to sort by it; press ⋯ for what it can do.</span>
+        <!-- A Write in the Go/Show/Write grammar's sense of consequence? No:
+             nothing is stored and nobody else sees it, so it is a Show. It
+             carries EVERY row, which is why it sits beside the cap line. -->
+        <button type="button" class="blo-act" data-testid="counties-download" @click="download">
+          Download CSV
+        </button>
       </p>
+
+      <!-- DP-A4: a column's own controls, where its column is.
+           They rendered only under the Map tab, so a reader looking at the
+           number had to go and find the control for it on another tab. This
+           sits above the table rather than inside the `<th>` on purpose: the
+           table scrolls in its own box, and a popover anchored in a header
+           cell is clipped by that box the moment it is taller than a row. -->
+      <div v-if="openMenu" class="c-controls" role="group" :aria-label="`${openMenu.name} controls`" data-testid="county-col-controls">
+        <strong class="c-controls-name">{{ openMenu.name }}</strong>
+        <template v-if="openMenu.kind === 'derived'">
+          <!-- P9-13: a WRITE. It recomputes on the server and rewrites the
+               stored column — a different kind of thing from the Shows
+               beside it. -->
+          <button
+            v-if="openMenu.controls?.canRerun"
+            type="button"
+            class="blo-act blo-act--write"
+            :disabled="openMenu.controls.rerunning"
+            data-testid="county-col-rerun"
+            @click="emit('rerun', openMenu.id)"
+          >{{ openMenu.controls.rerunning ? 'Measuring…' : 'Run again' }}</button>
+          <button
+            v-if="openMenu.controls?.layerId"
+            type="button"
+            class="blo-act"
+            :aria-pressed="openMenu.controls.drawing"
+            data-testid="county-col-draw"
+            @click="emit('draw', openMenu.controls.layerId)"
+          >{{ openMenu.controls.drawing ? 'Show the set’s layers' : 'Draw on the map' }}</button>
+          <button
+            v-if="openMenu.controls?.canWeigh"
+            type="button"
+            class="blo-act"
+            :aria-pressed="openMenu.controls.weighing"
+            :disabled="openMenu.controls.opening"
+            data-testid="county-col-weigh"
+            @click="emit('weigh', openMenu.id)"
+          >{{ openMenu.controls.opening ? 'Opening…' : 'Weigh it differently' }}</button>
+          <span
+            v-else-if="openMenu.controls?.isIndex"
+            class="blo-type-unavailable c-controls-why"
+            data-testid="county-col-weigh-why"
+          >Weigh it differently — needs a wider window, so the map can show what the weights do</span>
+          <button type="button" class="blo-act" data-testid="county-col-rename" @click="emit('rename', openMenu.id)">
+            Rename
+          </button>
+          <!-- A column is unrecoverable, so it asks first — the same two-step
+               the Map tab's row uses, in the same words. -->
+          <template v-if="confirmRemove">
+            <span class="blo-type-unavailable c-controls-why" data-testid="county-col-remove-ask">
+              Remove “{{ openMenu.name }}” for good?
+            </span>
+            <button
+              type="button"
+              class="blo-act blo-act--write"
+              :disabled="openMenu.controls?.busy"
+              data-testid="county-col-remove-confirm"
+              @click="removeColumn(openMenu.id)"
+            >{{ openMenu.controls?.busy ? 'Removing…' : 'Remove it' }}</button>
+            <button type="button" class="blo-act" data-testid="county-col-remove-cancel" @click="confirmRemove = false">
+              Keep it
+            </button>
+          </template>
+          <button
+            v-else
+            type="button"
+            class="blo-act"
+            data-testid="county-col-remove"
+            @click="confirmRemove = true"
+          >Remove</button>
+        </template>
+        <template v-else>
+          <button type="button" class="blo-act" data-testid="county-col-draw" @click="emit('draw', openMenu.id)">
+            Draw on the map
+          </button>
+          <button type="button" class="blo-act" data-testid="county-col-look" @click="emit('look-at', openMenu.id)">
+            Look at a layer
+          </button>
+        </template>
+        <button type="button" class="blo-act" data-testid="county-col-close" @click="menu = ''">Close</button>
+      </div>
 
       <div class="counties-scroll">
         <table class="counties-table">
@@ -23,19 +121,50 @@
                 </button>
               </th>
               <th v-for="col in cols" :key="col.id" scope="col" class="c-num">
-                <button
-                  type="button"
-                  class="c-sort"
-                  :data-testid="`county-sort-${col.id}`"
-                  @click="sortBy(col.id)"
-                >
-                  {{ col.name }}<span v-if="sort === col.id" class="c-dir">{{ dir === 'asc' ? '▲' : '▼' }}</span>
-                </button>
+                <span class="c-head">
+                  <!-- Sorting stays the header's own gesture: it is the one a
+                       reader makes constantly, and the hint above has said so
+                       since P11-5. The controls get their own disclosure. -->
+                  <button
+                    type="button"
+                    class="c-sort"
+                    :data-testid="`county-sort-${col.id}`"
+                    @click="sortBy(col.id)"
+                  >
+                    {{ col.name }}<span v-if="sort === col.id" class="c-dir">{{ dir === 'asc' ? '▲' : '▼' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="c-menu"
+                    :aria-expanded="menu === col.id"
+                    :aria-label="`What “${col.name}” can do`"
+                    :data-testid="`county-col-menu-${col.id}`"
+                    @click="toggleMenu(col.id)"
+                  >⋯</button>
+                </span>
               </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in shown" :key="row.geoId" data-testid="county-row">
+            <!-- DP-A4: the row opens the county. It was an inert `<tr>` with
+                 no handler at all — 3,233 rows of numbers and nothing to
+                 press. A button inside each cell would be 30,000 controls, so
+                 the ROW is the control, with the keyboard equivalents a
+                 clickable row owes. -->
+            <tr
+              v-for="row in shown"
+              :key="row.geoId"
+              class="c-row"
+              :class="{ 'c-row--open': openGeoId === row.geoId }"
+              tabindex="0"
+              role="button"
+              :aria-label="`Open ${row.name}`"
+              :aria-pressed="openGeoId === row.geoId"
+              data-testid="county-row"
+              @click="openRow(row.geoId)"
+              @keydown.enter.prevent="openRow(row.geoId)"
+              @keydown.space.prevent="openRow(row.geoId)"
+            >
               <th scope="row" class="c-name">{{ row.name }}</th>
               <td v-for="col in cols" :key="col.id" class="c-num" :class="{ blank: row.cells[col.id] === null }">
                 {{ print(row.cells[col.id], col) }}
@@ -44,6 +173,24 @@
           </tbody>
         </table>
       </div>
+
+      <!-- The county, opened. Under the table rather than over it: a reader
+           who pressed a row is reading the row and this together. -->
+      <SetCountyDrawer
+        v-if="openRowData"
+        :geo-id="openRowData.row.geoId"
+        :name="openRowData.row.name"
+        :state-name="openRowData.row.stateName"
+        :cells="openRowData.cells"
+        :index="openRowData.index"
+        :total="rows.length"
+        :sort-label="sortLabel"
+        :place-href="placeHref(openRowData.row.geoId)"
+        @close="openGeoId = ''"
+        @prev="step(-1)"
+        @next="step(1)"
+        @show-on-map="emit('show-on-map', openRowData.row.geoId)"
+      />
 
       <!-- P9-7's distinction, said once rather than guessed at per cell.
            RU-2's half of it: a 0 is a real number the server recorded inside
@@ -73,9 +220,22 @@
  * this table, the analysis above it, the Layers list and the assistant are
  * all reading one number. RU-4 deleted the browser-side count that used to
  * fill this column.
+ *
+ * **DP-A4 made it a surface rather than a readout.** It rendered 3,233 rows
+ * of numbers with no handler on any of them, its columns' own controls lived
+ * on a different tab, and its 250-row cap was silent. Three things changed
+ * and none of them computes anything new:
+ *
+ *  - a row opens the county, with every column's value and the two places to
+ *    go from it (`SetCountyDrawer` — see its header on why not `CountyRail`);
+ *  - a column's `⋯` offers what that column can do, beside the column;
+ *  - the cap says what it is and can be lifted, and the download ignores it,
+ *    because a file that quietly stopped at 250 of 3,233 would be worse than
+ *    no file.
  */
-import { computed, ref } from 'vue'
-import type { DerivedColumn } from '@/lib/workingSets'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import SetCountyDrawer from '@/components/SetCountyDrawer.vue'
+import { setCountyCsv, setCountyCsvFilename, type DerivedColumn } from '@/lib/workingSets'
 import { getCountyByGeoId } from '@/lib/countyLookup'
 import { readable } from '@/lib/layerStats'
 
@@ -85,10 +245,33 @@ import { readable } from '@/lib/layerStats'
  * The country is 3,215 counties and this table is five to ten columns wide,
  * so rendering all of it is thirty thousand cells for a page somebody is
  * going to sort and read the top of. Sorting is the mechanism for getting to
- * what you want; the line above the table says what you are looking at, so
- * the cap is stated rather than silent.
+ * what you want; the line above the table says what you are looking at, and
+ * DP-A4 added the way past it for the reader who wants the whole thing.
  */
 const ROWS_SHOWN = 250
+
+/**
+ * DP-A4: what one derived column can do, as the Map tab's own row works it
+ * out. Handed in rather than recomputed, so the two places a column's
+ * controls appear cannot come to different conclusions about whether a
+ * re-run is offered.
+ */
+export interface SetColumnControls {
+  /** The column records what produced it AND its inputs have moved. */
+  canRerun: boolean
+  rerunning: boolean
+  /** `''` when the column is not a layer — a measurement in miles is not. */
+  layerId: string
+  drawing: boolean
+  /** A formula, and a window wide enough to show what the weights do. */
+  canWeigh: boolean
+  /** A formula, whether or not it can be weighed here. */
+  isIndex: boolean
+  weighing: boolean
+  opening: boolean
+  /** A rename or a remove is in flight for this column. */
+  busy: boolean
+}
 
 const props = defineProps<{
   /** The set's analysable layers: county layers, and point layers as counts. */
@@ -99,6 +282,25 @@ const props = defineProps<{
   valuesFor: (id: string) => { values: Record<string, number>; loading?: boolean }
   /** Every county any of the set's layers measures. */
   universe: string[]
+  /** DP-A4: the set, for the file's title lines and the scoped place report. */
+  setName?: string
+  setSlug?: string
+  /** DP-A4: one derived column's controls, as the Map tab works them out. */
+  controlsFor?: (columnId: string) => SetColumnControls | null
+}>()
+
+const emit = defineEmits<{
+  /** DP-A4: a derived column's own controls, pressed on its header. */
+  rerun: [columnId: string]
+  weigh: [columnId: string]
+  rename: [columnId: string]
+  'remove-column': [columnId: string]
+  /** Draw a layer — a derived column's layer id, or a layer column's own id. */
+  draw: [layerId: string]
+  /** Take the free analyses to this layer. */
+  'look-at': [layerId: string]
+  /** Open the map on one county, framed. */
+  'show-on-map': [geoId: string]
 }>()
 
 interface Col {
@@ -109,18 +311,33 @@ interface Col {
    *  say `…` rather than `—`. "Not here yet" and "nobody measured it" are
    *  different facts and a reader acts differently on them. */
   loading: boolean
+  /** DP-A4: which controls the `⋯` offers. A raw layer can be drawn and
+   *  looked at; a derived column can also be re-run, weighed, renamed and
+   *  removed, because the set owns it. */
+  kind: 'layer' | 'derived'
+  /** DP-A4: the method sentence, for the file's title lines. */
+  method: string
 }
 
 const cols = computed<Col[]>(() => [
   ...props.layers.map(layer => {
     const got = props.valuesFor(layer.id)
-    return { id: layer.id, name: layer.name, unit: '', loading: got.loading === true }
+    return {
+      id: layer.id,
+      name: layer.name,
+      unit: '',
+      loading: got.loading === true,
+      kind: 'layer' as const,
+      method: '',
+    }
   }),
   ...props.columns.map(column => ({
     id: column.id,
     name: column.label,
     unit: column.unit,
     loading: false,
+    kind: 'derived' as const,
+    method: column.method,
   })),
 ])
 
@@ -136,6 +353,8 @@ const valuesByCol = computed(() => {
 interface Row {
   geoId: string
   name: string
+  /** For the drawer's second line. '' when the lookup has no name. */
+  stateName: string
   /** False when the lookup has no name and the GEOID is standing in. */
   named: boolean
   cells: Record<string, number | null>
@@ -157,13 +376,19 @@ const rows = computed<Row[]>(() => {
       // a measurement. A true zero arrives as a zero.
       cells[col.id] = typeof raw === 'number' ? raw : null
     }
-    return { geoId, name: known ? `${known.name}, ${known.stateAbbr}` : geoId, named: !!known, cells }
+    return {
+      geoId,
+      name: known ? `${known.name}, ${known.stateAbbr}` : geoId,
+      stateName: known?.stateName ?? '',
+      named: !!known,
+      cells,
+    }
   })
 })
 
 /** The county's name and state. Missing is fine — the GEOID stands in, the
  *  way it does everywhere else that names a county. */
-function nameOf(geoId: string): { name: string; stateAbbr: string } | null {
+function nameOf(geoId: string): { name: string; stateAbbr: string; stateName: string } | null {
   try {
     return getCountyByGeoId(geoId) ?? null
   } catch {
@@ -192,10 +417,14 @@ function sortBy(id: string): void {
   dir.value = id ? 'desc' : 'asc'
 }
 
-const shown = computed<Row[]>(() => {
+/** Every row in the order the table is reading them. The display cap is
+ *  applied after this, and the download and the drawer's Previous/Next both
+ *  walk THIS — so "next" means the next row of the sort, not the next row
+ *  that happens to be rendered. */
+const sorted = computed<Row[]>(() => {
   const key = sort.value
   const sign = dir.value === 'asc' ? 1 : -1
-  const sorted = [...rows.value].sort((a, b) => {
+  return [...rows.value].sort((a, b) => {
     if (!key) {
       // A county we cannot NAME sorts after the ones we can, either way up.
       // Alphabetically a bare GEOID beats every letter, so the default sort
@@ -213,8 +442,14 @@ const shown = computed<Row[]>(() => {
     if (bv === null) return -1
     return sign * (av - bv)
   })
-  return sorted.slice(0, ROWS_SHOWN)
 })
+
+/** DP-A4: the reader asked for the whole thing. One way, not a page size. */
+const showAll = ref(false)
+
+const shown = computed<Row[]>(() => (showAll.value ? sorted.value : sorted.value.slice(0, ROWS_SHOWN)))
+
+const capped = computed(() => sorted.value.length > shown.value.length)
 
 const anyBlank = computed(() =>
   shown.value.some(row => cols.value.some(col => !col.loading && row.cells[col.id] === null)),
@@ -225,6 +460,118 @@ function print(value: number | null, col: Col): string {
   if (value === null) return col.loading ? '…' : '—'
   const n = readable(value)
   return col.unit === 'percent' ? `${n}%` : n
+}
+
+// --- DP-A4: a column's own controls ----------------------------------------
+
+/** Which column's controls are open, by id. '' is none. */
+const menu = ref('')
+
+/** Whether that column's Remove has been asked and is awaiting its answer. */
+const confirmRemove = ref(false)
+
+function toggleMenu(id: string): void {
+  menu.value = menu.value === id ? '' : id
+  // A question asked about one column is not a question about the next.
+  confirmRemove.value = false
+}
+
+function removeColumn(id: string): void {
+  confirmRemove.value = false
+  emit('remove-column', id)
+}
+
+/** A column that drops out from under the disclosure — a removed column, a
+ *  re-run that renamed one — must not leave a panel of controls for it. */
+watch(cols, list => {
+  if (menu.value && !list.some(col => col.id === menu.value)) menu.value = ''
+})
+
+const openMenu = computed(() => {
+  const col = cols.value.find(c => c.id === menu.value)
+  if (!col) return null
+  return {
+    id: col.id,
+    name: col.name,
+    kind: col.kind,
+    controls: col.kind === 'derived' ? props.controlsFor?.(col.id) ?? null : null,
+  }
+})
+
+// --- DP-A4: one county, opened from its row --------------------------------
+
+const openGeoId = ref('')
+
+function openRow(geoId: string): void {
+  openGeoId.value = openGeoId.value === geoId ? '' : geoId
+}
+
+/** The open county, its place in the sort, and every column printed. */
+const openRowData = computed(() => {
+  if (!openGeoId.value) return null
+  const index = sorted.value.findIndex(row => row.geoId === openGeoId.value)
+  if (index < 0) return null
+  const row = sorted.value[index]
+  return {
+    row,
+    index,
+    cells: cols.value.map(col => ({
+      id: col.id,
+      name: col.name,
+      value: print(row.cells[col.id], col),
+      blank: row.cells[col.id] === null,
+    })),
+  }
+})
+
+/** A county that leaves the table — a filter, a column removed — must not
+ *  leave a drawer open on it. */
+watch(sorted, list => {
+  if (openGeoId.value && !list.some(row => row.geoId === openGeoId.value)) openGeoId.value = ''
+})
+
+/** Previous/Next walk the sort on screen, past the display cap: the cap is
+ *  about rendering thirty thousand cells, not about which counties exist. */
+function step(by: -1 | 1): void {
+  const here = openRowData.value
+  if (!here) return
+  const next = sorted.value[here.index + by]
+  if (next) openGeoId.value = next.geoId
+}
+
+/** The place report, scoped to this set when the host named one — eleven
+ *  sources instead of forty (P11-8). */
+function placeHref(geoId: string): string {
+  const scope = props.setSlug ? `&set=${encodeURIComponent(props.setSlug)}` : ''
+  return `/place?geoid=${encodeURIComponent(geoId)}${scope}`
+}
+
+// --- DP-A4: the file -------------------------------------------------------
+
+let objectUrl = ''
+
+/** A blob URL outlives the component that made it until it is revoked, and a
+ *  3,233-row CSV is not a thing to leak on every tab switch (`CompareView`'s
+ *  own rule). */
+onBeforeUnmount(() => {
+  if (objectUrl) URL.revokeObjectURL(objectUrl)
+  objectUrl = ''
+})
+
+function download(): void {
+  const csv = setCountyCsv({
+    setName: props.setName || 'This working set',
+    columns: cols.value.map(col => ({ id: col.id, name: col.name, unit: col.unit, method: col.method })),
+    // EVERY row in the current order, not the page: see `setCountyCsv`.
+    rows: sorted.value,
+    sortLabel: sortLabel.value,
+  })
+  if (objectUrl) URL.revokeObjectURL(objectUrl)
+  objectUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = setCountyCsvFilename(props.setName || 'working set')
+  link.click()
 }
 </script>
 
@@ -244,6 +591,10 @@ function print(value: number | null, col: Col): string {
 }
 
 .counties-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin: 0;
   font-size: var(--blo-text-meta);
   color: var(--blo-stone);
@@ -256,6 +607,29 @@ function print(value: number | null, col: Col): string {
 
 .counties-hint {
   color: var(--blo-stone-soft);
+}
+
+/* DP-A4: the column's controls, named by their column. A control panel in a
+   reference tier would compete with the table; `--control` is the tier this
+   codebase gives a row of controls over something else. */
+.c-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--blo-cream-divider);
+  border-radius: 8px;
+  font-size: var(--blo-text-meta);
+}
+
+.c-controls-name {
+  color: var(--blo-ink);
+  font-weight: 600;
+}
+
+.c-controls-why {
+  font-size: var(--blo-text-meta);
 }
 
 /* The table scrolls in its own box — a set with ten columns must not make the
@@ -294,6 +668,12 @@ function print(value: number | null, col: Col): string {
   border-bottom: 1px solid var(--blo-cream-divider);
 }
 
+.c-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .c-sort {
   width: 100%;
   padding: 7px 10px;
@@ -310,6 +690,24 @@ function print(value: number | null, col: Col): string {
 
 .c-sort:hover {
   color: var(--blo-ink);
+}
+
+/* The disclosure. Quiet until hovered or opened, because there is one per
+   column and they must not read as the header. */
+.c-menu {
+  flex-shrink: 0;
+  padding: 7px 8px 7px 0;
+  font: inherit;
+  line-height: 1;
+  color: var(--blo-stone-soft);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.c-menu:hover,
+.c-menu[aria-expanded='true'] {
+  color: var(--blo-green-deep);
 }
 
 .c-dir {
@@ -333,6 +731,21 @@ thead .c-num .c-sort {
 
 .c-num.blank {
   color: var(--blo-stone-soft);
+}
+
+/* DP-A4: the row is the control, so it has to look like one. */
+.c-row {
+  cursor: pointer;
+}
+
+.c-row:hover,
+.c-row:focus-visible {
+  background: var(--blo-cream, #f7f4ee);
+}
+
+.c-row--open {
+  background: var(--blo-cream, #f7f4ee);
+  box-shadow: inset 3px 0 0 var(--blo-green-deep, #1f4332);
 }
 
 .counties-key {

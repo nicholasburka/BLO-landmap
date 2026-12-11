@@ -45,6 +45,10 @@
 
 import { internalFetch } from './apiBase'
 import { invalidateCatalogCache, type CatalogEntry } from './libraryCatalog'
+// DP-A4: the same cell quoting the explorer's own CSV uses, formula guard
+// included — a county called `=SUM(A1)` is not a thing, but a method sentence
+// starting with a minus sign is, and one escaping rule is better than two.
+import { csvCell } from './libraryData'
 import { attentionKeysFor, relativeTime } from './kb'
 import type { GroupKey } from './browse'
 // Type only — a derived column lands in the shape P5-48's county join already
@@ -191,10 +195,30 @@ export async function createWorkingSet(input: { name: string } & WorkingSetField
   return (await res.json()) as { slug: string; name: string }
 }
 
+/**
+ * DP-A1: what the server did to the set's LAYERS on the way through.
+ *
+ * Adoption is the server's job — `updateWorkingSet` adopts `internal-<slug>`
+ * for every dataset that draws and drops it when the dataset leaves, so the
+ * page's Add/Remove and the chat agree about one rule rather than each
+ * implementing its own. This is the half the page needs back: which layer ids
+ * the change brought in or took out, so the feedback line can say *"its layer
+ * is on the map"* instead of leaving a reader to notice.
+ *
+ * **Both fields are optional**, and that is load-bearing: a server that has
+ * not grown them yet (or a set whose change touched no layer) simply reports
+ * nothing, and the caller falls back to a sentence that claims only what it
+ * knows. A missing field must never read as "no layers were adopted".
+ */
+export interface WorkingSetUpdate extends WorkingSetSummary {
+  adoptedLayers?: string[]
+  removedLayers?: string[]
+}
+
 export async function updateWorkingSet(
   slug: string,
   fields: { name?: string } & WorkingSetFields,
-): Promise<WorkingSetSummary> {
+): Promise<WorkingSetUpdate> {
   const res = await internalFetch(`/api/working-sets/${encodeURIComponent(slug)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -202,7 +226,16 @@ export async function updateWorkingSet(
   })
   if (!res.ok) throw new Error(await errorMessage(res, `Could not save the working set (${res.status})`))
   invalidateCatalogCache()
-  return (await res.json()) as WorkingSetSummary
+  return (await res.json()) as WorkingSetUpdate
+}
+
+/** DP-A1: the ids a change reported, read tolerantly — a server that answers
+ *  with no body, or with a summary that predates adoption, reports nothing
+ *  rather than an empty list that would read as "it adopted none". */
+export function reportedLayers(result: WorkingSetUpdate | undefined, field: 'adoptedLayers' | 'removedLayers'): string[] | null {
+  const value = result?.[field]
+  if (!Array.isArray(value)) return null
+  return value.filter((id): id is string => typeof id === 'string' && !!id)
 }
 
 /** What a promotion took from the view, so the page can say it rather than
@@ -811,6 +844,88 @@ export function derivedRangeLine(column: DerivedColumn, range: DerivedRange): st
   const low = formatDerivedValue(range.min, column.unit)
   const high = formatDerivedValue(range.max, column.unit)
   return `${low} to ${high} across ${counties}`
+}
+
+// --- DP-A4: the county table as a file --------------------------------------
+
+/** One column of the county table, as the file names it. `method` is the
+ *  derived column's own method sentence; a raw layer column has none. */
+export interface SetCountyCsvColumn {
+  id: string
+  name: string
+  unit: string
+  method?: string
+}
+
+/** One row of the county table, with its raw numbers. `null` is a county the
+ *  column does not cover — an EMPTY cell in the file, never a zero. */
+export interface SetCountyCsvRow {
+  geoId: string
+  name: string
+  cells: Record<string, number | null>
+}
+
+/**
+ * The county table as a file (DP-A4).
+ *
+ * Three decisions, and they are the whole of it:
+ *
+ *  - **Raw numbers, and blank is blank.** A spreadsheet has to be able to add
+ *    the column up, so no `%`, no thousands separators, and no `—`: the em
+ *    dash is a thing a SCREEN says so a reader can tell "nobody measured
+ *    this" from "none of it, counted" (RU-2). In a file an empty cell already
+ *    says the first, and a `—` would make the column text.
+ *  - **The set and the method travel with the numbers.** A derived column is
+ *    stored, not recomputed, and the number is only citable if the file can
+ *    say which set it came off and how it was made. Those go in title lines
+ *    above the header row — one cell each, so the file still opens cleanly —
+ *    rather than in a filename nobody keeps.
+ *  - **Every row, not the page.** The table renders 250 of 3,233 because
+ *    thirty thousand cells is not a page; a FILE has no such problem, and a
+ *    download that silently held the screen's cap would be the worst kind of
+ *    wrong — plausible, and short.
+ */
+export function setCountyCsv(input: {
+  setName: string
+  columns: readonly SetCountyCsvColumn[]
+  rows: readonly SetCountyCsvRow[]
+  /** How the rows are ordered, in the table's own words. */
+  sortLabel: string
+}): string {
+  const lines: string[] = [
+    csvCell(`${input.setName} — what this working set says per county`),
+    csvCell(
+      `${input.rows.length.toLocaleString()} ${input.rows.length === 1 ? 'county' : 'counties'}, by ${input.sortLabel}`,
+    ),
+  ]
+  for (const column of input.columns) {
+    if (column.method) lines.push(csvCell(`${column.name}: ${column.method}`))
+  }
+  lines.push(
+    csvCell('An empty cell is a county nobody recorded a number for. A 0 is a number — none of the thing, counted.'),
+  )
+  // One blank line, so a reader (and a spreadsheet's import preview) can see
+  // where the title block stops and the table starts.
+  lines.push('')
+  lines.push(['GEOID', 'County', ...input.columns.map(c => c.name)].map(csvCell).join(','))
+  for (const row of input.rows) {
+    const cells = input.columns.map(column => {
+      const value = row.cells[column.id]
+      return typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
+    })
+    lines.push([row.geoId, row.name, ...cells].map(csvCell).join(','))
+  }
+  return `${lines.join('\r\n')}\r\n`
+}
+
+/** What the saved file is called. The set's own name, because a reader who
+ *  downloads two of these needs to tell them apart. */
+export function setCountyCsvFilename(setName: string): string {
+  const stem = setName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${stem || 'working-set'}-counties.csv`
 }
 
 // --- P7-5: proximity between two of a set's layers --------------------------

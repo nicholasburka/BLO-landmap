@@ -127,6 +127,53 @@ describe('SetLayerList (P9-2)', () => {
   })
 })
 
+/**
+ * DP-A3 — the five seconds this list spent lying.
+ *
+ * Found on the live set page: on every load the ON THIS MAP list rendered
+ * `internal-broadband-county — not in the library any more` seven times for
+ * about five seconds, then replaced all seven with the real rows. An id the
+ * manifest has not described YET and an id the library has LOST are different
+ * facts, and before `loading` they rendered identically — as the more
+ * alarming of the two.
+ */
+describe('SetLayerList — waiting for the manifest (DP-A3)', () => {
+  it('shows a loading state instead of raw ids and the lost sentence', () => {
+    // What a cold pane has: the set's ids, and no manifest at all.
+    const { wrapper } = mountList(['internal-transmission', 'internal-cejst'], [], { loading: true })
+    expect(wrapper.get('[data-testid="set-layer-loading"]').text()).toBe('Loading layers…')
+    expect(wrapper.findAll('[data-testid="set-layer-skeleton"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="set-layer-missing"]').exists()).toBe(false)
+    // Never an id. A reader has no use for `internal-transmission`.
+    expect(wrapper.text()).not.toContain('internal-transmission')
+    expect(wrapper.text()).not.toContain('not in the library')
+  })
+
+  it('says it about the one id that IS lost, once the manifest has landed', () => {
+    const { wrapper } = mountList(['internal-transmission', 'internal-gone'], [LINE], { loading: false })
+    expect(wrapper.find('[data-testid="set-layer-loading"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="set-layer-missing"]').text()).toContain('not in the library')
+  })
+
+  it('still draws the rows it CAN place while one is pending', () => {
+    // A public registry layer needs no manifest, so the panel is never wholly
+    // blank because one internal id has not resolved.
+    const { wrapper } = mountList(['pct_Black', 'internal-cejst'], [], { loading: true })
+    expect(wrapper.text()).toContain('Loading layers…')
+    expect(wrapper.findAll('[data-testid="set-layer-skeleton"]')).toHaveLength(1)
+    // The registry layer's own row, swatch and all.
+    expect(wrapper.findAll('[data-testid="layer-row-swatch"]').length).toBe(1)
+  })
+
+  it('says nothing at all once every row has a name', () => {
+    const { wrapper } = mountList(['internal-transmission'], [LINE], { loading: true })
+    // `loading` is still true — the manifest for THIS row arrived, so there
+    // is nothing to wait for and nothing to say.
+    expect(wrapper.find('[data-testid="set-layer-loading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="set-layer-skeleton"]').exists()).toBe(false)
+  })
+})
+
 describe('SetLayerList — grouped mode (DW-1)', () => {
   /** Nick's shape for the pane's library list: one row per dataset, its
    *  measures nested and collapsed beneath a disclosure. */

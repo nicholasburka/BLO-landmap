@@ -18,7 +18,7 @@
       </p>
 
       <ul v-else class="d-list">
-        <li v-for="member in members" :key="member.slug" class="d-row" data-testid="dataset-row">
+        <li v-for="(member, index) in members" :key="member.slug" class="d-row" data-testid="dataset-row">
           <span class="d-main">
             <span class="d-name">{{ member.title }}</span>
             <span class="d-meta">
@@ -27,6 +27,27 @@
             </span>
           </span>
           <span class="d-acts">
+            <!-- DP-A1: re-adding appends, so the only order a reader can get
+                 by adding and removing is the order they happened to do it
+                 in. Two Shows, free and reversible on the server's copy. -->
+            <template v-if="members.length > 1">
+              <button
+                type="button"
+                class="blo-act d-move"
+                :disabled="index === 0 || !!saving"
+                :aria-label="`Move ${member.title} up`"
+                :data-testid="`dataset-up-${member.slug}`"
+                @click="move(index, -1)"
+              >↑</button>
+              <button
+                type="button"
+                class="blo-act d-move"
+                :disabled="index === members.length - 1 || !!saving"
+                :aria-label="`Move ${member.title} down`"
+                :data-testid="`dataset-down-${member.slug}`"
+                @click="move(index, 1)"
+              >↓</button>
+            </template>
             <button
               v-if="member.kind === 'dataset'"
               type="button"
@@ -41,15 +62,36 @@
             <RouterLink v-else :to="`/library/${member.slug}`" class="blo-act" data-testid="dataset-source">
               Where it lives
             </RouterLink>
-            <!-- P14-6: takes it out of the SET. Nothing leaves the library,
-                 which is why this is quiet and not a destructive red. -->
+            <!-- P14-6: takes it out of the SET. Nothing leaves the library.
+                 DP-A2: it DOES take the dataset's layer off the map, which is
+                 a visible consequence on a single click — so it asks once,
+                 and the Undo below stands for a minute afterwards. -->
+            <template v-if="removing === member.slug">
+              <span class="blo-type-unavailable d-ask" :data-testid="`dataset-remove-ask-${member.slug}`">
+                Remove “{{ member.title }}” from this set? Its layer leaves the map; derived columns stay.
+              </span>
+              <button
+                type="button"
+                class="blo-act blo-act--write"
+                :disabled="!!saving"
+                :data-testid="`dataset-remove-confirm-${member.slug}`"
+                @click="removeOne(member.slug, member.title)"
+              >{{ saving === member.slug ? 'Removing…' : 'Remove it' }}</button>
+              <button
+                type="button"
+                class="blo-act"
+                :data-testid="`dataset-remove-cancel-${member.slug}`"
+                @click="removing = ''"
+              >Keep it</button>
+            </template>
             <button
+              v-else
               type="button"
               class="blo-act"
               :disabled="!!saving"
               :data-testid="`dataset-remove-${member.slug}`"
-              @click="removeOne(member.slug)"
-            >{{ saving === member.slug ? 'Removing…' : 'Remove' }}</button>
+              @click="askRemove(member.slug)"
+            >Remove</button>
           </span>
         </li>
 
@@ -62,6 +104,22 @@
           </span>
         </li>
       </ul>
+
+      <!-- DP-A1/DP-A2: one line for what the change did, where the row was.
+           A live region, because the consequence a reader most needs told
+           about — the layer going on or off the map — is on another tab. The
+           Undo sits in it rather than in a toast somewhere else on screen. -->
+      <p v-if="feedback" class="d-feedback" role="status" data-testid="dataset-feedback">
+        {{ feedback }}
+        <button
+          v-if="undoable"
+          type="button"
+          class="blo-act blo-act--write"
+          :disabled="!!saving"
+          data-testid="dataset-undo"
+          @click="undo"
+        >{{ saving === UNDO_BUSY ? 'Putting it back…' : 'Undo' }}</button>
+      </p>
 
       <!-- P14-6: the control the product never had. `updateWorkingSet` has
            been written since phase 5 with no caller anywhere. -->
@@ -106,10 +164,26 @@
  * URL, so Back closes the dataset and returns to the list instead of leaving
  * the workspace. The standalone page stays and keeps working: it is what the
  * set's progress line counts, and the two must not disagree.
+ *
+ * **DP-A1/DP-A2 — a change to the membership is a change to the map.**
+ * `updateWorkingSet` adopts `internal-<slug>` for every dataset that draws and
+ * drops it when the dataset leaves (server-side, so the page and the chat
+ * agree). That makes Add and Remove something other than list edits: a Remove
+ * takes a layer off the map and the layer count down, and the reader doing it
+ * is looking at a list, not at the map. So:
+ *
+ *  - every change emits `changed`, and the HOST re-reads the set rather than
+ *    this patching a local copy — the server owns the anchor rule and the
+ *    order it stores members in;
+ *  - every change says, in one line, what happened to the layers, because the
+ *    consequence is on a tab the reader cannot see;
+ *  - a Remove asks first and can be undone for a minute. It was one click with
+ *    no confirm and no way back, which for a control that silently repaints a
+ *    map is the wrong shape (P9-13: a Write leaves a mark).
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { updateWorkingSet } from '@/lib/workingSets'
+import { reportedLayers, updateWorkingSet, type WorkingSetUpdate } from '@/lib/workingSets'
 import { fetchCatalog, type CatalogEntry } from '@/lib/libraryCatalog'
 import { friendlyError } from '@/lib/errors'
 import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
@@ -150,8 +224,17 @@ const router = useRouter()
 //
 // `updateWorkingSet` has existed since phase 5 with NO caller in any view, so
 // adding a dataset to a set was impossible from the product — not merely
-// from a conversation. The endpoint replaces the list, so both controls send
-// the whole membership rather than a delta.
+// from a conversation. The endpoint replaces the list, so every control here
+// sends the whole membership rather than a delta.
+
+/** DP-A2: how long an Undo stands. A minute is long enough to notice the map
+ *  change on another tab and come back; much longer and the offer outlives
+ *  the decision it is about. */
+const UNDO_MS = 60_000
+
+/** `saving` while an Undo is in flight. Not a member slug — the row it would
+ *  name is not on screen any more. */
+const UNDO_BUSY = ' undo'
 
 const adding = ref(false)
 const choices = ref<CatalogEntry[]>([])
@@ -159,6 +242,27 @@ const choicesLoading = ref(false)
 const pick = ref('')
 const saving = ref('')
 const changeError = ref('')
+
+/** DP-A2: the member whose removal is being confirmed, or ''. */
+const removing = ref('')
+
+/** DP-A1: what the last change did, in one sentence. */
+const feedback = ref('')
+
+/** DP-A2: the membership to put back, and what to call it, while the Undo
+ *  stands. Null whenever there is nothing to undo — which is after an add, a
+ *  reorder, a minute, or an Undo of its own. */
+const undoable = ref<{ datasets: string[]; title: string } | null>(null)
+
+let undoTimer: ReturnType<typeof setTimeout> | undefined
+// P7-11's lesson: detached work outliving the component that armed it is what
+// a flaky suite is made of. A 60s timer is a long time to leave one running.
+onBeforeUnmount(() => clearTimeout(undoTimer))
+
+function forgetUndo(): void {
+  clearTimeout(undoTimer)
+  undoable.value = null
+}
 
 /** Everything dataset-shaped the library holds that this set does not. */
 const available = computed(() => {
@@ -180,15 +284,24 @@ async function openAdd(): Promise<void> {
   }
 }
 
-async function replaceMembers(datasets: string[], busy: string): Promise<void> {
-  if (saving.value) return
+/**
+ * Send the whole membership, and report what the server did with it.
+ *
+ * Returns the server's answer so each caller can say its own sentence —
+ * `null` when the change did not save, which is the one case nothing is
+ * claimed about the map.
+ */
+async function replaceMembers(datasets: string[], busy: string): Promise<WorkingSetUpdate | null> {
+  if (saving.value) return null
   saving.value = busy
   changeError.value = ''
   try {
-    await updateWorkingSet(props.slug, { datasets })
+    const result = await updateWorkingSet(props.slug, { datasets })
     emit('changed')
+    return result ?? null
   } catch (err) {
     changeError.value = friendlyError(err, 'That change could not be saved.')
+    return null
   } finally {
     saving.value = ''
   }
@@ -198,16 +311,84 @@ function held(): string[] {
   return props.members.map(m => m.slug)
 }
 
+/**
+ * "its layer is on the map", for however many layers it turned out to be.
+ *
+ * `null` layers means the server said nothing about them — a summary that
+ * predates adoption, or a body this could not read — and then the sentence
+ * claims nothing, because a reader told "its layer is on the map" about a
+ * dataset that draws nothing has been lied to.
+ */
+function layerClause(layers: string[] | null, tense: 'on' | 'off'): string {
+  if (!layers || !layers.length) return ''
+  const one = layers.length === 1
+  const subject = one ? 'its layer' : `its ${layers.length} layers`
+  if (tense === 'on') return ` · ${subject} ${one ? 'is' : 'are'} on the map`
+  return ` · ${subject} left the map`
+}
+
+function titleOf(slug: string): string {
+  return props.members.find(m => m.slug === slug)?.title ?? choices.value.find(c => c.slug === slug)?.title ?? slug
+}
+
 async function addPicked(): Promise<void> {
   const slug = pick.value
   if (!slug) return
-  await replaceMembers([...held(), slug], slug)
+  const title = titleOf(slug)
+  const result = await replaceMembers([...held(), slug], slug)
+  if (result) {
+    // An add is reversible by removing it again, which is one click away in
+    // the row it just made — so no Undo is offered for one.
+    forgetUndo()
+    feedback.value = `Added ${title}${layerClause(reportedLayers(result, 'adoptedLayers'), 'on')}`
+  }
   pick.value = ''
   adding.value = false
 }
 
-async function removeOne(slug: string): Promise<void> {
-  await replaceMembers(held().filter(s => s !== slug), slug)
+/** DP-A2: the ask. Nothing has happened yet. */
+function askRemove(slug: string): void {
+  changeError.value = ''
+  removing.value = slug
+}
+
+async function removeOne(slug: string, title: string): Promise<void> {
+  const before = held()
+  const result = await replaceMembers(before.filter(s => s !== slug), slug)
+  removing.value = ''
+  if (!result) return
+  feedback.value = `Removed ${title}${layerClause(reportedLayers(result, 'removedLayers'), 'off')}`
+  // The whole previous membership, in its previous order — so an Undo is a
+  // restore and not a re-add, which would append (DP-A1's reorder note).
+  clearTimeout(undoTimer)
+  undoable.value = { datasets: before, title }
+  undoTimer = setTimeout(() => {
+    undoable.value = null
+  }, UNDO_MS)
+}
+
+async function undo(): Promise<void> {
+  const pending = undoable.value
+  if (!pending) return
+  forgetUndo()
+  const result = await replaceMembers(pending.datasets, UNDO_BUSY)
+  if (result) {
+    feedback.value = `${pending.title} is back${layerClause(reportedLayers(result, 'adoptedLayers'), 'on')}`
+  }
+}
+
+/** DP-A1: one step up or down, by sending the reordered membership. The
+ *  server owns where an anchor sits, so what comes back may differ — which
+ *  is why this re-reads rather than reordering the local copy. */
+async function move(index: number, by: -1 | 1): Promise<void> {
+  const order = held()
+  const to = index + by
+  if (to < 0 || to >= order.length) return
+  const slug = order[index]
+  ;[order[index], order[to]] = [order[to], order[index]]
+  forgetUndo()
+  const result = await replaceMembers(order, slug)
+  if (result) feedback.value = `Moved ${titleOf(slug)} ${by < 0 ? 'up' : 'down'}`
 }
 
 /** Only a slug this set actually holds. A hand-edited `&open=` naming
@@ -309,6 +490,35 @@ function close(): void {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The two reorder controls are a pair of glyphs, not words: they repeat on
+   every row, and a row already carries three other controls. */
+.d-move {
+  padding: 2px 6px;
+  line-height: 1.1;
+}
+
+/* DP-A2: the question reads as a question. It wraps rather than truncating —
+   the clause about what SURVIVES a remove is the half a reader needs most,
+   and it is at the end. */
+.d-ask {
+  font-size: var(--blo-text-meta);
+  overflow-wrap: anywhere;
+}
+
+/* DP-A1: said where the row was, in the body's own colour. Not orange: this
+   is a change that went through, not a caveat about one that did not. */
+.d-feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: var(--blo-text-meta);
+  color: var(--blo-ink-soft, #5c564e);
 }
 
 .add-row,

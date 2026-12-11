@@ -1955,11 +1955,14 @@ describe('changing what a set holds (P14-6)', () => {
     w.unmount()
   })
 
-  it('removes one the same way, by sending what is left', async () => {
+  it('removes one the same way, by sending what is left — once it has asked (DP-A2)', async () => {
     vi.mocked(updateWorkingSet).mockResolvedValue({ slug: 'memphis-redevelopment', name: 'x' } as never)
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets')
     await flushPromises()
     await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
+    // DP-A2: one click is the question. It used to be the removal.
+    expect(updateWorkingSet).not.toHaveBeenCalled()
+    await w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').trigger('click')
     await flushPromises()
 
     expect(updateWorkingSet).toHaveBeenCalledWith('memphis-redevelopment', {
@@ -1973,10 +1976,248 @@ describe('changing what a set holds (P14-6)', () => {
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets')
     await flushPromises()
     await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
+    await w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').trigger('click')
     await flushPromises()
 
     expect(w.get('[data-testid="dataset-change-error"]').text()).toContain('read-only')
     expect(w.findAll('[data-testid="dataset-row"]').length).toBe(2)
+    w.unmount()
+  })
+
+  /**
+   * DP-A1 — the UI half.
+   *
+   * Adoption is the server's: `updateWorkingSet` adopts `internal-<slug>` for
+   * a dataset that draws and drops it when the dataset leaves. What was
+   * missing here is that NOTHING re-read the set afterwards, so the walkthrough
+   * saw the header stay at "7 layers" after a remove and the map keep drawing
+   * a layer the set no longer held.
+   */
+  it('re-reads the set after a change, so the count, the layers and the map follow', async () => {
+    // The layer the server adopted has to BE in the manifest, or the canvas
+    // holds an unclassified `internal-…` id back rather than guessing at it.
+    mockedManifest.mockResolvedValue([
+      manifestEntry(),
+      { ...manifestEntry(), id: 'internal-hospitals', slug: 'hospitals', name: 'Hospitals by county' },
+    ])
+    network = stubCountyDataFetch({
+      'http://localhost:3001/api/layers/internal/memphis-sites': {
+        id: 'internal-sites',
+        slug: 'memphis-sites',
+        geometry: 'county',
+        values: { '47157': 2, '28033': 1 },
+        range: { min: 0, max: 10 },
+      },
+      'http://localhost:3001/api/layers/internal/hospitals': {
+        id: 'internal-hospitals',
+        slug: 'hospitals',
+        geometry: 'county',
+        values: { '13121': 14 },
+        range: { min: 0, max: 14 },
+      },
+    })
+    vi.mocked(updateWorkingSet).mockResolvedValue({
+      slug: 'memphis-redevelopment',
+      name: 'x',
+      adoptedLayers: ['internal-hospitals'],
+    } as never)
+    // What the server holds AFTER the add: a second dataset, and the layer it
+    // adopted for it.
+    mockedSet
+      .mockResolvedValueOnce(detail())
+      .mockResolvedValue(
+        detail({
+          datasets: ['memphis-sites', 'epa-superfund-npl', 'flood-claims'],
+          layers: ['internal-sites', 'internal-hospitals'],
+          members: [
+            ...detail().members,
+            { slug: 'flood-claims', kind: 'dataset', title: 'Flood claims', status: 'published' },
+          ],
+        }),
+      )
+
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets')
+    await flushPromises()
+    expect(w.get('[data-testid="workspace-holds"]').text()).toContain('2 datasets · 1 layer')
+
+    await w.get('[data-testid="dataset-add-open"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="dataset-add-pick"]').setValue('flood-claims')
+    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await flushPromises()
+
+    // The set was read again, not patched: the server owns the anchor rule,
+    // the order, and which layers the set holds.
+    expect(mockedSet).toHaveBeenCalledTimes(2)
+    // The header follows.
+    expect(w.get('[data-testid="workspace-holds"]').text()).toContain('3 datasets · 2 layers')
+    // The adopted layer is named, in one line, where the row was.
+    expect(w.get('[data-testid="dataset-feedback"]').text()).toContain(
+      'Added Flood claims · its layer is on the map',
+    )
+    // And the map is drawing it (`drawnLayerIds` reads `set.layers`).
+    await switchTo(w, 'map')
+    expect(w.findComponent(MapPane).props('layers').internal.value).toContain('internal-hospitals')
+    w.unmount()
+  })
+})
+
+/**
+ * DP-A3 — the loading state (the list's half).
+ *
+ * On every load of the live set page the ON THIS MAP list rendered
+ * `internal-broadband-county — not in the library any more` seven times for
+ * about five seconds, then replaced all seven with the real rows. Only the
+ * page knows the difference — `MapLayerState` carries no "loaded" flag — so
+ * this is about the page telling the list.
+ */
+describe('the layer list while the manifest is in flight (DP-A3)', () => {
+  it('shows a loading state, never raw ids and never "not in the library"', async () => {
+    // The walkthrough's own layer. A fresh id, deliberately:
+    // `registerInternalLayers` injects internal county layers into the shared
+    // `LAYER_REGISTRY`, and an id an earlier test in this file registered is
+    // placeable without any manifest at all — which would make this test pass
+    // for the wrong reason, or fail for one.
+    const BROADBAND: InternalLayerManifestEntry = {
+      ...manifestEntry(),
+      id: 'internal-broadband-county',
+      slug: 'broadband-county',
+      name: 'Broadband access',
+    }
+    network = stubCountyDataFetch({
+      'http://localhost:3001/api/layers/internal/broadband-county': {
+        id: 'internal-broadband-county',
+        slug: 'broadband-county',
+        geometry: 'county',
+        values: { '13121': 71 },
+        range: { min: 0, max: 100 },
+      },
+    })
+    mockedSet.mockResolvedValue(detail({ layers: ['internal-broadband-county'] }))
+    let land: (entries: InternalLayerManifestEntry[]) => void = () => {}
+    mockedManifest.mockReturnValue(
+      new Promise<InternalLayerManifestEntry[]>(resolve => {
+        land = resolve
+      }),
+    )
+    const w = await mountAt(mapView())
+    await settleMap()
+
+    expect(w.get('[data-testid="set-layer-loading"]').text()).toBe('Loading layers…')
+    expect(w.find('[data-testid="set-layer-missing"]').exists()).toBe(false)
+    // Never the id, and never the most alarming sentence on the page about a
+    // layer that is about to draw.
+    const panel = () => w.get('[data-testid="set-layer-list-panel"]').text()
+    expect(panel()).not.toContain('internal-broadband-county')
+    expect(panel()).not.toContain('not in the library')
+
+    land([BROADBAND])
+    for (let i = 0; i < 8; i++) await flushPromises()
+    expect(w.find('[data-testid="set-layer-loading"]').exists()).toBe(false)
+    expect(panel()).toContain('Broadband access')
+    w.unmount()
+    // Two canvas settles in one test is over this file's 5s budget on a busy
+    // machine, and the second one only has to let a resolved promise through.
+  }, 20_000)
+})
+
+/**
+ * DP-A4 — the county table's row click and its column headers, wired to the
+ * same handlers the Map tab's derived row uses.
+ */
+describe('the county table, alive (DP-A4)', () => {
+  beforeEach(() => {
+    mockedColumns.mockResolvedValue(columnsBody({ columns: [COLUMN] }))
+  })
+
+  it('opens the county from its row, with its values and its two links', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    const shelby = w.findAll('[data-testid="county-row"]').find(row => row.text().includes('47157'))
+    await shelby!.trigger('click')
+
+    const drawer = w.get('[data-testid="set-county-drawer"]')
+    expect(drawer.text()).toContain('1.4')
+    expect(w.get('[data-testid="set-county-place"]').attributes('href')).toBe(
+      '/place?geoid=47157&set=memphis-redevelopment',
+    )
+    w.unmount()
+  })
+
+  it('"Show on map" switches to the Map tab and frames that county', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    await w.findAll('[data-testid="county-row"]').find(row => row.text().includes('47157'))!.trigger('click')
+    await w.get('[data-testid="set-county-show-on-map"]').trigger('click')
+    await settleMap()
+
+    expect(router.currentRoute.value.query.tab).toBeUndefined()
+    expect(w.findComponent(MapPane).props('focusGeoId')).toBe('47157')
+    w.unmount()
+  })
+
+  it('opens a derived column’s own controls on its header, on THIS tab', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    expect(w.find('[data-testid="county-col-controls"]').exists()).toBe(false)
+
+    await w.get('[data-testid="county-col-menu-transmission-miles"]').trigger('click')
+    expect(w.get('[data-testid="county-col-controls"]').text()).toContain('Miles to nearest transmission line')
+
+    // And a control reaches the SAME function the Map tab's row calls.
+    vi.spyOn(window, 'prompt').mockReturnValue('Distance to power')
+    mockedRenameColumn.mockResolvedValue(undefined as never)
+    await w.get('[data-testid="county-col-rename"]').trigger('click')
+    await flushPromises()
+    expect(mockedRenameColumn).toHaveBeenCalledWith('memphis-redevelopment', 'transmission-miles', 'Distance to power')
+    w.unmount()
+  })
+
+  it('offers a fresh column no re-run here either — the same gate as the map', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    await w.get('[data-testid="county-col-menu-transmission-miles"]').trigger('click')
+    // COLUMN is fresh. Two surfaces offering different controls for one
+    // column is the bug class this ticket is about.
+    expect(w.find('[data-testid="county-col-rerun"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('takes "Look at a layer" to the free analyses, on the layer it named', async () => {
+    // Two layers, so the card's default (the first) is not the answer — a
+    // header that sent you to whichever layer happened to be first would be
+    // the same kind of near-miss this ticket is about.
+    mockedManifest.mockResolvedValue([
+      manifestEntry(),
+      { ...manifestEntry(), id: 'internal-hospitals', slug: 'hospitals', name: 'Hospitals by county' },
+    ])
+    network = stubCountyDataFetch({
+      'http://localhost:3001/api/layers/internal/memphis-sites': {
+        id: 'internal-sites',
+        slug: 'memphis-sites',
+        geometry: 'county',
+        values: { '47157': 2 },
+        range: { min: 0, max: 10 },
+      },
+      'http://localhost:3001/api/layers/internal/hospitals': {
+        id: 'internal-hospitals',
+        slug: 'hospitals',
+        geometry: 'county',
+        values: { '13121': 14 },
+        range: { min: 0, max: 14 },
+      },
+    })
+    mockedSet.mockResolvedValue(detail({ layers: ['internal-sites', 'internal-hospitals'] }))
+    const w = await mountAt(mapView())
+    await settleMap()
+    await switchTo(w, 'counties')
+    const select = () => w.get('[data-testid="analysis-layer"]').element as HTMLSelectElement
+    await w.get('[data-testid="county-col-menu-internal-hospitals"]').trigger('click')
+    await w.get('[data-testid="county-col-look"]').trigger('click')
+    await settleMap()
+
+    expect(router.currentRoute.value.query.tab).toBeUndefined()
+    expect(select().value).toBe('internal-hospitals')
     w.unmount()
   })
 })

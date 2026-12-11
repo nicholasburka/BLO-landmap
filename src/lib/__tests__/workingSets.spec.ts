@@ -30,6 +30,9 @@ import {
   derivedRangeLine,
   derivedTableColumns,
   formatDerivedValue,
+  reportedLayers,
+  setCountyCsv,
+  setCountyCsvFilename,
   NO_WORKING_SET_LABEL,
   progressLine,
   holdsLine,
@@ -1121,5 +1124,104 @@ describe('a framing\'s focus rides through create and read untouched (MW-5)', ()
     )
     const result = await fetchWorkingSet('memphis-dc')
     expect(result?.framing?.focus).toBeUndefined()
+  })
+})
+
+/**
+ * DP-A4 — the county table as a file.
+ *
+ * The walkthrough's complaint: "Download CSV" took the 250 rows on screen and
+ * said nothing about which set they came off or how the derived column was
+ * made. A number is only citable if the file carries both.
+ */
+describe('the county table as a CSV (DP-A4)', () => {
+  const columns = [
+    { id: 'internal-hospitals~count', name: 'Hospitals per county', unit: '' },
+    {
+      id: 'flood-risk',
+      name: 'Flood risk index',
+      unit: 'index',
+      method: 'Weighted: FEMA claims 7, elevation 3; min-max over 3,142 counties',
+    },
+  ]
+  const rows = [
+    { geoId: '47157', name: 'Shelby County, TN', cells: { 'internal-hospitals~count': 14, 'flood-risk': 62.5 } },
+    // A county inside one layer's coverage and outside the other's: a counted
+    // zero and a blank, which must not read the same.
+    { geoId: '28033', name: 'DeSoto County, MS', cells: { 'internal-hospitals~count': 0, 'flood-risk': null } },
+  ]
+
+  const csv = () => setCountyCsv({ setName: 'Memphis redevelopment', columns, rows, sortLabel: 'county name, A–Z' })
+
+  it('opens with the set, the count, every method sentence and the blank/zero key', () => {
+    const lines = csv().split('\r\n')
+    expect(lines[0]).toBe('Memphis redevelopment — what this working set says per county')
+    expect(lines[1]).toBe('"2 counties, by county name, A–Z"')
+    // The derived column's own method, named by its column. The raw layer
+    // column has no method and contributes no line.
+    expect(lines[2]).toContain('Flood risk index: Weighted: FEMA claims 7')
+    expect(lines[3]).toContain('An empty cell is a county nobody recorded a number for')
+    expect(lines[4]).toBe('')
+    expect(lines[5]).toBe('GEOID,County,Hospitals per county,Flood risk index')
+  })
+
+  it('writes a blank as an EMPTY cell and a zero as a zero', () => {
+    const lines = csv().split('\r\n')
+    expect(lines[6]).toBe('47157,"Shelby County, TN",14,62.5')
+    // `—` is a thing a screen says. In a file the empty cell says it, and a
+    // dash would make the column text.
+    expect(lines[7]).toBe('28033,"DeSoto County, MS",0,')
+    // Not one data row carries one. (The title block's prose does, which is
+    // prose and not a cell anybody adds up.)
+    expect(lines.slice(5).join('\n')).not.toContain('—')
+  })
+
+  it('carries every row, never the screen’s 250', () => {
+    const many = Array.from({ length: 1_000 }, (_, i) => ({
+      geoId: String(10_000 + i),
+      name: `County ${i}`,
+      cells: { 'flood-risk': i },
+    }))
+    const out = setCountyCsv({
+      setName: 'Big set',
+      columns: [{ id: 'flood-risk', name: 'Flood risk index', unit: 'index' }],
+      rows: many,
+      sortLabel: 'Flood risk index, highest first',
+    })
+    // Four title lines are two here (one column, one method-less), plus the
+    // key, the blank and the header row.
+    expect(out.trimEnd().split('\r\n').length).toBe(1_000 + 5)
+    expect(out).toContain('10999,County 999,999')
+  })
+
+  it('names the file after the set', () => {
+    expect(setCountyCsvFilename('Memphis redevelopment')).toBe('memphis-redevelopment-counties.csv')
+    expect(setCountyCsvFilename('Infrastructure access!')).toBe('infrastructure-access-counties.csv')
+    expect(setCountyCsvFilename('   ')).toBe('working-set-counties.csv')
+  })
+})
+
+/**
+ * DP-A1 — what the server did to the layers.
+ *
+ * Optional on purpose: a summary that predates adoption reports NOTHING, and
+ * nothing must never read as "it adopted none" — the feedback line claims
+ * only what it was told.
+ */
+describe('the layers a change reported (DP-A1)', () => {
+  it('reads what the server listed', () => {
+    const result = { adoptedLayers: ['internal-drinking-water'], removedLayers: [] } as never
+    expect(reportedLayers(result, 'adoptedLayers')).toEqual(['internal-drinking-water'])
+    expect(reportedLayers(result, 'removedLayers')).toEqual([])
+  })
+
+  it('reads a server that said nothing as NULL, not as an empty list', () => {
+    expect(reportedLayers({} as never, 'adoptedLayers')).toBeNull()
+    expect(reportedLayers(undefined, 'adoptedLayers')).toBeNull()
+    expect(reportedLayers({ adoptedLayers: 'internal-x' } as never, 'adoptedLayers')).toBeNull()
+  })
+
+  it('drops anything in the list that is not an id', () => {
+    expect(reportedLayers({ adoptedLayers: ['a', '', 3, null] } as never, 'adoptedLayers')).toEqual(['a'])
   })
 })

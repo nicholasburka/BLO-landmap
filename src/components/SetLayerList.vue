@@ -6,7 +6,16 @@
        what this list is for: which layers, in which order, under which
        heading, and which toggle each one goes down. -->
   <div class="set-layers-panel blo-panel blo-panel--reference" data-testid="set-layer-list-panel">
-    <p class="set-layers-head">{{ heading }}</p>
+    <p class="set-layers-head">
+      {{ heading }}
+      <!-- DP-A3: until the manifest lands, every `internal-…` id the set
+           names is unclassifiable — so the list used to say "not in the
+           library any more" about seven live layers for five seconds on
+           every load. A loading state, and never a raw id. -->
+      <span v-if="pending" class="set-layers-loading" role="status" data-testid="set-layer-loading">
+        Loading layers…
+      </span>
+    </p>
     <ul class="set-layers" data-testid="set-layer-list">
     <!-- DW-1: Nick's shape for the pane's library list — one row per
          dataset, its measures nested and collapsed beneath it, composites
@@ -37,6 +46,7 @@
               @click.stop="toggleGroup(group.row.id)"
             >{{ measuresLabel(group.measures.length) }}</button>
           </LayerRow>
+          <span v-else-if="loading" class="set-layer-skeleton" data-testid="set-layer-skeleton" aria-hidden="true" />
           <span v-else class="set-layer-missing" data-testid="set-layer-missing">
             {{ group.row.id }} — not in the library any more
           </span>
@@ -56,6 +66,7 @@
               :fixed="readonly || !!measure.fixed"
               @toggle="toggle(measure)"
             />
+            <span v-else-if="loading" class="set-layer-skeleton" data-testid="set-layer-skeleton" aria-hidden="true" />
             <span v-else class="set-layer-missing" data-testid="set-layer-missing">
               {{ measure.id }} — not in the library any more
             </span>
@@ -73,6 +84,7 @@
             :fixed="readonly || !!row.fixed"
             @toggle="toggle(row)"
           />
+          <span v-else-if="loading" class="set-layer-skeleton" data-testid="set-layer-skeleton" aria-hidden="true" />
           <span v-else class="set-layer-missing" data-testid="set-layer-missing">
             {{ row.id }} — not in the library any more
           </span>
@@ -96,6 +108,7 @@
           @toggle="toggle(row)"
           @set-view="setView"
         />
+        <span v-else-if="loading" class="set-layer-skeleton" data-testid="set-layer-skeleton" aria-hidden="true" />
         <span v-else class="set-layer-missing" data-testid="set-layer-missing">
           {{ row.id }} — not in the library any more
         </span>
@@ -150,8 +163,25 @@ const props = withDefaults(
      * list this component has always drawn.
      */
     grouped?: boolean
+    /**
+     * DP-A3: the layer manifest has not arrived yet.
+     *
+     * An id this list cannot place is one of two completely different facts —
+     * *the manifest has not landed* or *the library has lost it* — and before
+     * this prop they read identically, so every load of the set page rendered
+     * `internal-broadband-county — not in the library any more` seven times
+     * for about five seconds. That is the most alarming sentence on the page,
+     * about the layers that were about to draw.
+     *
+     * The host owns the answer, because this component is handed state and
+     * fetches nothing: `MapLayerState` has no "loaded" flag, so the page that
+     * awaits `loadInternalLayers()` is the only thing that knows. Defaults to
+     * false, which is the old behaviour for every caller that has no idea —
+     * a known-unknown id still reads as lost.
+     */
+    loading?: boolean
   }>(),
-  { grouped: false },
+  { grouped: false, loading: false },
 )
 
 /** The default swatch for a layer whose manifest declares no colour. */
@@ -328,6 +358,20 @@ const datasetGroups = computed<DatasetGroup[]>(() => {
     .map(row => ({ row, measures: measuresOf.get(row.id) ?? [] }))
 })
 
+/**
+ * DP-A3: is anything on this list still waiting on the manifest?
+ *
+ * Said ONCE, at the top, rather than once per row: seven rows each reading
+ * "Loading layers…" is the same noise the seven "not in the library any more"
+ * rows were, in a friendlier voice. The rows themselves get a skeleton bar,
+ * which holds the list's height so nothing jumps when the names land.
+ *
+ * A row this list can already place — a public registry layer needs no
+ * manifest — renders as itself throughout, so the panel is never wholly
+ * blank while one id is pending.
+ */
+const pending = computed(() => props.loading && rows.value.some(row => !row.known))
+
 /** DW-1: working-set composites, under their own heading after the
  *  datasets — they answer to the set, not to a dataset row, so they never
  *  nest under one. */
@@ -394,6 +438,24 @@ function measuresLabel(count: number): string {
   font-size: var(--blo-text-meta);
   color: #92400e;
   overflow-wrap: anywhere;
+}
+/* DP-A3: the loading state. A quiet note in the heading says what is
+   happening once; each pending row holds its place with a bar, so the list
+   does not grow under the reader's cursor as the names arrive. Neither says
+   an id out loud — a reader has no use for `internal-broadband-county`. */
+.set-layers-loading {
+  margin-left: 6px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--blo-stone, #6b6560);
+}
+.set-layer-skeleton {
+  display: block;
+  height: 0.95rem;
+  border-radius: 3px;
+  background: var(--blo-cream-divider, #e0d9ca);
+  opacity: 0.7;
 }
 /* DW-5: the row's own look — label, swatch, name, year, geometry — moved
    into `LayerRow` with the markup, so the pane and the Lens cannot drift

@@ -68,6 +68,19 @@ const POINT_PAGE: RowsPage = {
   limit: 50,
 }
 
+/** What the PUT answers with: the set's summary, plus what DP-A1 did to its
+ *  layers. Both layer fields are optional on the wire, which is the case the
+ *  copy has to survive. */
+function update(over: { adoptedLayers?: string[]; removedLayers?: string[] } = {}) {
+  return {
+    slug: 'memphis-redevelopment',
+    name: 'Memphis redevelopment',
+    datasets: ['memphis-sites', 'epa-superfund-npl'],
+    layers: [],
+    ...over,
+  } as never
+}
+
 let router: Router
 
 async function mountList(props: Record<string, unknown> = {}, path = '/sets/memphis-redevelopment') {
@@ -144,12 +157,154 @@ describe('the list', () => {
     expect(w.emitted('changed')).toHaveLength(1)
   })
 
-  it('removes a member by sending what is left', async () => {
-    mockedUpdate.mockResolvedValue(undefined as never)
+  it('removes a member by sending what is left — after it has asked', async () => {
+    mockedUpdate.mockResolvedValue(update())
     const w = await mountList()
+    // DP-A2: the first press is the question, not the removal.
     await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
+    expect(mockedUpdate).not.toHaveBeenCalled()
+    await w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').trigger('click')
     await flushPromises()
     expect(mockedUpdate).toHaveBeenCalledWith('memphis-redevelopment', { datasets: ['epa-superfund-npl'] })
+  })
+})
+
+/**
+ * DP-A1/DP-A2 — a change to the membership is a change to the map.
+ *
+ * `updateWorkingSet` adopts `internal-<slug>` for a dataset that draws and
+ * drops it when the dataset leaves. The walkthrough's three complaints, in
+ * order: adding never added the layer, removing left the layer drawing, and
+ * the header stayed at "7 layers". The first two are the server's; what is
+ * here is the half a reader sees — the change is announced, and the one that
+ * takes a layer off the map asks first and can be taken back.
+ */
+describe('saying what a change did, and taking one back (DP-A1, DP-A2)', () => {
+  it('names the dataset and its layer after an add', async () => {
+    mockedCatalog.mockResolvedValue([{ slug: 'drinking-water', kind: 'dataset', title: 'Drinking water' } as never])
+    mockedUpdate.mockResolvedValue(update({ adoptedLayers: ['internal-drinking-water'] }))
+    const w = await mountList()
+    await w.get('[data-testid="dataset-add-open"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="dataset-add-pick"]').setValue('drinking-water')
+    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="dataset-feedback"]').text()).toContain(
+      'Added Drinking water · its layer is on the map',
+    )
+  })
+
+  it('counts the layers when a dataset brought more than one', async () => {
+    mockedCatalog.mockResolvedValue([{ slug: 'drinking-water', kind: 'dataset', title: 'Drinking water' } as never])
+    mockedUpdate.mockResolvedValue(update({ adoptedLayers: ['internal-a', 'internal-b'] }))
+    const w = await mountList()
+    await w.get('[data-testid="dataset-add-open"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="dataset-add-pick"]').setValue('drinking-water')
+    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="dataset-feedback"]').text()).toContain('its 2 layers are on the map')
+  })
+
+  it('claims nothing about layers when the server said nothing about them', async () => {
+    mockedCatalog.mockResolvedValue([{ slug: 'drinking-water', kind: 'dataset', title: 'Drinking water' } as never])
+    // A summary from before adoption. "its layer is on the map" about a
+    // dataset that draws nothing would be a lie the reader cannot check.
+    mockedUpdate.mockResolvedValue(update())
+    const w = await mountList()
+    await w.get('[data-testid="dataset-add-open"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-testid="dataset-add-pick"]').setValue('drinking-water')
+    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="dataset-feedback"]').text().trim()).toBe('Added Drinking water')
+  })
+
+  it('asks before a remove, names what survives it, and keeps it when told to', async () => {
+    const w = await mountList()
+    await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
+    const ask = w.get('[data-testid="dataset-remove-ask-memphis-sites"]').text()
+    expect(ask).toContain('Remove “Memphis candidate sites” from this set?')
+    expect(ask).toContain('Its layer leaves the map; derived columns stay.')
+    // The Write looks like one — it is the press that leaves a mark (P9-13).
+    expect(w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').classes()).toContain('blo-act--write')
+
+    await w.get('[data-testid="dataset-remove-cancel-memphis-sites"]').trigger('click')
+    expect(mockedUpdate).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="dataset-remove-ask-memphis-sites"]').exists()).toBe(false)
+  })
+
+  it('offers an Undo that restores the WHOLE previous membership, in order', async () => {
+    mockedUpdate.mockResolvedValue(update({ removedLayers: ['internal-memphis-sites'] }))
+    const w = await mountList()
+    await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
+    await w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="dataset-feedback"]').text()).toContain(
+      'Removed Memphis candidate sites · its layer left the map',
+    )
+
+    mockedUpdate.mockResolvedValue(update({ adoptedLayers: ['internal-memphis-sites'] }))
+    await w.get('[data-testid="dataset-undo"]').trigger('click')
+    await flushPromises()
+    // The previous list, in its previous ORDER — a re-add would append.
+    expect(mockedUpdate).toHaveBeenLastCalledWith('memphis-redevelopment', {
+      datasets: ['memphis-sites', 'epa-superfund-npl'],
+    })
+    expect(w.get('[data-testid="dataset-feedback"]').text()).toContain(
+      'Memphis candidate sites is back · its layer is on the map',
+    )
+    // And the offer is spent.
+    expect(w.find('[data-testid="dataset-undo"]').exists()).toBe(false)
+  })
+
+  it('withdraws the Undo after a minute', async () => {
+    vi.useFakeTimers()
+    try {
+      mockedUpdate.mockResolvedValue(update({ removedLayers: ['internal-memphis-sites'] }))
+      const w = await mountList()
+      await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
+      await w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="dataset-undo"]').exists()).toBe(true)
+      vi.advanceTimersByTime(60_001)
+      await flushPromises()
+      expect(w.find('[data-testid="dataset-undo"]').exists()).toBe(false)
+      // The line itself stays: what happened is still what happened.
+      expect(w.get('[data-testid="dataset-feedback"]').text()).toContain('Removed Memphis candidate sites')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('offers no Undo, and claims nothing, when the remove did not save', async () => {
+    mockedUpdate.mockRejectedValue(new Error('the library is read-only'))
+    const w = await mountList()
+    await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
+    await w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="dataset-change-error"]').text()).toContain('read-only')
+    expect(w.find('[data-testid="dataset-feedback"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="dataset-row"]').length).toBe(2)
+  })
+
+  it('reorders a member by sending the reordered membership', async () => {
+    mockedUpdate.mockResolvedValue(update())
+    const w = await mountList()
+    // Re-adding appends, so without this the only order a reader can get is
+    // the order they happened to add things in.
+    await w.get('[data-testid="dataset-down-memphis-sites"]').trigger('click')
+    await flushPromises()
+    expect(mockedUpdate).toHaveBeenCalledWith('memphis-redevelopment', {
+      datasets: ['epa-superfund-npl', 'memphis-sites'],
+    })
+    expect(w.get('[data-testid="dataset-feedback"]').text()).toContain('Moved Memphis candidate sites down')
+  })
+
+  it('offers no step past either end', async () => {
+    const w = await mountList()
+    expect(w.get('[data-testid="dataset-up-memphis-sites"]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-testid="dataset-down-epa-superfund-npl"]').attributes('disabled')).toBeDefined()
   })
 })
 

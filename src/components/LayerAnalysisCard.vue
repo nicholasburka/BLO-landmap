@@ -147,6 +147,16 @@ const props = defineProps<{
   valuesFor: (layerId: string) => { values: LayerValues; note?: string; loading?: boolean }
   /** The counties the map is drawing — what coverage is measured against. */
   universe: string[]
+  /**
+   * DP-A4: the layer the HOST wants looked at, by id.
+   *
+   * The dropdown still owns the choice — this only says where to start, and
+   * a reader who changes it is not overruled on the next tick. It exists so
+   * that "Look at a layer", offered on that layer's own column header in the
+   * county table, lands on the layer it named instead of on whichever one
+   * happened to be first. Ignored when it names nothing this card offers.
+   */
+  focusLayer?: string
 }>()
 
 const SCATTER = 160
@@ -161,6 +171,23 @@ watch(
     if (against.value && !list.some(c => c.id === against.value)) against.value = ''
   },
   { immediate: true, deep: true },
+)
+
+/**
+ * DP-A4: the host asked for one layer. Follow it, once per ask.
+ *
+ * A watcher rather than a `computed` over the prop, deliberately: the
+ * dropdown is the reader's and must stay theirs. The host raises this when
+ * somebody presses "Look at a layer" on that column's header, and the card
+ * moves to it; the next thing the reader picks sticks, because nothing here
+ * writes `pick` again until the host names a different layer.
+ */
+watch(
+  () => props.focusLayer,
+  id => {
+    if (id && props.choices.some(c => c.id === id)) pick.value = id
+  },
+  { immediate: true },
 )
 
 /** A layer cannot be correlated with itself; the answer is always 1 and it is

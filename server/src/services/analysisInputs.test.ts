@@ -312,6 +312,78 @@ describe('an input that is gone or cannot be read', () => {
   })
 })
 
+// --- DP-A3: a measure or a roll-up of an entry -------------------------------
+
+/**
+ * A measure (`<slug>~<column>`, DW-1) and a roll-up (`<slug>~count`, RU-2) are
+ * columns OF an entry, not entries of their own. The library holds no row
+ * called `redevelopment-sites~count`, so both halves of this module resolve
+ * the owner first — the same line `workingSetComposite.ts`'s `resolveTerm` has
+ * always used to find a term's catalog row.
+ *
+ * Found on the live set page (DP-A3): the DERIVED COLUMNS block read
+ * *"“hospitals~per_10k” is no longer in the library"* about two layers that
+ * were listed, switched on and drawing two inches above it, and the page's own
+ * "A derived column is out of date" banner rode on that verdict.
+ */
+describe('an input that is a measure of an entry (DP-A3)', () => {
+  const MEASURE = 'redevelopment-sites~count'
+
+  const captureMeasure = () =>
+    captureAnalysisInput({ slug: MEASURE, role: 'term', file: 'sites.csv' })
+
+  it('records the OWNER entry’s file, bytes, columns and stamp', async () => {
+    const input = await captureMeasure()
+    // The slug recorded is still the MEASURE: that is what the formula names
+    // and what a reader would go looking for.
+    expect(input.slug).toBe(MEASURE)
+    expect(input).toMatchObject({
+      file: 'sites.csv',
+      bytes: Buffer.byteLength(SITES_CSV),
+      keys: 'point|sites.csv|lat|lng||||',
+    })
+    expect(input.content).toBe(fingerprintOf(SITES_CSV))
+    expect(input.at).toBe((await getCatalogEntry('redevelopment-sites'))!.updatedAt)
+  })
+
+  it('reads back FRESH, and never calls a live measure missing', async () => {
+    const freshness = await checkAnalysisInputs([await captureMeasure()])
+    expect(freshness).toMatchObject({ verdict: 'fresh', note: '' })
+  })
+
+  it('still tracks the owner’s bytes, so a real edit is still stale', async () => {
+    const input = await captureMeasure()
+    // A later stamp, so the clock short circuit stands aside and the content
+    // check is what decides — the same shape as the byte-identical edit above.
+    await seed(SITES_CSV.replace('35.060080', '35.060081'), new Date('2026-10-05T00:00:00.000Z'))
+    const freshness = await checkAnalysisInputs([input])
+    expect(freshness.verdict).toBe('stale')
+    expect(freshness.note).toContain('rewritten since this ran')
+    expect(freshness.note).not.toContain('no longer in the library')
+  })
+
+  it('says "no longer in the library" only once the OWNER has actually gone', async () => {
+    const input = await captureMeasure()
+    fake.objects.clear()
+    fake.modified.clear()
+    await reindexCatalog()
+    const freshness = await checkAnalysisInputs([input])
+    expect(freshness.verdict).toBe('stale')
+    expect(freshness.note).toContain(`“${MEASURE}” is no longer in the library`)
+  })
+
+  it('reads a record written before this fix as UNCHECKABLE, never as missing', async () => {
+    // What the live set carries: captured while `getCatalogEntry` was being
+    // asked for `hospitals~per_10k`, so nothing was recorded to compare
+    // against. "This cannot be checked" is the honest verdict (P6-34's rule);
+    // "it is gone" was a false one.
+    const freshness = await checkAnalysisInputs([{ slug: MEASURE, role: 'term', file: 'sites.csv' }])
+    expect(freshness.verdict).toBe('unknown')
+    expect(freshness.note).toContain('cannot be checked')
+    expect(freshness.note).not.toContain('no longer in the library')
+  })
+})
+
 // --- Several inputs ----------------------------------------------------------
 
 describe('a result with more than one input', () => {

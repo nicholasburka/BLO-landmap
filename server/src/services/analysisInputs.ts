@@ -72,6 +72,7 @@ import { createHash } from 'node:crypto'
 import { getCatalogEntry } from './libraryCatalog.js'
 import { getFile } from './libraryBucket.js'
 import { pickTabularFile } from './libraryTabular.js'
+import { splitDerivedLayerSlug } from './internalLayers.js'
 
 /** How much of the digest is kept. 16 hex characters is 64 bits: a collision
  *  between two versions of one file is not a thing that happens, and a short
@@ -221,6 +222,33 @@ export function clearAnalysisInputMemo(): void {
   memo.clear()
 }
 
+/**
+ * The catalog row an input's bytes actually live in (DP-A3).
+ *
+ * A **measure** (`<slug>~<column>`, DW-1) and a **roll-up** (`<slug>~count`,
+ * `~per_10k`, RU-2) are columns OF an entry, never entries: the library holds
+ * no row called `hospitals~per_10k`, so asking for one came back empty and
+ * this file reached for the sentence it keeps for an archived dataset —
+ * *"“hospitals~per_10k” is no longer in the library"* — about a layer that was
+ * drawing on the map two inches above, with the page's own "A derived column
+ * is out of date" banner riding on it. A verdict that cries wolf is worse than
+ * no verdict, which is the whole argument of P7-6.
+ *
+ * The rule is not new and is not invented here: `workingSetComposite.ts`'s
+ * `resolveTerm` already resolves a term's catalog row this exact way
+ * (`splitDerivedLayerSlug(slug)?.set ?? slug`) before it reads the values. One
+ * line, in both halves of this module, so the capture and the check read the
+ * same row the run itself read — which is the only way the two sides can be
+ * sure they are comparing the same thing (`layerKeysOf`'s reason, again).
+ *
+ * The *recorded* slug is left alone: the input is still `hospitals~per_10k` and
+ * a sentence about it still names it, because that is what the formula says and
+ * what a reader would go looking for.
+ */
+function ownerSlugOf(slug: string): string {
+  return splitDerivedLayerSlug(slug)?.set ?? slug
+}
+
 interface EntryFile {
   key: string
   size: number
@@ -268,7 +296,9 @@ export async function captureAnalysisInput(input: {
     at: '',
   }
   if (input.source === 'public') return capturePublicInput(input.slug, input.role)
-  const entry = await getCatalogEntry(input.slug)
+  // DP-A3: a measure or a roll-up is a column of its owner's entry, so that is
+  // the row whose files, columns and stamp this records.
+  const entry = await getCatalogEntry(ownerSlugOf(input.slug))
   if (!entry) return base
   base.keys = layerKeysOf(entry.meta)
   // The caller names the file it read; when it could not, fall back to the
@@ -418,7 +448,9 @@ function bytesClause(was: number, now: number): string {
 async function checkOne(input: AnalysisInput): Promise<InputCheck> {
   if (input.source === 'public') return checkPublicInput(input)
   const named = `“${input.slug}”`
-  const entry = await getCatalogEntry(input.slug)
+  // DP-A3: the same resolution the capture made, so a live measure is checked
+  // against the entry it is a column of rather than reported as missing.
+  const entry = await getCatalogEntry(ownerSlugOf(input.slug))
   if (!entry) {
     // P6-23: a member archived out from under a result is reported, never
     // folded into a tidier answer.
