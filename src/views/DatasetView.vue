@@ -66,7 +66,7 @@ import {
   type JoinedColumn,
   type SortDirection,
 } from '@/lib/countyJoin'
-import { mapUrlForLayers, recordUrl, type MapFocus, type MapOrigin } from '@/lib/mapDeepLinks'
+import { mapUrlForLayers, type MapFocus, type MapOrigin } from '@/lib/mapDeepLinks'
 import type { EntityRef } from '@/lib/entityRail'
 import type { MapLayerState } from '@/composables/useMapState'
 import MapPane from '@/components/MapPane.vue'
@@ -1410,15 +1410,30 @@ const isPhone = usePhoneLayout()
 const sheetOpen = computed(() => isPhone.value && (!!openRow.value || contextOpen.value || saveOpen.value))
 useBodyScrollLock(sheetOpen)
 
-/** The column a record is named by: the map layer's label when there is one,
- *  otherwise the first column — which is what the table shows first anyway. */
-const labelColumn = computed(() => schema.value?.layer?.labelKey || schema.value?.columns[0]?.name || '')
-
-/** "Open record" — the table narrowed to this one row, the same shareable
- *  record address P5-36 put on the map popups and the entity rail. */
-function recordHref(row: DatasetRow): string | null {
-  const label = labelColumn.value ? cellOf(row, labelColumn.value).trim() : ''
-  return label ? recordUrl(slug.value, label) : null
+/**
+ * DP-A9: **"Open row" opens the row — by its id.**
+ *
+ * This was "Open record", and what it did was `?tab=data&q=<the row's name>`
+ * (`recordUrl`): a full-text search across every column for whatever the
+ * label column happened to say. A name that is a substring of another row's
+ * brings company, a name with a comma in it matches differently, and a row
+ * whose label is blank had no address at all. There is no record PAGE to send
+ * anyone to — `recordUrl` is that search — so the honest address is the one
+ * this table already agreed on: `?row=<key>`, the key the drawer, the
+ * highlight, the scroll and the pane's popup all read (DW-2).
+ *
+ * Null when it would be the page the reader is already on: on
+ * `/library/:slug?tab=data` this very row is already open, and a link to
+ * where you are is a control that does nothing. It is a real navigation from
+ * a HOST — a working set's table, where the row belongs to another entry
+ * entirely — which is the case it exists for.
+ */
+function openRowHref(row: DatasetRow): string | null {
+  const key = rowKeyOf(row)
+  if (!key) return null
+  const path = `/library/${encodeURIComponent(slug.value)}`
+  if (route.path === path && route.query.tab === 'data') return null
+  return `${path}?tab=data&row=${encodeURIComponent(key)}`
 }
 </script>
 
@@ -1883,13 +1898,15 @@ function recordHref(row: DatasetRow): string | null {
         >
           Show on map
         </RouterLink>
+        <!-- DP-A9: named for what it does. `?row=<key>` is the one address
+             this page and its map already agree on. -->
         <RouterLink
-          v-if="recordHref(openRow)"
-          :to="recordHref(openRow)!"
+          v-if="openRowHref(openRow)"
+          :to="openRowHref(openRow)!"
           class="tool-btn touch-target"
           data-testid="row-open-record"
         >
-          Open record
+          Open row
         </RouterLink>
       </div>
       <dl class="drawer-fields">
@@ -2619,26 +2636,56 @@ td.type-number {
   text-decoration: underline;
 }
 
+/* DP-A9: the drawer stays INSIDE the viewport, and in front of the map.
+
+   It was `top: 0` at `z-index: 20`. Two things went wrong with the Map tab
+   open on `?row=`: the head (the row number, Previous / Next, Close) sat in
+   the top ~40px of the window, which is where the site header and the library
+   strip are, so it read as clipped off the top of the page; and everything
+   below the chrome was behind the pane, which is `position: fixed` from
+   `--blo-chrome-height` down at `z-index: 40` when expanded. The reader was
+   left with a floating header over the nav and no drawer.
+
+   So: start where the pane starts — under the chrome, which stays visible and
+   stays working — and sit one layer in front of it. 41 is deliberately the
+   smallest number that does: still under the header's own overlays (the
+   search palette at 60, the help drawer at 61), so a reader can search and
+   navigate with a row open. */
 .row-drawer {
   position: fixed;
-  top: 0;
+  top: var(--blo-chrome-height, 0px);
   right: 0;
   bottom: 0;
   width: min(480px, 92vw);
   background: #fff;
   border-left: 1px solid var(--blo-cream-divider);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08);
-  padding: 20px;
+  /* No TOP padding: the sticky head carries it, so the head's background
+     covers the whole top of the box as the fields scroll under it. */
+  padding: 0 20px 20px;
   overflow-y: auto;
-  z-index: 20;
+  /* The drawer is the scroll container, so a flick inside it must not reach
+     the table behind it once it is at either end. */
+  overscroll-behavior: contain;
+  z-index: 41;
 }
 
+/* DP-A9: Previous / Next / Close stay reachable however long the field list
+   is — a table with sixty columns put them a screen and a half above the
+   cell the reader was looking at. Sticky inside the drawer's own scroll box,
+   opaque, so the fields pass behind rather than through. */
 .drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+  padding: 20px 0 10px;
+  background: #fff;
+  border-bottom: 1px solid var(--blo-cream-divider);
 }
 
 /* DW-2: Previous / Next sit between the row number and the Close, so the
@@ -2936,8 +2983,12 @@ td.type-number {
     background: #fff;
   }
 
+  /* A bottom sheet has its own 8px of top padding and a handle above the
+     head, so the head's desktop 20px would push the controls down a third of
+     the sheet. It stays sticky: a sheet scrolls its fields too. */
   .drawer-head {
     align-items: center;
+    padding: 4px 0 8px;
   }
 
   .drawer-actions {

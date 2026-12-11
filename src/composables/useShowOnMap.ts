@@ -100,6 +100,13 @@ export interface ShowOnMap extends MapPaneToggle {
   sync: () => Promise<void>
 }
 
+/** Two extents, as the canvas would read them: the same four numbers is the
+ *  same frame, however many times it has been recomputed. */
+function sameBbox(a: readonly number[] | undefined, b: readonly number[] | null): boolean {
+  if (!a || !b) return !a && !b
+  return a.length === b.length && a.every((n, i) => n === b[i])
+}
+
 export function useShowOnMap(selection: MapSelection, options: ShowOnMapOptions = {}): ShowOnMap {
   const state = useMapState()
   const pane = useMapPane(options)
@@ -184,6 +191,11 @@ export function useShowOnMap(selection: MapSelection, options: ShowOnMapOptions 
     }
     const collection = await state.waitForPointData(firstPoint)
     const bbox = collection ? boundsForFeatures(collection.features) : null
+    // DP-A9: the SAME extent must stay the same object. `MapCanvas` watches
+    // `fit` and re-frames on every change, and a new `{ bbox }` for an
+    // unchanged layer is a change — so every `sync()` (one per row click, per
+    // filter keystroke, per weight drag) re-fitted the whole point layer.
+    if (sameBbox(pointFit.value?.bbox, bbox)) return
     pointFit.value = bbox ? { bbox } : null
   }
 
@@ -259,9 +271,30 @@ export function useShowOnMap(selection: MapSelection, options: ShowOnMapOptions 
     },
   )
 
-  /** The page's own frame wins; then a point layer's extent; then the subset
-   *  the page is showing. Null leaves the viewport where it is. */
+  /**
+   * What the canvas frames: the page's own request, then a point layer's
+   * extent, then the subset the page is showing. Null leaves the viewport
+   * where it is.
+   *
+   * **A focused record outranks all three** (DP-A9). "Show on map" from a row
+   * drawer highlighted the row in the entity list and left the viewport over
+   * the whole country: `focusEntity` eases to the point at a county-ish zoom,
+   * and then this computed handed the canvas the layer's ENTIRE extent, which
+   * `applyFit` obediently framed — undoing the ease a few hundred
+   * milliseconds after it started. A request for one record is a request to
+   * be taken to it, so the frame yields and the ease stands.
+   *
+   * It yields only while a record is focused. `close()` and a bare `open()`
+   * both clear `focus`, so the page's own framing comes straight back.
+   *
+   * The cost, accepted: a `?row=` naming a record the layer no longer has
+   * gets the layer drawn at whatever viewport the map already had, rather
+   * than framed. The canvas cannot tell us the label matched nothing
+   * (`focusPointByLabel` answers it, inside `MapCanvas`), and one stale link
+   * landing unframed is a smaller harm than every row click failing to pan.
+   */
   const fit = computed<MapFitRequest | null>(() => {
+    if (focus.value) return null
     if (selection.fit) return selection.fit()
     if (pointFit.value) return pointFit.value
     const geoIds = selection.only?.() ?? null

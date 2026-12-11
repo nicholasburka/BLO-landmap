@@ -514,3 +514,77 @@ describe('useShowOnMap — expanding (MW-1)', () => {
     expect(map.state.query.only.value).toEqual(['13121'])
   })
 })
+
+/**
+ * DP-A9. "Show on map" from a row drawer highlighted the row in the entity
+ * list and left the viewport where it was.
+ *
+ * Two causes, both here. The canvas's `focusEntity` DOES ease to the point at
+ * a county-ish zoom — and then `fit` handed it a frame, which `applyFit`
+ * obediently fitBounds'd a few hundred milliseconds later, undoing the ease.
+ * And `pointFit` was a fresh object on every `sync()`, so the canvas's `fit`
+ * watcher re-framed the whole layer on every row click, filter keystroke and
+ * weight drag.
+ */
+describe('useShowOnMap — a focused record is the frame (DP-A9)', () => {
+  const FOCUS = { layerId: 'internal-orgs', label: 'Black Farmer Fund' }
+
+  const points = (coords: [number, number][]) => ({
+    id: 'internal-orgs',
+    slug: 'orgs',
+    geometry: 'point' as const,
+    type: 'FeatureCollection' as const,
+    features: coords.map(c => ({
+      type: 'Feature' as const,
+      geometry: { type: 'Point' as const, coordinates: c },
+      properties: {},
+    })),
+    count: coords.length,
+    skipped: 0,
+    bbox: null,
+  })
+
+  it('yields the page’s own frame while a record is focused, and takes it back on close', async () => {
+    const map = await host({ layers: () => ['pct_Black'], fit: () => ({ bbox: [-85, 30, -80, 35] }) })
+    map.open()
+    expect(map.fit.value).toEqual({ bbox: [-85, 30, -80, 35] })
+
+    // A request for ONE record is a request to be taken to it: the canvas's
+    // ease must not be fought by a frame in the same breath.
+    map.open({ focus: FOCUS })
+    expect(map.fit.value).toBeNull()
+
+    map.close()
+    expect(map.fit.value).toEqual({ bbox: [-85, 30, -80, 35] })
+  })
+
+  it('yields the subset frame too — the counties are not what was asked for', async () => {
+    const map = await host({ layers: () => ['pct_Black'], only: () => ['13121', '13089'] })
+    map.open()
+    expect(map.fit.value).toEqual({ geoIds: ['13121', '13089'] })
+    map.open({ focus: FOCUS })
+    expect(map.fit.value).toBeNull()
+  })
+
+  it('keeps an unchanged point extent the SAME object, so the canvas does not re-frame', async () => {
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const shown = ref(['13121'])
+    const map = await host({ layers: () => ['internal-orgs'], only: () => shown.value })
+    map.state.layers.pointData.value = { 'internal-orgs': points([[-84, 33], [-81, 35]]) }
+
+    map.open()
+    await flushPromises()
+    const first = map.fit.value
+    expect(first).toEqual({ bbox: [-84, 33, -81, 35] })
+
+    // Another sync — a row click, a filter keystroke, a weight drag all cause
+    // one. The extent has not moved, so neither has the frame.
+    await map.sync()
+    expect(map.fit.value).toBe(first)
+
+    // And a layer whose features really did change still re-frames.
+    map.state.layers.pointData.value = { 'internal-orgs': points([[-90, 29], [-88, 31]]) }
+    await map.sync()
+    expect(map.fit.value).toEqual({ bbox: [-90, 29, -88, 31] })
+  })
+})

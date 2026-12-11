@@ -270,22 +270,53 @@ function clearScope(): void {
   void router.replace({ query: query as Record<string, string> })
 }
 
+/**
+ * DP-A9: the first load, before anything has been asked for.
+ *
+ * `onMounted` runs after the first paint, so on frame one `threadsLoading` is
+ * still false and the thread list is still empty — and the conversation
+ * column rendered "Ask in plain words — …", which is the copy for *you have
+ * no chats*, to a reader who has twenty of them and is waiting on a cold API.
+ * Ten seconds of it on the live walkthrough (2026-12-11), read as a blank
+ * page.
+ *
+ * `true` from setup, so the shell says what it is doing on the very first
+ * frame, and false the moment the mount's own sequence has produced something
+ * to show: the threads list plus either an open conversation or the honest
+ * "nothing here yet". The `?q=` path drops it before sending, because a
+ * question on screen is already an answer to "what is happening".
+ *
+ * The THREAD COLUMN reads it only while it has nothing of its own to draw:
+ * once the threads have landed they are shown, even though the newest one is
+ * still opening beside them.
+ */
+const booting = ref(true)
+
 onMounted(async () => {
-  await chat.loadThreads()
-  // `/chat?q=…` is where the Ask boxes on entry, layer and compare pages
-  // land (the retired `/ask` redirects here): the question starts a new
-  // thread at once, and the URL loses the query so a refresh cannot ask
-  // it twice.
-  const question = typeof route.query.q === 'string' ? route.query.q.trim() : ''
-  if (question) {
-    await router.replace({ path: route.path })
-    await chat.send(question, scopeSlug.value)
-    return
+  try {
+    await chat.loadThreads()
+    // `/chat?q=…` is where the Ask boxes on entry, layer and compare pages
+    // land (the retired `/ask` redirects here): the question starts a new
+    // thread at once, and the URL loses the query so a refresh cannot ask
+    // it twice.
+    const question = typeof route.query.q === 'string' ? route.query.q.trim() : ''
+    if (question) {
+      await router.replace({ path: route.path })
+      booting.value = false
+      await chat.send(question, scopeSlug.value)
+      return
+    }
+    // Most recently used first: carry on where they left off rather than
+    // opening on an empty page they have to press a button to leave. The
+    // boot state covers this fetch too, so there is no flicker between
+    // "Loading your chats…" and "Opening the conversation…".
+    const newest = chat.threads.value[0]
+    if (newest) await chat.openThread(newest.id)
+  } finally {
+    // A `loadThreads` that FAILED has settled too: the thread list says so
+    // itself (`threadsError`), and a spinner that never stops is worse.
+    booting.value = false
   }
-  // Most recently used first: carry on where they left off rather than
-  // opening on an empty page they have to press a button to leave.
-  const newest = chat.threads.value[0]
-  if (newest) await chat.openThread(newest.id)
 })
 
 // The stream outlives the component unless it is told not to: leaving the
@@ -302,7 +333,7 @@ onBeforeUnmount(() => chat.stop())
         class="chat-threads"
         :threads="chat.threads.value"
         :current-id="chat.currentChatId.value"
-        :loading="chat.threadsLoading.value"
+        :loading="chat.threadsLoading.value || (booting && !chat.threads.value.length)"
         :error="chat.threadsError.value"
         :compact="isPhone"
         @create="chat.startThread()"
@@ -352,7 +383,12 @@ onBeforeUnmount(() => chat.stop())
           :aria-busy="chat.streaming.value || chat.recovering.value"
           data-testid="chat-messages"
         >
-          <p v-if="chat.messagesLoading.value" class="state-note" data-testid="chat-loading">Opening the conversation…</p>
+          <!-- DP-A9: the first load says what it is doing. Before this the
+               column rendered the "you have no chats" invitation while the
+               threads were still in flight. -->
+          <p v-if="booting" class="state-note" data-testid="chat-booting">Loading your chats…</p>
+
+          <p v-else-if="chat.messagesLoading.value" class="state-note" data-testid="chat-loading">Opening the conversation…</p>
 
           <p v-else-if="!thread.length" class="state-note" data-testid="chat-empty">
             Ask in plain words — "what do we hold on Shelby County?" or "compare Fulton with DeKalb on flood risk". The

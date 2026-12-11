@@ -22,14 +22,22 @@ vi.mock('@/lib/workingSets', async importOriginal => ({
   fetchWorkingSets: vi.fn(),
 }))
 
+/**
+ * DP-A9 made the role matter on this page: the editorial backlog ("no answers
+ * line", "answers unverified") is an editor's worklist, not a reader's. Most
+ * of this file is about the queues, so the default here is an ADMIN; the one
+ * test that is about a member sets `role` itself.
+ */
+const auth = vi.hoisted(() => ({ role: 'admin' as 'admin' | 'internal' }))
 vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ internalUser: { value: { username: 'maria', role: 'internal' } } }),
+  useAuth: () => ({ internalUser: { value: { username: 'maria', role: auth.role } } }),
   registerLogoutHook: vi.fn(),
 }))
 
 import { fetchCatalog, type CatalogEntry, type Coverage } from '@/lib/libraryCatalog'
 import { fetchWorkingSets, NO_WORKING_SET_LABEL, type WorkingSetSummary } from '@/lib/workingSets'
 import { publicLayers } from '@/lib/publicLayers'
+import { browseReturnHref, readBrowseReturn, rememberBrowseReturn } from '@/lib/browse'
 import DatasetsView from '../DatasetsView.vue'
 import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
 
@@ -200,6 +208,8 @@ const SETS: WorkingSetSummary[] = [
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
+  auth.role = 'admin'
   mockedCatalog.mockResolvedValue(CATALOG)
   mockedSets.mockResolvedValue(SETS)
 })
@@ -979,7 +989,8 @@ describe('"Data from …" on the row (DW-8)', () => {
 /**
  * DW-9: a Covers row behind "More filters", bucketed by the END year of
  * `when` — this year and the two before it on their own, five-year bands
- * down to 2020, then Older, then Unknown for a row with no date at all.
+ * down to 2020, then Older, then (DP-A9) "Not stated" for a row with no date
+ * at all, which is a value of its own and not a hidden gap bucket.
  * Pinned to today (2026-12-08) with a fixed clock, per the test-suite's own
  * rule that a date-bucketed test must not be tied to the day it runs.
  */
@@ -1004,10 +1015,10 @@ describe('the Covers facet (DW-9)', () => {
     vi.useRealTimers()
   })
 
-  it('offers this year, the two before it, one band down to 2020, and Older — for today (2026-12-08)', async () => {
+  it('offers this year, the two before it, one band down to 2020, Older, and Not stated — for today (2026-12-08)', async () => {
     const w = await mountAt('/datasets?readiness=held')
     const labels = w.get('[data-testid="covers-chips"]').findAll('[data-chip]').map(c => c.text().replace(/\s*\d+$/, ''))
-    expect(labels).toEqual(['All', '2026', '2025', '2024', '2020–2023', 'Older'])
+    expect(labels).toEqual(['All', '2026', '2025', '2024', '2020–2023', 'Older', 'Not stated'])
   })
 
   it('counts each bucket off the rows in it, including a zero for a bucket nothing is in', async () => {
@@ -1028,13 +1039,44 @@ describe('the Covers facet (DW-9)', () => {
     expect(rowTitles(w).sort()).toEqual(['An older table', 'CEJST county burden'])
   })
 
-  it('offers Unknown only while it is the chosen value, same rule as every other row (finding 6)', async () => {
+  /**
+   * DP-A9. This row's empty bucket is NOT the other rows' "gap in the
+   * catalogue": a dataset with no covers date is the common case, so hiding
+   * the bucket until it was chosen left eleven of eighteen "water" rows in no
+   * bucket a reader could see. It is offered like any other value, and its
+   * URL value is unchanged.
+   */
+  it('offers Not stated as a value of its own, not a hidden gap bucket', async () => {
     const plain = await mountAt('/datasets?readiness=held')
-    expect(plain.find('[data-testid="covers-chips"] [data-chip="none"]').exists()).toBe(false)
+    const none = plain.get('[data-testid="covers-chips"] [data-chip="none"]')
+    expect(none.text()).toBe('Not stated 1')
+    // Still `covers=none` in the URL, and still "the rows with no value".
     const chosen = await mountAt('/datasets?readiness=held&covers=none')
-    const none = chosen.get('[data-testid="covers-chips"] [data-chip="none"]')
-    expect(none.text()).toBe('Unknown 1')
     expect(rowTitles(chosen)).toEqual(['A table with no date yet'])
+    expect(chosen.get('[data-testid="covers-chips"] [data-chip="none"]').attributes('aria-pressed')).toBe('true')
+    expect(chosen.get('[data-testid="active-filter-covers"]').text()).toBe('Not stated ✕')
+  })
+
+  it('partitions the result: the bucket counts sum to the result count', async () => {
+    const w = await mountAt('/datasets?readiness=held')
+    const counts = w
+      .get('[data-testid="covers-chips"]')
+      .findAll('[data-chip]')
+      .filter(c => c.attributes('data-chip') !== '')
+      .map(c => Number(c.text().match(/(\d+)$/)?.[1] ?? 0))
+    const total = Number(w.get('[data-testid="result-count"]').text().match(/^(\d+)/)![1])
+    expect(counts.reduce((sum, n) => sum + n, 0)).toBe(total)
+    expect(total).toBe(DATED.length)
+  })
+
+  it('buckets an interval on its END year, as DW-9 intended', async () => {
+    // `2021/2023` is a 2023 table — a period's end is the more recent fact
+    // about it, and the one worth grouping on.
+    const w = await mountAt('/datasets?readiness=held&covers=2020-2023')
+    expect(rowTitles(w)).toContain('An older table')
+    // And not under its start year's band, which for this clock is "Older".
+    const older = await mountAt('/datasets?readiness=held&covers=older')
+    expect(rowTitles(older)).toEqual(['An ancient table'])
   })
 
   it('is removable as a pill, and cleared by Clear filters', async () => {
@@ -1170,5 +1212,236 @@ describe('a replicated source does not show beside its own archive copy', () => 
     const counts = all.findAll('[data-testid="readiness-chips"] .chip-count').map(c => Number(c.text()))
     expect(counts[0]).toBe(1) // held
     expect(counts[1]).toBe(1) // indexed
+  })
+})
+
+/**
+ * DP-A9 item 1: a finder card lands where the reader was going.
+ *
+ * Pressing a dataset put a paragraph in the way and the table a second click
+ * further on (live walkthrough, 2026-12-11). A held table's rows ARE the
+ * thing; a document's prose is.
+ */
+describe('where a card lands (DP-A9)', () => {
+  const table = (key: string) => [{ key: `library/datasets/x/${key}`, size: 10 }]
+
+  const row = (over: Partial<CatalogEntry>): CatalogEntry =>
+    e({ category: 'environment', shape: 'records', shapeLabel: 'Records without a location', ...over })
+
+  const LANDINGS: CatalogEntry[] = [
+    row({ slug: 'wells', title: 'Water wells', files: table('wells.csv') }),
+    // A dataset whose only file is the reindexer's manifest has no table to
+    // open, so the Data tab is not offered and the card must not name it.
+    row({ slug: 'no-table', title: 'A dataset with no table', files: table('meta.json') }),
+    row({ slug: 'no-files', title: 'A dataset with no files' }),
+    row({ slug: 'npl', kind: 'source', title: 'An indexed source', files: table('npl.csv') }),
+  ]
+
+  const hrefFor = (w: Wrapper, title: string) =>
+    w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes(title))!.attributes('href')
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(LANDINGS))
+
+  it('lands a held table on its Data tab, with Overview a tab away', async () => {
+    const w = await mountAt('/datasets')
+    expect(hrefFor(w, 'Water wells')).toBe('/library/wells?tab=data')
+  })
+
+  it('lands everything else on Overview — a source we only point at, a dataset with no table', async () => {
+    const w = await mountAt('/datasets')
+    // A source has a table on somebody ELSE's server; "How to get it" is the
+    // page, and the Data tab is not offered at all.
+    expect(hrefFor(w, 'An indexed source')).toBe('/library/npl')
+    expect(hrefFor(w, 'A dataset with no table')).toBe('/library/no-table')
+    expect(hrefFor(w, 'A dataset with no files')).toBe('/library/no-files')
+  })
+
+  it('makes the whole card the link, not the title text', async () => {
+    const w = await mountAt('/datasets')
+    const card = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('Water wells'))!
+    // The card's ROOT is the anchor, so its padding, its badges and its meta
+    // line all navigate — and nothing inside it is a second link.
+    expect(card.element.tagName).toBe('A')
+    expect(card.findAll('a')).toHaveLength(0)
+    const meta = card.get('[data-testid="row-type"]')
+    expect(meta.element.closest('a')).toBe(card.element)
+  })
+})
+
+/**
+ * DP-A5: "← Datasets" returns to the finder with its query, its facets, its
+ * grouping, its order AND its scroll. The mechanism is `lib/browse`'s per-tab
+ * note of where the list was; this is the finder's half of it.
+ */
+describe('returning to the finder (DP-A5)', () => {
+  const FILTERED = '/datasets?q=tele&topic=land&organization=tele&group=topic&order=newest'
+
+  it('writes the whole query down when a row is pressed, and hands it back', async () => {
+    const w = await mountAt(FILTERED)
+    const card = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('Georgia'))!
+    await card.trigger('click')
+    const place = readBrowseReturn('/datasets')!
+    // Every filter, the grouping and the order — the finder's whole state.
+    expect(place.path).toContain('q=tele')
+    expect(place.path).toContain('topic=land')
+    expect(place.path).toContain('organization=tele')
+    expect(place.path).toContain('group=topic')
+    expect(place.path).toContain('order=newest')
+    expect(place.rowKey).toBe('dataset:tele-georgia')
+    // And that is exactly where an entry page's back link goes.
+    expect(browseReturnHref('/datasets')).toBe(place.path)
+  })
+
+  it('remembers how far down the list was, for a row that has since filtered out', async () => {
+    Object.defineProperty(window, 'scrollY', { value: 640, configurable: true })
+    try {
+      const w = await mountAt(FILTERED)
+      await w.get('[data-testid="dataset-row"]').trigger('click')
+      expect(readBrowseReturn('/datasets')!.scrollY).toBe(640)
+    } finally {
+      Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+    }
+  })
+
+  it('puts the pressed card back under the reader’s eye on the way back', async () => {
+    const into = await mountAt(FILTERED)
+    const card = into.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('Alabama'))!
+    await card.trigger('click')
+    const place = readBrowseReturn('/datasets')!
+
+    const seen: HTMLElement[] = []
+    const real = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function spy(this: HTMLElement) {
+      seen.push(this)
+    }
+    try {
+      const back = await mountAt(place.path)
+      await flushPromises()
+      expect(seen).toHaveLength(1)
+      expect(seen[0].dataset.rowKey).toBe('dataset:tele-alabama')
+      // The list came back the way it was left.
+      expect(back.get('[data-testid="result-count"]').text()).toBe(
+        `${rowTitles(back).length} ${rowTitles(back).length === 1 ? 'dataset' : 'datasets'}`,
+      )
+      expect(router.currentRoute.value.query.q).toBe('tele')
+      expect(router.currentRoute.value.query.group).toBe('topic')
+    } finally {
+      Element.prototype.scrollIntoView = real
+    }
+  })
+
+  it('scrolls to the remembered offset when the card is no longer on the page', async () => {
+    rememberBrowseReturn('/datasets', { path: '/datasets?q=tele', scrollY: 420, rowKey: 'dataset:filtered-away' })
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    try {
+      await mountAt('/datasets?q=tele')
+      await flushPromises()
+      expect(scrollTo).toHaveBeenCalledWith(0, 420)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('leaves a fresh visit at the top of its own list', async () => {
+    rememberBrowseReturn('/datasets', { path: '/datasets?q=tele', scrollY: 420, rowKey: 'dataset:tele-georgia' })
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    const seen: HTMLElement[] = []
+    const real = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function spy(this: HTMLElement) {
+      seen.push(this)
+    }
+    try {
+      // A colleague's link, or Datasets in the nav: not the URL that was left.
+      await mountAt('/datasets?q=epa')
+      await flushPromises()
+      expect(scrollTo).not.toHaveBeenCalled()
+      expect(seen).toEqual([])
+    } finally {
+      Element.prototype.scrollIntoView = real
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+/**
+ * DP-A9 item 6: the topic chip said `Water · 6` over a search that said 18,
+ * and nothing on the page explained the gap — the search reads every field a
+ * row has and the topic is one curated value.
+ */
+describe('explaining a search (DP-A9)', () => {
+  const WATER: CatalogEntry[] = [
+    e({ slug: 'wells', title: 'Water wells', category: 'environment' }),
+    e({ slug: 'quality', title: 'Drinking water quality', category: 'environment' }),
+    // Filed under Land, but its description mentions water: a hit the topic
+    // facet cannot show.
+    e({ slug: 'parcels', title: 'Parcel records', category: 'land', meta: { description: 'Includes water rights.' } }),
+  ]
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(WATER))
+
+  it('says both counts when a search and a topic are both in force', async () => {
+    const w = await mountAt('/datasets?q=water&topic=environment')
+    expect(w.get('[data-testid="result-count"]').text()).toBe('2 datasets')
+    expect(w.get('[data-testid="result-explain"]').text()).toBe('3 mention “water” · 2 are about it')
+  })
+
+  it('says nothing when there is no gap to explain, or no topic chosen', async () => {
+    const all = await mountAt('/datasets?q=water')
+    expect(all.find('[data-testid="result-explain"]').exists()).toBe(false)
+    // A topic that holds every hit needs no sentence.
+    const none = await mountAt('/datasets?topic=environment')
+    expect(none.find('[data-testid="result-explain"]').exists()).toBe(false)
+  })
+
+  it('names the field a hit matched in', async () => {
+    const w = await mountAt('/datasets?q=water')
+    const lines = Object.fromEntries(
+      w.findAll('[data-testid="dataset-row"]').map(r => [
+        r.get('.row-title').text(),
+        r.find('[data-testid="row-matched"]').exists() ? r.get('[data-testid="row-matched"]').text() : '',
+      ]),
+    )
+    expect(lines['Water wells']).toBe('matched in: name')
+    expect(lines['Parcel records']).toBe('matched in: description')
+  })
+
+  it('says nothing about matching when nobody is searching', async () => {
+    const w = await mountAt('/datasets')
+    expect(w.find('[data-testid="row-matched"]').exists()).toBe(false)
+  })
+})
+
+/**
+ * DP-A9 item 7: the editorial backlog is an editor's worklist. Printed to a
+ * member it only says the library is broken — and offers them a button they
+ * cannot press.
+ */
+describe('the editorial backlog is the editor’s (DP-A9)', () => {
+  it('shows a member the readiness line and not the gap line', async () => {
+    auth.role = 'internal'
+    const w = await mountAt('/datasets?q=delta')
+    await openDetails(w)
+    // What the row can DO is a reader's question, and stays.
+    expect(w.get('[data-testid="row-line"]').text()).toContain('Ready as:')
+    expect(w.find('[data-testid="row-needs-a-look"]').exists()).toBe(false)
+  })
+
+  it('never offers a member "not set — Add", even on a queue link', async () => {
+    auth.role = 'internal'
+    const w = await mountAt('/datasets?attention=needs-a-look')
+    expect(w.find('[data-testid="needs-a-look"]').exists()).toBe(false)
+    expect(w.find('[data-testid="needs-a-look-field"]').exists()).toBe(false)
+    expect(w.find('[data-testid="row-needs-a-look"]').exists()).toBe(false)
+    // The queue itself still narrows the list — the rows are real work, and
+    // the banner still says which queue is open.
+    expect(w.get('[data-testid="datasets-queue-note"]').text()).toContain('Needs a look')
+  })
+
+  it('keeps both for an admin', async () => {
+    const w = await mountAt('/datasets?attention=needs-a-look')
+    expect(w.findAll('[data-testid="row-needs-a-look"]').length).toBeGreaterThan(0)
+    expect(w.findAll('[data-testid="needs-a-look-field"]').length).toBeGreaterThan(0)
   })
 })

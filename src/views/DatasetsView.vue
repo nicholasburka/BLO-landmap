@@ -53,7 +53,7 @@
  * without it, a colleague whose browser remembers "Topic" would open the link
  * grouped differently from the person who sent it.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import GroupBy from '@/components/browse/GroupBy.vue'
 import GroupedList from '@/components/browse/GroupedList.vue'
@@ -63,11 +63,14 @@ import {
   browseQuery,
   facetsFor,
   groupRows,
+  matchedFields,
   matchesAnyFilter,
   matchesFilter,
   matchesQuery,
   queryValue,
+  readBrowseReturn,
   readStoredChoice,
+  rememberBrowseReturn,
   resolveChoice,
   writeStoredChoice,
   NONE_VALUE,
@@ -93,7 +96,8 @@ import {
   type CatalogEntry,
   type Coverage,
 } from '@/lib/libraryCatalog'
-import { attentionKeysFor, attentionLabel, entryHref, isNeedsALookKey, needsALookNote } from '@/lib/kb'
+import { attentionKeysFor, attentionLabel, entryLandingHref, isNeedsALookKey, needsALookNote } from '@/lib/kb'
+import { useAuth } from '@/composables/useAuth'
 import {
   fetchWorkingSets,
   progressLine,
@@ -204,6 +208,15 @@ interface DatasetRow {
   /** Everything the text box searches. */
   search: string
   /**
+   * DP-A9: the same text, field by field, so a hit can say where it matched.
+   *
+   * `search` is the join and stays the thing `matchesQuery` reads — one
+   * lowercase pass per row per keystroke. These are for the ONE line under a
+   * matching row, in the order a reader would want them read, and are only
+   * walked while there is a query.
+   */
+  searchFields: { label: string; text: string }[]
+  /**
    * P6-5: the admin queues this row is on (see `lib/kb`). Carried on the row
    * rather than recomputed, so `?attention=…` is one array lookup per row and
    * the list a queue opens is exactly the set its count came from. A registry
@@ -285,10 +298,26 @@ function rowForEntry(entry: CatalogEntry): DatasetRow {
   // it is from.
   const dates = resolveDates(entry.dates)
   const when = coversLabel(dates.covers) || publishedLabel(dates.published)
+  // DP-A9: named, so a search hit can say which of them answered. The same
+  // strings `search` is joined from, in a reader's order.
+  const searchFields = [
+    { label: 'name', text: `${entry.title} ${entry.slug}` },
+    { label: 'description', text: typeof entry.meta.description === 'string' ? entry.meta.description : '' },
+    { label: 'publisher', text: `${organizationLabel} ${source?.provider ?? ''}` },
+    { label: 'topic', text: `${entry.category} ${topicLabelOf(entry)}` },
+    { label: 'type', text: shapeLabelOf(entry) },
+    {
+      label: 'where it applies',
+      text: [coverageChipsOf(entry).map(chip => chip.label).join(' '), entry.coverage?.label ?? ''].join(' '),
+    },
+    { label: 'tags', text: entry.tags.join(' ') },
+  ]
   return {
     key: `${entry.kind}:${entry.slug}`,
     title: entry.title,
-    href: entryHref(entry),
+    // DP-A9: a held table lands on its rows, not on a paragraph nobody asked
+    // for. Everything else still opens on its Overview.
+    href: entryLandingHref(entry),
     badge: held ? OUR_ARCHIVE_LABEL : SOURCE_BADGE,
     readiness: held ? 'held' : 'indexed',
     hasLayer,
@@ -324,6 +353,7 @@ function rowForEntry(entry: CatalogEntry): DatasetRow {
         .join(' '),
       entry.coverage?.label ?? '',
     ].join(' '),
+    searchFields,
     attention: attentionKeysFor(entry),
     needsALook: needsALookNote(entry),
     entry,
@@ -375,6 +405,14 @@ function rowForLayer(layer: ReturnType<typeof publicLayers>[number]): DatasetRow
       shapeLabel,
       PUBLIC_LAYER_COVERAGE.label,
     ].join(' '),
+    searchFields: [
+      { label: 'name', text: layer.name },
+      { label: 'description', text: layer.description },
+      { label: 'publisher', text: organizationLabel },
+      { label: 'topic', text: topicId ? topicLabel(topicId) : '' },
+      { label: 'type', text: shapeLabel },
+      { label: 'where it applies', text: PUBLIC_LAYER_COVERAGE.label },
+    ],
     attention: [],
     needsALook: '',
     entry: null,
@@ -486,11 +524,28 @@ const byGeography = (row: DatasetRow): GroupKey => coverageGroupOf(row)
 const now = new Date().getFullYear()
 const coversBucketList = coversBuckets(now)
 
+/**
+ * DP-A9: the bucket for a row that says nothing about when its data is from.
+ *
+ * It carries `NONE_VALUE` as its ID, not `''`, and that is the whole fix.
+ * `FilterChips` hides an empty-id facet until it is the chosen value — right
+ * for "No topic", which is a gap in the catalogue — but two thirds of the
+ * library has no covers date, so the Covers row offered 2026 · 5 and 2025 · 2
+ * over a list of eighteen and eleven rows were in no bucket a reader could
+ * see (live walkthrough, 2026-12-11). Giving it a real id makes it a value
+ * like any other, so the counts across the row sum to the result count.
+ *
+ * The URL value does not change (`covers=none`, which is what `FilterChips`
+ * already wrote for the hidden chip) and `matchesFilter` still reads it as
+ * "the rows with no value at all" — the row's own bucket id stays `''`.
+ */
+const NOT_STATED_LABEL = 'Not stated'
+
 /** DW-9: which Covers bucket a row is under — `''`, the shared "no value"
  *  convention, for a row with no covers date at all. */
 function byCovers(row: DatasetRow): GroupKey {
   const id = coversBucketId(row.coversYear, now)
-  if (!id) return { id: '', label: 'Unknown' }
+  if (!id) return { id: '', label: NOT_STATED_LABEL }
   return { id, label: coversBucketList.find(b => b.id === id)?.label ?? id }
 }
 
@@ -519,9 +574,9 @@ const coverageFacets = computed(() =>
  * DW-9. NOT `facetsFor` — the Covers row is an ORDINAL axis (newest to
  * oldest), not a nominal one, so it does not take `facetsFor`'s
  * count-then-name order. Every year bucket shows regardless of its count,
- * same as a date-range picker would; only the empty "Unknown" bucket follows
- * the other rows' rule (via `FilterChips`'s own `offered`) of showing only
- * while it is the chosen value.
+ * same as a date-range picker would — and so does "Not stated" (DP-A9): the
+ * buckets are a complete partition of the result, so the counts across the
+ * row sum to the result count.
  */
 const coversFacets = computed<Facet[]>(() => {
   const rows = allRows.value.filter(row => passes(row, 'covers'))
@@ -532,7 +587,7 @@ const coversFacets = computed<Facet[]>(() => {
   }
   return [
     ...coversBucketList.map(bucket => ({ id: bucket.id, label: bucket.label, count: counts.get(bucket.id) ?? 0 })),
-    { id: '', label: 'Unknown', count: counts.get('') ?? 0 },
+    { id: NONE_VALUE, label: NOT_STATED_LABEL, count: counts.get('') ?? 0 },
   ]
 })
 /** P7-1. `facetsFor` keeps the chosen chip visible at its true count of 0,
@@ -580,12 +635,56 @@ const elsewhere = computed(() => {
   ).length
 })
 
+/**
+ * DP-A9: who the editorial backlog is FOR.
+ *
+ * "no answers line · no period covered · answers unverified" is a worklist,
+ * and printing it to a reader who cannot act on it teaches them the library
+ * is broken (DP-C7's rule, found again on the live walkthrough). An admin is
+ * the editor here — the role the server sends on `/api/me` — so the gap line
+ * and the Keep / Edit / Clear actions are theirs. The readiness line stays
+ * for everyone: "Ready as: dataset · Place report: runs" is what the row can
+ * DO, which is a reader's question.
+ */
+const { internalUser } = useAuth()
+const isAdmin = computed(() => internalUser.value?.role === 'admin')
+
 /** P6-33/P6-34: the field detail and its actions belong on the list that
  *  queue opens, and nowhere else — a browse list is not a place to be asked
  *  to decide things. */
-const showNeedsALook = computed(() => isNeedsALookKey(attention.value))
+const showNeedsALook = computed(() => isNeedsALookKey(attention.value) && isAdmin.value)
 
 const showDetails = computed(() => detailsOn.value || !!attention.value)
+
+/**
+ * DP-A9: why the topic chip is smaller than the search.
+ *
+ * Searching "water" returned eighteen rows while the Topic row offered
+ * `Water · 6`, and nothing on the page said why — the search reads every
+ * field a row has, the topic is one curated value, and a reader has no way to
+ * know that from two numbers. So when a search AND a topic are both in force,
+ * the result line says both counts in one sentence.
+ *
+ * `passes(row, 'topic')` is the rows the search left with the topic filter
+ * lifted — the same function the chips are counted from, so the two numbers
+ * cannot disagree with the chip that produced them.
+ */
+const searchTopicNote = computed(() => {
+  if (!q.value || !topic.value) return ''
+  const mention = allRows.value.filter(row => passes(row, 'topic')).length
+  const about = visibleRows.value.length
+  if (mention === about) return ''
+  return `${mention} mention “${q.value}” · ${about} ${about === 1 ? 'is' : 'are'} about it`
+})
+
+/** DP-A9: which of a matching row's fields the search found its words in —
+ *  "matched in: description". Only while there is a search: with no query
+ *  there is no hit to explain. */
+function matchedIn(row: DatasetRow): string {
+  if (!q.value) return ''
+  const fields = matchedFields(row.searchFields, q.value)
+  return fields.length ? `matched in: ${fields.join(', ')}` : ''
+}
 
 /** How many rows the fold hides — the working-set row only exists with a set. */
 const hiddenRowCount = computed(() => 4 + (workingSets.value.length ? 1 : 0))
@@ -738,12 +837,67 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+// --- DP-A5: leaving this list, and coming back to it -------------------------
+//
+// "← Datasets" on an entry page was a hard link to `/datasets`, so one press
+// threw away the search, every chip, the grouping, the order and the scroll.
+// The set page's open-in-place is the model: leaving and coming back should
+// cost nothing. The mechanism is `lib/browse`'s per-tab note of where this
+// list was — see there for why it is not in the URL.
+
+/** This browser's own route: the key the remembered place is filed under, and
+ *  the path an entry page's back link falls back to. */
+const LIST_PATH = '/datasets'
+
+/** The list's own box — the cards are looked for inside it rather than in the
+ *  document, so this page can only ever scroll a card of its own. */
+const panelEl = ref<HTMLElement | null>(null)
+
+/**
+ * Where this list is right now, written down on the way out.
+ *
+ * A row's own press is the only exit that can say WHICH row, which is the
+ * half a scroll offset cannot survive: the list may have reloaded, regrouped
+ * or re-filtered by the time the reader comes back, and "put that card under
+ * my eye" is what they actually want.
+ */
+function rememberPlace(row: DatasetRow): void {
+  rememberBrowseReturn(LIST_PATH, { path: route.fullPath, scrollY: window.scrollY, rowKey: row.key })
+}
+
+/**
+ * …and read back on the way in.
+ *
+ * Only when the URL IS the remembered one. `LibraryEntryView`'s back link is
+ * the one thing that produces that URL (`browseReturnHref`), so arriving at
+ * exactly it is the signal that this is a return rather than a visit — a
+ * fresh press of Datasets in the nav, or a colleague's link, opens at the top
+ * of its own list. (The one overlap is a reader who left the BARE list and
+ * then comes back to the bare list from the nav: they get their card put back
+ * under their eye, which is the page they left either way.)
+ *
+ * The card wins over the offset when it is still on the page; the offset is
+ * the fallback for a row that has since filtered out.
+ */
+async function restorePlace(): Promise<void> {
+  const place = readBrowseReturn(LIST_PATH)
+  if (!place || place.path !== route.fullPath) return
+  await nextTick()
+  const cards = panelEl.value?.querySelectorAll<HTMLElement>('[data-row-key]') ?? []
+  const card = place.rowKey ? [...cards].find(el => el.dataset.rowKey === place.rowKey) : null
+  if (card) card.scrollIntoView({ block: 'center' })
+  else if (place.scrollY) window.scrollTo(0, place.scrollY)
+}
+
+onMounted(async () => {
+  await load()
+  await restorePlace()
+})
 </script>
 
 <template>
   <div class="datasets-view">
-    <div class="datasets-panel">
+    <div ref="panelEl" class="datasets-panel">
       <header class="datasets-header">
         <h1>Datasets</h1>
         <p class="lede">
@@ -851,6 +1005,11 @@ onMounted(load)
         <span class="result-count blo-type-meta" data-testid="result-count">
           {{ visibleRows.length }} {{ visibleRows.length === 1 ? 'dataset' : 'datasets' }}
         </span>
+        <!-- DP-A9: a search reads every field a row has; a topic is one
+             curated value. Two numbers that far apart need the sentence. -->
+        <span v-if="searchTopicNote" class="result-explain blo-type-meta" data-testid="result-explain">
+          {{ searchTopicNote }}
+        </span>
         <GroupBy
           :model-value="group"
           :options="GROUPS"
@@ -902,7 +1061,17 @@ onMounted(load)
         :row-key="(row: DatasetRow) => row.key"
       >
         <template #row="{ row }">
-          <RouterLink :to="row.href" class="dataset-row" data-testid="dataset-row">
+          <!-- The whole card is the link, and has been since P6-3 (`display:
+               block`, so the padding, the badges and the meta line all
+               navigate). DP-A5 adds the press that writes down where this
+               list was, and the key the card is found by on the way back. -->
+          <RouterLink
+            :to="row.href"
+            class="dataset-row"
+            data-testid="dataset-row"
+            :data-row-key="row.key"
+            @click="rememberPlace(row)"
+          >
             <div class="row-title-line">
               <span class="row-title blo-type-item">{{ row.title }}</span>
               <span class="badge readiness" :class="`readiness-${row.readiness}`" data-testid="row-badge">{{ row.badge }}</span>
@@ -926,16 +1095,23 @@ onMounted(load)
                    when the row has no date signal at all. -->
               <span v-if="row.when" data-testid="row-when">{{ row.when }}</span>
             </p>
+            <!-- DP-A9: why this row is a hit. A search that reads seven
+                 fields has to be able to say which one answered — six of
+                 eighteen "water" rows had the word nowhere on the card. -->
+            <p v-if="matchedIn(row)" class="row-matched blo-type-meta" data-testid="row-matched">{{ matchedIn(row) }}</p>
             <!-- The housekeeping: what the library can do with it, and which
                  fields nobody has filled. Behind "Show details", or on in a
-                 queue, where it is the point (P6-33). -->
+                 queue, where it is the point (P6-33). DP-A9: the GAP line is
+                 a worklist, so it is the editor's — a reader who cannot act
+                 on it only learns that the library looks broken. -->
             <template v-if="showDetails">
               <p v-if="row.line" class="row-line" data-testid="row-line">{{ row.line }}</p>
-              <p v-if="row.needsALook" class="row-gap-line" data-testid="row-needs-a-look">{{ row.needsALook }}</p>
+              <p v-if="row.needsALook && isAdmin" class="row-gap-line" data-testid="row-needs-a-look">{{ row.needsALook }}</p>
             </template>
           </RouterLink>
           <!-- Outside the link, deliberately: these are buttons, and a button
-               inside a link navigates instead of acting. -->
+               inside a link navigates instead of acting. `showNeedsALook` is
+               admin-only (DP-A9), so "not set — Add" never reaches a member. -->
           <NeedsALookNote v-if="showNeedsALook && row.entry" :entry="row.entry" :queue-key="attention" @changed="load" />
         </template>
       </GroupedList>
@@ -1128,6 +1304,21 @@ onMounted(load)
   margin: 3px 0 0;
 }
 
+/* DP-A9: why this row is a hit. Quieter than the meta line it sits under —
+   it is about the SEARCH rather than about the dataset, so it must not read
+   as one more fact about the thing. */
+.row-matched {
+  margin: 3px 0 0;
+  font-style: italic;
+  color: var(--blo-stone-soft, #9a948e);
+}
+
+/* DP-A9: the two counts, beside the result count they explain. */
+.result-explain {
+  color: var(--blo-stone);
+  font-variant-numeric: tabular-nums;
+}
+
 .row-meta-line > span + span::before {
   content: '·';
   margin: 0 6px;
@@ -1239,6 +1430,7 @@ onMounted(load)
   .lede,
   .state-note,
   .row-meta-line,
+  .row-matched,
   .row-line {
     font-size: 14px;
   }

@@ -19,6 +19,7 @@ import {
   type CatalogEntry,
 } from './libraryCatalog'
 import { isOrganizationId } from '@/config/organizations'
+import { hasTabularFile } from './libraryData'
 import {
   FIELD_RULES,
   fieldValueOf,
@@ -477,6 +478,30 @@ export function entryHref(entry: Pick<CatalogEntry, 'kind' | 'slug'>): string {
   // about page.
   if (entry.kind === 'layer') return `/layers/${entry.slug}`
   return `/library/${entry.slug}`
+}
+
+/**
+ * DP-A9: where a BROWSE CARD lands, which is not always the entry's front
+ * door.
+ *
+ * `entryHref` is the entry's home — its Overview — and that stays right for a
+ * document, a page, a saved view or a source we only point at: the thing a
+ * reader came for is the prose. A HELD TABLE is the other way round. What a
+ * researcher opened it for is the rows, and the Overview was a click in the
+ * way: press a dataset in the finder, read a paragraph you did not ask for,
+ * press Data (live walkthrough, 2026-12-11). So a dataset with a table behind
+ * it lands on the Data tab, with Overview one tab away.
+ *
+ * "Has a table behind it" is read with the SAME predicate the entry page uses
+ * to decide whether to OFFER the tab (`hasTabularFile` over the entry's own
+ * files, which every catalog row carries), so a card can never land on a tab
+ * that is not there — `LibraryEntryView` would quietly fall back to Overview
+ * and the extra `?tab=data` would be a lie in the URL.
+ */
+export function entryLandingHref(entry: Pick<CatalogEntry, 'kind' | 'slug' | 'files'>): string {
+  const home = entryHref(entry)
+  if (entry.kind !== 'dataset') return home
+  return hasTabularFile(entry.files ?? []) ? `${home}?tab=data` : home
 }
 
 export function kindLabel(kind: string): string {

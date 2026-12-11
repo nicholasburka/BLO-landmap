@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   kbCounts,
   entryHref,
+  entryLandingHref,
   kindLabel,
   relativeTime,
   attentionItems,
@@ -58,6 +59,29 @@ describe('kb helpers (UX pass)', () => {
     expect(kindLabel('wiki')).toBe('page')
     expect(kindLabel('incoming')).toBe('to file')
     expect(kindLabel('layer')).toBe('layer')
+  })
+
+  /**
+   * DP-A9: a browse card lands where the reader was going. Pressing a dataset
+   * in the finder put a paragraph in the way and the table a second click
+   * further on (live walkthrough, 2026-12-11).
+   */
+  it('lands a held table on its Data tab, and everything else on its Overview', () => {
+    const csv = [{ key: 'library/datasets/a/rows.csv', size: 10 }]
+    expect(entryLandingHref({ kind: 'dataset', slug: 'a', files: csv })).toBe('/library/a?tab=data')
+    // A document, a page, a view, a source: the prose IS the thing.
+    expect(entryLandingHref({ kind: 'document', slug: 'a', files: csv })).toBe('/library/a')
+    expect(entryLandingHref({ kind: 'source', slug: 'a', files: csv })).toBe('/library/a')
+    expect(entryLandingHref({ kind: 'wiki', slug: 'a', files: csv })).toBe('/wiki/a')
+    expect(entryLandingHref({ kind: 'view', slug: 'a', files: csv })).toBe('/views/a')
+  })
+
+  it('never names a tab that is not there', () => {
+    // The same predicate the entry page offers the tab by: no tabular file,
+    // no Data tab — and `meta.json` is the reindexer's manifest, not data.
+    expect(entryLandingHref({ kind: 'dataset', slug: 'a', files: [] })).toBe('/library/a')
+    expect(entryLandingHref({ kind: 'dataset', slug: 'a', files: [{ key: 'library/datasets/a/meta.json', size: 10 }] })).toBe('/library/a')
+    expect(entryLandingHref({ kind: 'dataset', slug: 'a', files: [{ key: 'library/datasets/a/notes.pdf', size: 10 }] })).toBe('/library/a')
   })
 
   it('lists only the things that actually need attention, with deep links', () => {

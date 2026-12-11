@@ -1,15 +1,19 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import {
   browseQuery,
+  browseReturnHref,
   facetsFor,
   facetsOf,
   groupRows,
+  matchedFields,
   matchesAnyFilter,
   matchesFilter,
   matchesQuery,
   NONE_VALUE,
   queryValue,
+  readBrowseReturn,
   readStoredChoice,
+  rememberBrowseReturn,
   resolveChoice,
   writeStoredChoice,
   type GroupKey,
@@ -288,5 +292,125 @@ describe('a facet with several values per row (P6-19)', () => {
     expect(facetsOf([row('a', 'epa', 'US EPA'), row('b', 'epa', 'US EPA')], byOrganization)).toEqual([
       { id: 'epa', label: 'US EPA', count: 2 },
     ])
+  })
+})
+
+/**
+ * DP-A9: a search that reads seven fields has to be able to say which one
+ * answered. "water" returned eighteen rows and six had the word nowhere a
+ * reader could see it.
+ */
+describe('matchedFields (DP-A9)', () => {
+  const FIELDS = [
+    { label: 'name', text: 'TELE landowner profiles — Georgia' },
+    { label: 'description', text: 'Water rights and well records' },
+    { label: 'publisher', text: 'TELE (Yale / UMass)' },
+    { label: 'topic', text: 'Land' },
+  ]
+
+  it('names the field the word was found in, in the row’s own reading order', () => {
+    expect(matchedFields(FIELDS, 'water')).toEqual(['description'])
+    expect(matchedFields(FIELDS, 'georgia')).toEqual(['name'])
+    // Two fields hold "tele"; both are named, title first, because that is
+    // the order the row hands them over in.
+    expect(matchedFields(FIELDS, 'tele')).toEqual(['name', 'publisher'])
+  })
+
+  it('is case- and position-insensitive, like the search itself', () => {
+    expect(matchedFields(FIELDS, 'WATER')).toEqual(['description'])
+    expect(matchedFields(FIELDS, 'records')).toEqual(['description'])
+  })
+
+  it('names every field that answered a multi-word search, since the search is not a phrase match', () => {
+    // `matchesQuery` is "every word somewhere in the row", so for two words no
+    // single field need hold both — naming both is the honest answer.
+    expect(matchesQuery(FIELDS.map(f => f.text).join(' '), 'georgia water')).toBe(true)
+    expect(matchedFields(FIELDS, 'georgia water')).toEqual(['name', 'description'])
+  })
+
+  it('says nothing when there is no search, and nothing when nothing matched', () => {
+    expect(matchedFields(FIELDS, '')).toEqual([])
+    expect(matchedFields(FIELDS, '   ')).toEqual([])
+    expect(matchedFields(FIELDS, 'transmission')).toEqual([])
+  })
+
+  it('skips a field with no text and never names one twice', () => {
+    expect(matchedFields([{ label: 'description', text: '' }], 'water')).toEqual([])
+    expect(
+      matchedFields(
+        [
+          { label: 'name', text: 'water water' },
+          { label: 'name', text: 'water' },
+        ],
+        'water',
+      ),
+    ).toEqual(['name'])
+  })
+})
+
+/**
+ * DP-A5: where a browse list was when somebody left it. "← Datasets" was a
+ * hard link, so one press threw away the search, the chips, the grouping, the
+ * order and the scroll.
+ */
+describe('the remembered place on a browse list (DP-A5)', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  const place = { path: '/datasets?q=water&topic=water&group=topic', scrollY: 820, rowKey: 'dataset:wells' }
+
+  it('round-trips the whole query, the scroll and the row that was pressed', () => {
+    rememberBrowseReturn('/datasets', place)
+    expect(readBrowseReturn('/datasets')).toEqual(place)
+    expect(browseReturnHref('/datasets')).toBe(place.path)
+  })
+
+  it('falls back to the bare list when this tab has never been there', () => {
+    expect(readBrowseReturn('/datasets')).toBeNull()
+    expect(browseReturnHref('/datasets')).toBe('/datasets')
+  })
+
+  it('files each browser under its own route, so three lists do not overwrite each other', () => {
+    rememberBrowseReturn('/datasets', place)
+    rememberBrowseReturn('/docs', { path: '/docs?kind=wiki', scrollY: 0, rowKey: 'wiki:home' })
+    expect(browseReturnHref('/datasets')).toBe(place.path)
+    expect(browseReturnHref('/docs')).toBe('/docs?kind=wiki')
+    expect(browseReturnHref('/analysis')).toBe('/analysis')
+  })
+
+  it('keeps only the newest place per list', () => {
+    rememberBrowseReturn('/datasets', place)
+    rememberBrowseReturn('/datasets', { path: '/datasets?q=land', scrollY: 10, rowKey: 'dataset:tele' })
+    expect(browseReturnHref('/datasets')).toBe('/datasets?q=land')
+  })
+
+  it('refuses a remembered path that is not this list’s, so one browser cannot send you to another', () => {
+    rememberBrowseReturn('/datasets', { ...place, path: '/docs?kind=wiki' })
+    expect(readBrowseReturn('/datasets')).toBeNull()
+    expect(browseReturnHref('/datasets')).toBe('/datasets')
+  })
+
+  it('survives junk in storage rather than throwing on the page', () => {
+    sessionStorage.setItem('blo:browse-return', 'not json')
+    expect(readBrowseReturn('/datasets')).toBeNull()
+    sessionStorage.setItem('blo:browse-return', '["an array"]')
+    expect(readBrowseReturn('/datasets')).toBeNull()
+    // A half-written entry reads as far as it can and defaults the rest.
+    sessionStorage.setItem('blo:browse-return', JSON.stringify({ '/datasets': { path: '/datasets?q=x' } }))
+    expect(readBrowseReturn('/datasets')).toEqual({ path: '/datasets?q=x', scrollY: 0, rowKey: '' })
+  })
+
+  it('swallows a browser that refuses storage outright (a private window)', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('denied')
+      },
+      setItem: () => {
+        throw new Error('denied')
+      },
+    }
+    vi.stubGlobal('sessionStorage', broken)
+    expect(() => rememberBrowseReturn('/datasets', place)).not.toThrow()
+    expect(readBrowseReturn('/datasets')).toBeNull()
+    vi.unstubAllGlobals()
   })
 })

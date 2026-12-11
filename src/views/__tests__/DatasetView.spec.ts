@@ -1517,9 +1517,13 @@ describe('DatasetView — phone layout (P5-60)', () => {
     const drawer = w.get('[data-testid="row-drawer"]')
     expect(drawer.classes()).toContain('sheet')
     expect(drawer.find('.sheet-handle').exists()).toBe(true)
-    // "Open record" is the shareable address of this one row.
+    // DP-A9: "Open row" is the shareable address of this one row — `?row=`,
+    // the key the drawer, the highlight and the pane's popup all read. It was
+    // `?q=<the row's name>`, a full-text search for whatever the label column
+    // happened to say.
     const record = drawer.get('[data-testid="row-open-record"]')
-    expect(record.attributes('href')).toBe('/library/orgs?tab=data&q=Southwest%20Georgia%20Project')
+    expect(record.text()).toBe('Open row')
+    expect(record.attributes('href')).toBe('/library/orgs?tab=data&row=1')
     expect(record.classes()).toContain('touch-target')
     expect(drawer.get('[data-testid="row-drawer-close"]').classes()).toContain('touch-target')
 
@@ -2246,5 +2250,103 @@ describe('DatasetView — the drawer and the pane are one selection (DW-2)', () 
     clickMarker(w, 0)
     await flushPromises()
     expect(router.currentRoute.value.query.row).toBeUndefined()
+  })
+})
+
+/**
+ * DP-A9 items 3 and 4: the row drawer's own two bugs from the live
+ * walkthrough — "Open record" ran a text search, and the head clipped above
+ * the map.
+ */
+describe('the row drawer (DP-A9)', () => {
+  beforeEach(() => {
+    mockedSchema.mockResolvedValue(SCHEMA)
+    mockedRows.mockResolvedValue(PAGE)
+  })
+
+  it('opens the row BY ITS ID, not by a search for its name', async () => {
+    const w = await mountAt('/library/orgs/data', { rowKeyColumn: 'Organization' })
+    await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
+    const link = w.get('[data-testid="row-open-record"]')
+    expect(link.text()).toBe('Open row')
+    // The declared key column's value, encoded — the same key `?row=` is read
+    // from, so the link opens the drawer rather than filtering the table.
+    expect(link.attributes('href')).toBe('/library/orgs?tab=data&row=Southwest%20Georgia%20Project')
+    expect(link.attributes('href')).not.toContain('q=')
+  })
+
+  it('falls back to the row’s position when the table declares no key column', async () => {
+    const w = await mountAt()
+    await w.findAll('tbody tr')[2].trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="row-open-record"]').attributes('href')).toBe('/library/orgs?tab=data&row=2')
+  })
+
+  it('offers no link to the page the reader is already on', async () => {
+    // The entry hub's Data tab: this row is already open here, and a link to
+    // where you are is a control that does nothing.
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/library/:slug', component: DatasetView },
+        { path: '/ask', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/library/orgs?tab=data')
+    await router.isReady()
+    const w = mount(DatasetView, { props: { embedded: true }, global: { plugins: [router] } })
+    await flushPromises()
+    await w.findAll('tbody tr')[1].trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="row-drawer"]').exists()).toBe(true)
+    expect(w.find('[data-testid="row-open-record"]').exists()).toBe(false)
+  })
+
+  /**
+   * jsdom resolves no cascade, so the rule itself is the assertion — the same
+   * way the phone layouts and `MapPane`'s expanded box are pinned.
+   *
+   * The drawer was `top: 0` at `z-index: 20`: with the Map tab open on
+   * `?row=`, its head sat in the top 40px of the window where the site header
+   * and the library strip are (so it read as clipped off the page), and
+   * everything below the chrome was behind the pane, which is fixed from
+   * `--blo-chrome-height` down at `z-index: 40` when expanded.
+   */
+  it('keeps its box inside the viewport, in front of the map', () => {
+    const rule = ruleFor(DATASET_SFC, '.row-drawer')
+    expect(rule).toMatch(/position:\s*fixed/)
+    // Under the chrome, which stays visible and stays working.
+    expect(rule).toMatch(/top:\s*var\(--blo-chrome-height/)
+    expect(rule).toMatch(/bottom:\s*0/)
+    // Its own scroll container, so a long field list scrolls the drawer.
+    expect(rule).toMatch(/overflow-y:\s*auto/)
+    const z = Number(/z-index:\s*(\d+)/.exec(rule)![1])
+    // In front of an expanded `MapPane` (40)…
+    const pane = ruleFor(readStyles('src/components/MapPane.vue'), '.map-pane.map-pane--expanded')
+    expect(z).toBeGreaterThan(Number(/z-index:\s*(\d+)/.exec(pane)![1]))
+    // …and still behind the header's own overlays (search 60, help 61).
+    expect(z).toBeLessThan(60)
+  })
+
+  it('keeps Previous / Next / Close reachable however long the field list is', () => {
+    const head = ruleFor(DATASET_SFC, '.drawer-head')
+    expect(head).toMatch(/position:\s*sticky/)
+    expect(head).toMatch(/top:\s*0/)
+    // Opaque, so the fields pass behind it rather than through it.
+    expect(head).toMatch(/background:\s*#fff/)
+    // The drawer carries no top padding of its own — the sticky head does, so
+    // its background covers the whole top of the box.
+    expect(ruleFor(DATASET_SFC, '.row-drawer')).toMatch(/padding:\s*0 20px 20px/)
+    expect(head).toMatch(/padding:\s*20px 0 10px/)
+  })
+
+  it('still becomes a bottom sheet on a phone, with the head sized for it', () => {
+    // `.sheet` wins on padding and on `top` down here: a sheet is pinned to
+    // the bottom edge, not hung under the chrome.
+    const sheet = ruleFor(DATASET_PHONE, '.sheet')
+    expect(sheet).toMatch(/top:\s*auto/)
+    expect(sheet).toMatch(/bottom:\s*0/)
+    expect(ruleFor(DATASET_PHONE, '.drawer-head')).toMatch(/padding:\s*4px 0 8px/)
   })
 })

@@ -1214,3 +1214,87 @@ describe('ChatView — the pane names what it is showing (MW-4)', () => {
     wrapper.unmount()
   })
 })
+
+/**
+ * DP-A9: the first load says what it is doing.
+ *
+ * `onMounted` runs after the first paint, so on frame one `threadsLoading`
+ * was still false and the thread list still empty — and the conversation
+ * column rendered "Ask in plain words — …", the copy for *you have no
+ * chats*, to a reader with twenty of them waiting on a cold API. Ten seconds
+ * of it on the live walkthrough, read as a blank page.
+ */
+describe('ChatView — the first load (DP-A9)', () => {
+  /** The threads request, held open, so the first frame can be inspected. */
+  function hangingThreads(): () => void {
+    let release!: () => void
+    mockedList.mockImplementation(
+      () => new Promise(resolve => { release = () => resolve([THREAD]) }),
+    )
+    return () => release()
+  }
+
+  it('shows the shell and "Loading your chats…" from the very first frame', async () => {
+    const release = hangingThreads()
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/chat', component: ChatView },
+        { path: '/:pathMatch(.*)*', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/chat')
+    await router.isReady()
+    const wrapper = mount(ChatView, { global: { plugins: [router] } })
+
+    // Not one tick later: the page shell, and a state that is true.
+    expect(wrapper.find('[data-testid="chat-conversation"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="chat-booting"]').text()).toBe('Loading your chats…')
+    // And never the "you have no chats" invitation while we do not know.
+    expect(wrapper.find('[data-testid="chat-empty"]').exists()).toBe(false)
+    // The thread column says the same thing rather than looking empty.
+    expect(wrapper.find('[data-testid="chat-threads-loading"]').exists()).toBe(true)
+
+    release()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-booting"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not flicker between loading the list and opening the newest thread', async () => {
+    mockedList.mockResolvedValue([THREAD])
+    let openChat!: () => void
+    mockedGet.mockImplementation(
+      () => new Promise(resolve => { openChat = () => resolve({ chat: THREAD, messages: [] }) }),
+    )
+    const wrapper = await mountView()
+    // Still the one state, not "Opening the conversation…" over an empty page.
+    expect(wrapper.get('[data-testid="chat-booting"]').text()).toBe('Loading your chats…')
+    expect(wrapper.find('[data-testid="chat-loading"]').exists()).toBe(false)
+    // The threads themselves are already drawn, though — the column stops
+    // saying "loading" the moment it has something of its own to show.
+    expect(wrapper.find('[data-testid="chat-threads-loading"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Shelby follow-up')
+    openChat()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="chat-booting"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reaches the honest empty state when there really are no chats', async () => {
+    mockedList.mockResolvedValue([])
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="chat-booting"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="chat-empty"]').text()).toContain('Ask in plain words')
+    wrapper.unmount()
+  })
+
+  it('settles even when the threads request fails — a spinner that never stops is worse', async () => {
+    mockedList.mockRejectedValue(new Error('the library is down'))
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="chat-booting"]').exists()).toBe(false)
+    // The thread column owns saying what went wrong.
+    expect(wrapper.find('[data-testid="chat-threads-error"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})

@@ -80,6 +80,7 @@ import { annotateAgain } from '@/lib/bulkDrop'
 import { mapHrefForInternalLayerId, sharedManifest, clearInternalLayerCache, type InternalFeatureCollection, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import { loadDocumentText } from '@/lib/documentView'
 import { completeFirstRunStep } from '@/lib/firstRun'
+import { rememberBrowseReturn } from '@/lib/browse'
 import LibraryEntryView from '../LibraryEntryView.vue'
 // P6-24: the parity assertion mounts the browser the reader came FROM, so the
 // row and the page are compared as rendered rather than through a shared
@@ -171,6 +172,8 @@ beforeEach(() => {
   mockedMapHref.mockReset()
   mockedMapHref.mockResolvedValue('/?layers=internal-organizations&fit=bbox%3A-90.31%2C34.99%2C-89.6%2C35.35')
   roleRef.value = { username: 'dev', role: 'admin' }
+  // DP-A5: the back link reads where the finder was left. Per tab, so per test.
+  sessionStorage.clear()
   // P8-3: both resolve off the shared catalog, so an un-stubbed mock returning
   // undefined would blow up the v-for rather than render an empty block.
   vi.mocked(fetchViewsOfWorkingSet).mockReset()
@@ -660,6 +663,59 @@ describe('LibraryEntryView back-link (P6-5)', () => {
     const link = w.get('.back-link')
     expect(link.text()).toBe('← Docs')
     expect(link.attributes('href')).toBe('/docs')
+  })
+
+  /**
+   * DP-A5. This was a hard link to `/datasets`, so a researcher working
+   * through a filtered list of eighteen paid for the filter again on every
+   * row they opened.
+   */
+  it('returns to the finder as it was left — its search, its chips, its grouping, its order', async () => {
+    const left = '/datasets?q=water&topic=environment&organization=epa&covers=none&group=topic&order=newest'
+    rememberBrowseReturn('/datasets', { path: left, scrollY: 820, rowKey: 'dataset:organizations' })
+    const w = await mountAt('/library/organizations')
+    const link = w.get('[data-testid="entry-back"]')
+    // Still named for the browser, so the link reads the same as it always did.
+    expect(link.text()).toBe('← Datasets')
+    expect(link.attributes('href')).toBe(left)
+  })
+
+  it('falls back to the bare browser when this tab has never been to it', async () => {
+    const w = await mountAt('/library/organizations')
+    expect(w.get('[data-testid="entry-back"]').attributes('href')).toBe('/datasets')
+  })
+
+  it('reads the remembered place of the browser THIS entry lives in, not of another', async () => {
+    rememberBrowseReturn('/datasets', { path: '/datasets?q=water', scrollY: 0, rowKey: '' })
+    mockedEntry.mockResolvedValue(drop({}))
+    const w = await mountAt('/library/abc-uuid')
+    // A document's back link is Docs, which nobody has been to.
+    expect(w.get('[data-testid="entry-back"]').attributes('href')).toBe('/docs')
+  })
+})
+
+/**
+ * DP-A9 item 7: the editorial backlog is an editor's. Every entry page opened
+ * with "Answers — not set — Add", "Period covered — not set — Add" and a
+ * manifest disclosure counting fields the page has no words for — three
+ * rows of our own housekeeping, with a button a member cannot use.
+ */
+describe('LibraryEntryView editorial backlog (DP-A9)', () => {
+  it('shows a member neither the needs-a-look rows nor the manifest disclosure', async () => {
+    roleRef.value = { username: 'maria', role: 'internal' }
+    mockedEntry.mockResolvedValue(entry({ meta: { description: 'Who we know.', mentionedBy: [], somethingNew: 'x' } }))
+    const w = await mountAt('/library/organizations')
+    expect(w.find('[data-testid="needs-a-look"]').exists()).toBe(false)
+    expect(w.find('[data-testid="needs-a-look-field"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('not set')
+    expect(w.find('[data-testid="entry-manifest-rest"]').exists()).toBe(false)
+  })
+
+  it('keeps both for an admin', async () => {
+    mockedEntry.mockResolvedValue(entry({ meta: { description: 'Who we know.', mentionedBy: [], somethingNew: 'x' } }))
+    const w = await mountAt('/library/organizations')
+    expect(w.find('[data-testid="needs-a-look"]').exists()).toBe(true)
+    expect(w.get('[data-testid="entry-manifest-rest"]').text()).toContain('this page has no words for')
   })
 })
 

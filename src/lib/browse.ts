@@ -256,3 +256,115 @@ export function browseQuery(state: Record<string, string>): Record<string, strin
   }
   return out
 }
+
+/**
+ * Which of a row's NAMED texts the search found its words in (DP-A9).
+ *
+ * The finder searches one joined blob per row, which is right for deciding
+ * whether a row matches and useless for explaining why: a search for "water"
+ * returned eighteen rows and six of them had the word nowhere a reader could
+ * see it (live walkthrough, 2026-12-11). So the row carries its fields
+ * separately as well, and this says which of them answered.
+ *
+ * A field counts when it holds **at least one** of the search's words, not
+ * all of them. `matchesQuery` is deliberately not a phrase match — "georgia
+ * landowner" is every word somewhere in the row, in any order — so for a
+ * two-word search no single field need hold both, and naming the fields that
+ * between them answered is the honest reading. For the one-word search, which
+ * is the common case, it is exactly "where it matched".
+ *
+ * Order is the caller's: the fields arrive in the order the row wants them
+ * read ("title, description, tags"), not in the order they happened to match.
+ */
+export function matchedFields(fields: readonly { label: string; text: string }[], query: string): string[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const out: string[] = []
+  for (const field of fields) {
+    if (!field.text || !field.label) continue
+    const text = field.text.toLowerCase()
+    if (words.some(word => text.includes(word)) && !out.includes(field.label)) out.push(field.label)
+  }
+  return out
+}
+
+/**
+ * DP-A5: where a browse list was when somebody left it.
+ *
+ * "← Datasets" was a hard link to `/datasets`, so coming back off an entry
+ * page threw away the search, every chip, the grouping, the order AND the
+ * scroll — which is the whole of the state a researcher is working in when
+ * they open eighteen datasets one after another. The set page's open-in-place
+ * is the model: leaving and coming back should cost nothing.
+ *
+ * The URL cannot carry it. An entry page's query is already the table's
+ * (`file`, `q`, `sort`, `dir`, `filter`, `page`, `tab`, `row`, `map`), a
+ * second query string folded into it would collide with those keys, and
+ * `from=` is already spoken for — the public map's back strip reads it as a
+ * PATH (`MapBackStrip`). So the list writes down where it was, per browser
+ * tab, and whatever page the reader lands on reads it back.
+ *
+ * sessionStorage, not localStorage: this is one trip through one tab. A
+ * finder state remembered across days would send somebody back to last
+ * week's search, which is worse than sending them to a clean list. Both
+ * halves swallow everything — storage throws outright in a private window —
+ * because a remembered place is a convenience and losing it must never be an
+ * error on the page.
+ */
+export interface BrowseReturn {
+  /** The full path the list was at, query and all: `/datasets?q=water&…`. */
+  path: string
+  /** How far down the window was scrolled, in px. */
+  scrollY: number
+  /** The row that was pressed, so it can be put back under the reader's eye. */
+  rowKey: string
+}
+
+const RETURN_KEY = 'blo:browse-return'
+
+/** Everything remembered, keyed by the list's own path (`/datasets`), so the
+ *  three browsers do not overwrite each other. */
+type ReturnStore = Record<string, BrowseReturn>
+
+function readStore(): ReturnStore {
+  try {
+    const raw = sessionStorage.getItem(RETURN_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as ReturnStore) : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Remember where this list was. `listPath` is the list's own route with no
+ * query (`/datasets`); `path` is where it was, query and all.
+ */
+export function rememberBrowseReturn(listPath: string, state: BrowseReturn): void {
+  if (!listPath) return
+  try {
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify({ ...readStore(), [listPath]: state }))
+  } catch {
+    /* nothing to do: the back link falls back to the bare list */
+  }
+}
+
+/** Where this list was, or null when nothing in this tab has been there. */
+export function readBrowseReturn(listPath: string): BrowseReturn | null {
+  const stored = readStore()[listPath]
+  if (!stored || typeof stored.path !== 'string' || !stored.path.startsWith(listPath)) return null
+  return {
+    path: stored.path,
+    scrollY: typeof stored.scrollY === 'number' && Number.isFinite(stored.scrollY) ? stored.scrollY : 0,
+    rowKey: typeof stored.rowKey === 'string' ? stored.rowKey : '',
+  }
+}
+
+/**
+ * Where a "← back" to this list should go: exactly where it was left, or the
+ * bare list when this tab has never been there.
+ */
+export function browseReturnHref(listPath: string): string {
+  return readBrowseReturn(listPath)?.path ?? listPath
+}

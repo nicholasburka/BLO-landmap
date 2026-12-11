@@ -59,6 +59,7 @@ import {
   type ViewRef,
 } from '@/lib/libraryCatalog'
 import { relativeTime } from '@/lib/kb'
+import { browseReturnHref } from '@/lib/browse'
 import { fieldLabel, fieldValueOf, unverifiedFieldsOf } from '@/lib/provenance'
 import { coversLabel, fetchedLabel, publishedLabel } from '@/lib/dataDates'
 import NeedsALookNote from '@/components/browse/NeedsALookNote.vue'
@@ -867,6 +868,23 @@ const browserHome = computed(() => {
   if (kind === 'view' || kind === 'working-set') return { to: '/analysis', label: 'Analysis' }
   return { to: '/docs', label: 'Docs' }
 })
+
+/**
+ * DP-A5: back to the browser **as it was left** — its search, its chips, its
+ * grouping, its order and its scroll.
+ *
+ * This was a hard link to `/datasets`, so a researcher working through a
+ * filtered list of eighteen paid for the filter again on every row they
+ * opened. The list writes down where it was when the card was pressed and
+ * this reads it back (`lib/browse`, which also says why the state is not in
+ * the URL); a tab that has never been to the list still gets the bare path,
+ * which is what the link always did.
+ *
+ * It stays a real `RouterLink` to a real URL rather than a `router.back()`,
+ * so the destination is honest in the status bar and middle-click still
+ * opens the list in a new tab.
+ */
+const backHref = computed(() => browseReturnHref(browserHome.value.to))
 // P6-8a: the two vocabulary fields a filing carries beside the taxonomy.
 const filingOrganization = ref('')
 const filingShape = ref('')
@@ -1225,7 +1243,8 @@ async function reloadEntry(): Promise<void> {
            researcher spends their time, and it was one of only two surfaces
            in the app you could not navigate FROM — the back link is one step
            of history, not a way to Datasets, Docs, Search, Chat or New. -->
-      <RouterLink :to="browserHome.to" class="back-link">← {{ browserHome.label }}</RouterLink>
+      <!-- DP-A5: the browser as it was left, not its front door. -->
+      <RouterLink :to="backHref" class="back-link" data-testid="entry-back">← {{ browserHome.label }}</RouterLink>
 
       <p v-if="loading" class="state-note">Loading entry…</p>
       <p v-else-if="error" class="state-note error">{{ error }}</p>
@@ -1736,7 +1755,11 @@ async function reloadEntry(): Promise<void> {
              manifests will ALWAYS carry keys the page has not learned yet, and
              rendering them raw teaches people the page is broken. Shut by
              default, because it is for the one person who wants it. -->
-        <details v-if="extraMeta.length" class="manifest-rest" data-testid="entry-manifest-rest">
+        <!-- DP-A9: and it is for the one person who wants it, which is an
+             EDITOR. "4 fields this page has no words for" is a note about our
+             own manifests; to a member it is only evidence that the page does
+             not understand its own data. -->
+        <details v-if="extraMeta.length && isAdmin" class="manifest-rest" data-testid="entry-manifest-rest">
           <summary>
             Manifest —
             <span class="manifest-count">
@@ -1992,8 +2015,12 @@ async function reloadEntry(): Promise<void> {
         <footer class="entry-housekeeping" data-testid="entry-housekeeping">
           <!-- P6-33/P6-34: what needs a look on this entry, with Keep / Edit /
                Clear — the same component the needs-a-look list uses, so the
-               two surfaces cannot drift in what they offer. -->
-          <NeedsALookNote v-if="entry" :entry="entry" @changed="reloadEntry" />
+               two surfaces cannot drift in what they offer.
+               DP-A9: and only to an EDITOR. "Answers — not set — Add" is a
+               worklist with a button a member cannot use; three of these at
+               the foot of every entry page read as a broken record rather
+               than as work waiting to be done. -->
+          <NeedsALookNote v-if="entry && isAdmin" :entry="entry" @changed="reloadEntry" />
 
           <!-- P5-82: what this entry is ready to be used as, in one line. -->
           <p v-if="readinessText" class="readiness-line" data-testid="readiness">{{ readinessText }}</p>
