@@ -1122,6 +1122,11 @@ function heldLayerSummary(
     scoreable,
     ...(scoreable ? {} : { notScoreable: notScoreableBecause(entry.geometry) }),
     ...(category ? { category } : {}),
+    // DP-C1: what subject this layer files under — a dataset's own, a
+    // measure's and a roll-up's inherited from it, a working-set composite's
+    // own `'composite'`. Null (never sent) means nobody has filed the
+    // dataset under a subject yet.
+    ...(entry.topic ? { topic: entry.topic } : {}),
     ...(detail && entry.description ? { description: entry.description } : {}),
     unit: entry.unit,
     ...(detail ? { dataType: entry.dataType } : {}),
@@ -1178,6 +1183,7 @@ const GEOMETRY_ORDER: Record<LayerGeometry, number> = { county: 0, point: 1, lin
 async function heldLayerSummaries(filter: {
   geometry?: string
   scoreable?: boolean
+  topic?: string
 }): Promise<{ layers: Record<string, unknown>[]; total: number; byGeometry: Record<string, number> }> {
   const empty = { layers: [], total: 0, byGeometry: {} }
   if (!isLibraryEnabled()) return empty
@@ -1210,6 +1216,9 @@ async function heldLayerSummaries(filter: {
   const wanted = standalone
     .filter(layer => !filter.geometry || layer.geometry === filter.geometry)
     .filter(layer => filter.scoreable === undefined || (layer.geometry === 'county') === filter.scoreable)
+    // DP-C1: a measure and a roll-up always carry their parent's topic, so
+    // filtering the standalone layers is filtering the whole group they head.
+    .filter(layer => !filter.topic || layer.topic === filter.topic)
   // A stable sort over `listInternalLayers`' own order, which is the
   // dataset's title — so within a geometry the list reads alphabetically.
   const ordered = wanted
@@ -1239,13 +1248,18 @@ async function heldLayerSummaries(filter: {
  * and `byGeometry` split it, and `scoreableLayers` answers "how many of these
  * can go into an index" without counting the list.
  */
-export async function listLayers(args: { geometry?: string; scoreable?: boolean } = {}): Promise<Record<string, unknown>> {
-  const narrowed = !!args.geometry || args.scoreable !== undefined
+export async function listLayers(args: { geometry?: string; scoreable?: boolean; topic?: string } = {}): Promise<Record<string, unknown>> {
+  const narrowed = !!args.geometry || args.scoreable !== undefined || !!args.topic
   // The public registry is county layers only, so a point/line/state filter
   // excludes all of it and `scoreable: false` does too.
   const wantsPublic =
     (!args.geometry || args.geometry === 'county') && (args.scoreable === undefined || args.scoreable)
-  const publicLayers = wantsPublic ? PUBLIC_LAYERS.map(layer => layerSummary(layer, false)) : []
+  // DP-C1: the public registry's own `category` IS a taxonomy topic id
+  // already (the taxonomy's `layerCategory` field is exactly this), so
+  // filtering it costs no extra lookup.
+  const publicLayers = wantsPublic
+    ? PUBLIC_LAYERS.filter(layer => !args.topic || layer.category === args.topic).map(layer => layerSummary(layer, false))
+    : []
   const held = await heldLayerSummaries(args)
   const layers = [...publicLayers, ...held.layers]
   const nested = held.layers.reduce((total, layer) => total + Number(layer.measures ?? 0), 0)
@@ -1276,6 +1290,7 @@ export async function listLayers(args: { geometry?: string; scoreable?: boolean 
           filtered: [
             args.geometry ? `geometry=${args.geometry}` : '',
             args.scoreable === undefined ? '' : `scoreable=${args.scoreable}`,
+            args.topic ? `topic=${args.topic}` : '',
           ]
             .filter(Boolean)
             .join(' '),
@@ -2036,7 +2051,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'list_layers',
     title: 'List map layers',
     description:
-      'EVERY layer this library can draw or score, in two groups. First the public map\u2019s county layers, with bare ids like "pct_Black". Then the HELD layers \u2014 the library\u2019s own datasets, which only a signed-in session sees and which are most of the list: a dataset\u2019s own layer is "internal-<slug>", and each of the other measures in the same file is "internal-<slug>~<column>". A dataset\u2019s line says how MANY measures it has ("measures": a count); get_layer on that line\u2019s id names each one, with its own unit, range and direction. Those ids \u2014 a dataset\u2019s own and its measures alike \u2014 are exactly what build_index, measure_proximity, create_working_set and county_values take. Each line carries its id, name, geometry (county, point, line or state), category, unit, direction, range, the dates the data is from, where it came from, "parent" and "origin" when it is a measure or a composite of something else, and "scoreable": true when it has one number per county and can therefore go into an index, false with one phrase saying what to do instead \u2014 a point layer is counted by county or measured distance to, never weighed. The envelope counts the whole library whatever is listed: "count", "scoreableLayers", and one count per geometry. Read those before saying nothing is scoreable. County layers are listed first and a long list is cut at the end, so pass scoreable=true for just the layers an index takes, or geometry="point" (or "line", or "state") to see those on their own. Call this before saying a question cannot be answered with the layers available: a county table you have not listed is still a county table.',
+      'EVERY layer this library can draw or score, in two groups. First the public map\u2019s county layers, with bare ids like "pct_Black". Then the HELD layers \u2014 the library\u2019s own datasets, which only a signed-in session sees and which are most of the list: a dataset\u2019s own layer is "internal-<slug>", and each of the other measures in the same file is "internal-<slug>~<column>". A dataset\u2019s line says how MANY measures it has ("measures": a count); get_layer on that line\u2019s id names each one, with its own unit, range and direction. Those ids \u2014 a dataset\u2019s own and its measures alike \u2014 are exactly what build_index, measure_proximity, create_working_set and county_values take. Each line carries its id, name, geometry (county, point, line or state), category, "topic" (the subject it files under, in list_topics\u2019 ids \u2014 absent when nobody has filed it under one), unit, direction, range, the dates the data is from, where it came from, "parent" and "origin" when it is a measure or a composite of something else, and "scoreable": true when it has one number per county and can therefore go into an index, false with one phrase saying what to do instead \u2014 a point layer is counted by county or measured distance to, never weighed. A working-set composite\u2019s own topic is always "composite". The envelope counts the whole library whatever is listed: "count", "scoreableLayers", and one count per geometry. Read those before saying nothing is scoreable. County layers are listed first and a long list is cut at the end, so pass scoreable=true for just the layers an index takes, geometry="point" (or "line", or "state") to see those on their own, or topic="water" (or any list_topics id) to see one subject\u2019s layers across every geometry. Call this before saying a question cannot be answered with the layers available: a county table you have not listed is still a county table.',
     inputSchema: {
       geometry: z
         .enum(['county', 'point', 'line', 'state'])
@@ -2046,6 +2061,10 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         .boolean()
         .optional()
         .describe('true for only the layers an index can be built from (county geometry), false for only the ones it cannot.'),
+      topic: z
+        .enum(TOPIC_ENUM)
+        .optional()
+        .describe('Only layers filed under one subject \u2014 a dataset\u2019s own, inherited by its measures and roll-ups, or "composite" for a working set\u2019s index column. Call list_topics for the ids.'),
     },
     run: listLayers,
   },
@@ -2053,7 +2072,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: 'get_layer',
     title: 'Get a map layer',
     description:
-      'One map layer by id, with its description, unit, range, direction, geometry, dates, source, whether it is scoreable, and links. Takes a public id ("pct_Black") or a held one \u2014 "internal-<slug>" for a dataset\u2019s own layer, "internal-<slug>~<column>" for one of its measures or for a working set\u2019s index column.',
+      'One map layer by id, with its description, unit, range, direction, geometry, topic, dates, source, whether it is scoreable, and links. Takes a public id ("pct_Black") or a held one \u2014 "internal-<slug>" for a dataset\u2019s own layer, "internal-<slug>~<column>" for one of its measures or for a working set\u2019s index column.',
     inputSchema: { id: z.string().trim().min(1).max(90).describe('Layer id from list_layers: "pct_Black", "internal-broadband-county", or "internal-cejst-county-burden~pct_pop_disadvantaged".') },
     run: getLayer,
   },

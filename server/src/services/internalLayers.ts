@@ -34,7 +34,7 @@ import {
   type RollupFeature,
   type RollupMeasure,
 } from './pointRollup.js'
-import { stateCodeForFips, stateFipsFor, stateNameForCode } from './taxonomy.js'
+import { stateCodeForFips, stateFipsFor, stateNameForCode, topicFor } from './taxonomy.js'
 import { WORKING_SET_KIND, readWorkingSet } from './workingSetMeta.js'
 import { derivedColumnKey, readDerivedColumns, readDerivedValues } from './workingSetColumns.js'
 
@@ -319,6 +319,26 @@ export interface InternalLayerManifestEntry {
    * that the number was computed by us, at reindex, and the row can say so.
    */
   origin?: 'dataset' | 'working-set' | 'rollup'
+  /**
+   * DP-C1: what this layer is ABOUT, so the layer browser has something to
+   * group every held layer by — before this field, every held entry read
+   * `category: 'internal'` on the client (`toLayerDefinition`) and the
+   * datasets/finder's own topic was nowhere on the wire.
+   *
+   * A dataset's own primary entry gets it from the catalog row behind it, by
+   * the SAME rule the finder already applies to every other entry
+   * (`topicFor`, `src/lib/libraryCatalog.ts`'s `topicOf` on the client): the
+   * row's `category` when that is a topic, otherwise the first of its `tags`
+   * that is one. Null means nobody has filed it under a subject yet — the
+   * same meaning `topicFor` gives everywhere else.
+   *
+   * A measure and a roll-up are views of the SAME file as their parent, so
+   * they inherit it rather than ask the question again — both are built by
+   * spreading the primary entry (`...entry`) and neither overrides this
+   * field. A working-set composite answers to no dataset's subject; it is
+   * always `'composite'`, set in `derivedLayersOf`.
+   */
+  topic: string | null
 }
 
 // --- Derived layers: a composite index IS a layer (P7-8) ---------------------
@@ -632,6 +652,10 @@ function derivedLayersOf(
       // the pane's "Working sets" heading groups on exactly this, instead of
       // nesting it under a `parent` it does not have.
       origin: 'working-set',
+      // DP-C1: a composite is never about one subject — its terms can span
+      // several — so it gets the taxonomy's own bucket for that rather than
+      // the set's `category` (which is `working-sets`, a kind, not a topic).
+      topic: 'composite',
     })
   }
   return out
@@ -1683,14 +1707,23 @@ function rollupEntriesOf(
  *  one cached file read per point or line layer, for its frame). */
 export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]> {
   const result = await libraryQuery(
-    `SELECT slug, title, kind, status, meta, bytes, updated_at FROM library_catalog WHERE status = 'published' ORDER BY title ASC`,
+    `SELECT slug, title, kind, status, category, tags, meta, bytes, updated_at FROM library_catalog WHERE status = 'published' ORDER BY title ASC`,
   )
   const layers: InternalLayerManifestEntry[] = []
   const framing: Promise<void>[] = []
   /** RU-2's county measures, collected while the cache reads land and folded
    *  in behind their parents once they all have. */
   const rollups: InternalLayerManifestEntry[] = []
-  for (const row of result.rows as { slug: string; title: string; kind: string; meta: Record<string, unknown>; bytes: unknown; updated_at: unknown }[]) {
+  for (const row of result.rows as {
+    slug: string
+    title: string
+    kind: string
+    category: string
+    tags: string[]
+    meta: Record<string, unknown>
+    bytes: unknown
+    updated_at: unknown
+  }[]) {
     const meta = isPlainObject(row.meta) ? row.meta : {}
     const stamp =
       row.updated_at instanceof Date
@@ -1738,6 +1771,11 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
       width: b.geometry === 'line' ? b.width : null,
       bbox: null,
       updatedAt: stamp,
+      // DP-C1: the finder's own rule (`topicFor`) over the SAME catalog row —
+      // the dataset's `category` when that is a topic, else the first of its
+      // `tags` that is one. A measure and a roll-up of this entry inherit it
+      // below by spreading `...entry` and never overriding this field.
+      topic: topicFor(row.category, row.tags),
     }
     layers.push(entry)
 

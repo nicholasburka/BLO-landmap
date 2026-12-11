@@ -180,7 +180,13 @@ function heldLayer(over: Record<string, unknown> = {}): Record<string, unknown> 
  *  its measures, a point layer, and a roll-up of that point layer (RU-2,
  *  whose `origin` this file must pass through without knowing it). */
 const HELD = [
-  heldLayer(),
+  // DP-C1: `broadband-county` carries a topic, the orphan measure below
+  // carries none (nobody has filed its owner yet), and the two hospital
+  // entries share one — a measure/roll-up inheriting its parent's topic is
+  // `listInternalLayers`' job, not this file's; here it is just three
+  // entries that happen to agree or not, exactly as `listInternalLayers`
+  // would hand them over.
+  heldLayer({ topic: 'housing' }),
   heldLayer({
     id: 'internal-public-schools-county~students_per_teacher',
     slug: 'public-schools-county~students_per_teacher',
@@ -193,6 +199,7 @@ const HELD = [
     description: 'Enrolment divided by full-time-equivalent teachers.',
     parent: 'internal-public-schools-county',
     origin: 'dataset',
+    topic: null,
   }),
   heldLayer({
     id: 'internal-hospitals',
@@ -206,6 +213,7 @@ const HELD = [
     description: 'Every staffed hospital HIFLD lists, with beds and ownership.',
     popupFields: ['NAME', 'BEDS'],
     color: '#aa3377',
+    topic: 'health',
   }),
   heldLayer({
     id: 'internal-hospitals~per_10k',
@@ -218,6 +226,7 @@ const HELD = [
     description: 'Hospitals counted into the county, over ACS population.',
     parent: 'internal-hospitals',
     origin: 'rollup',
+    topic: 'health',
   }),
 ]
 
@@ -397,6 +406,42 @@ describe('list_layers lists the held layers too (CH-1)', () => {
     expect(description).toContain('internal-<slug>')
     expect(description).toContain('internal-<slug>~<column>')
     expect(description).toContain('scoreable')
+  })
+
+  // DP-C1: every held layer carries the subject it was filed under (or none,
+  // when nobody has), and both tools say so — the list as well as the record.
+  describe('topic (DP-C1)', () => {
+    it('carries the topic on list_layers’ own line, and leaves it off an entry with none', async () => {
+      const list = (await listLayers()) as any
+      expect(list.layers.find((l: any) => l.id === 'internal-broadband-county').topic).toBe('housing')
+      expect(list.layers.find((l: any) => l.id === 'internal-hospitals').topic).toBe('health')
+      expect(
+        list.layers.find((l: any) => l.id === 'internal-public-schools-county~students_per_teacher').topic,
+      ).toBeUndefined()
+    })
+
+    it('carries the topic on get_layer too, including a measure’s inherited one', async () => {
+      expect(((await getLayer({ id: 'internal-broadband-county' })) as any).topic).toBe('housing')
+      expect(((await getLayer({ id: 'internal-hospitals~per_10k' })) as any).topic).toBe('health')
+    })
+
+    it('filters to one subject, across the public registry and the held layers alike', async () => {
+      const health = (await listLayers({ topic: 'health' })) as any
+      expect(health.filtered).toBe('topic=health')
+      // The public registry's own "health" category (`life_expectancy`),
+      // plus the one held line that carries the topic — `hospitals` nests
+      // its roll-up under it, so sharing the topic is one line, not two —
+      // and neither `broadband-county` (topic housing) nor the orphan
+      // measure (no topic at all) is among them.
+      expect(health.publicLayers).toBe(1)
+      expect(health.layers.map((l: any) => l.id)).toEqual(['life_expectancy', 'internal-hospitals'])
+    })
+
+    it('says it in list_layers’ own description and schema, pointing at list_topics', () => {
+      const description = toolNamed('list_layers').description
+      expect(description).toContain('topic')
+      expect(description).toContain('list_topics')
+    })
   })
 })
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { renderInternalLayersContext, internalCountyIds } from './internalLayersContext.js'
 
-const county = { id: 'internal-target-index', slug: 'target-index', geometry: 'county' as const, name: 'Plan target index', dataType: 'index' as const, unit: 'pts', direction: 'higher_better' as const, range: { min: 0, max: 100 }, description: 'Where the plan should look first.', source: '', year: 2026, file: null, color: null, popupFields: [], detailFields: [], width: null, bbox: null, updatedAt: null }
+const county = { id: 'internal-target-index', slug: 'target-index', geometry: 'county' as const, name: 'Plan target index', dataType: 'index' as const, unit: 'pts', direction: 'higher_better' as const, range: { min: 0, max: 100 }, description: 'Where the plan should look first.', source: '', year: 2026, file: null, color: null, popupFields: [], detailFields: [], width: null, bbox: null, updatedAt: null, topic: null as string | null }
 const point = { ...county, id: 'internal-organizations', slug: 'organizations', geometry: 'point' as const, name: 'Organizations (HQ)', range: null, description: 'HQ points `with` back\nticks' }
 const line = { ...county, id: 'internal-transmission', slug: 'transmission', geometry: 'line' as const, name: 'Transmission lines', range: null, description: 'Lines carrying load' }
 const state = { ...county, id: 'internal-permits', slug: 'permits', geometry: 'state' as const, name: 'Permitting by state', range: null, description: 'Who issues the permit' }
@@ -54,6 +54,20 @@ describe('internal layers prompt context (P5-26)', () => {
     expect(text).toContain('**Projected homes** (id: `internal-supply-laws`) — state layer · Type: count · Unit: homes per year · Direction: higher_better · Range: data-derived · Who issues the permit')
     expect(text).toContain('- A shaded state layer is one number per state')
     expect(text).not.toContain('internal-supply-laws`) — state layer (show with show_layer)')
+  })
+
+  // DP-C1: the subject, read off the manifest entry's own `topic` and shown
+  // under its plain-word label — never the raw id — so the model can tell
+  // "this is Water" apart from "this is Housing" without opening the entry.
+  it('names the topic when the entry carries one, on both a scoreable and a show_layer line', () => {
+    const text = renderInternalLayersContext([{ ...county, topic: 'water' }, { ...point, topic: 'health' }])
+    expect(text).toContain('**Plan target index** (id: `internal-target-index`) — county layer · Topic: Water · Type: index')
+    expect(text).toContain('**Organizations (HQ)** (id: `internal-organizations`) — point layer (show with show_layer) · Topic: Health · HQ points with back ticks')
+  })
+
+  it('says nothing about a topic when the entry carries none', () => {
+    const text = renderInternalLayersContext([county, point])
+    expect(text).not.toContain('Topic:')
   })
 
   it('internalCountyIds returns every SHADED id — county, and a state layer with a valueKey', () => {

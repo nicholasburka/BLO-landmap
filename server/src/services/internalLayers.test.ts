@@ -1378,6 +1378,173 @@ describe('roll-ups, end to end through a reindex', () => {
   })
 })
 
+// --- Topic on every held layer (DP-C1) ----------------------------------------
+
+/**
+ * Same end-to-end shape as the roll-up block above, and for the same reason:
+ * the topic is read off the CATALOG row (`category`/`tags`), which only a real
+ * reindex puts on the row `listInternalLayers` reads — so the thing worth
+ * testing is the whole path, not a hand-built manifest entry.
+ */
+describe('topic on every held layer (DP-C1)', () => {
+  const INDEX = buildCountyIndex([
+    { properties: { GEOID: '47157' }, geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] } },
+    { properties: { GEOID: '47167' }, geometry: { type: 'Polygon', coordinates: [[[1, 0], [2, 0], [2, 1], [1, 1], [1, 0]]] } },
+  ])
+
+  const COUNTY_CSV = 'GEOID,pct_a,pct_b\n47157,10,20\n47167,30,40\n'
+  const POINT_CSV = 'name,lat,lng\nP1,0.5,0.5\nP2,1.5,0.5\n'
+
+  let fake: InstanceType<typeof FakeS3>
+  let dataDir: string
+
+  function seed(slug: string, file: string, body: string, meta: Record<string, unknown>): void {
+    fake.seed(`library/datasets/${slug}/${file}`, body)
+    fake.seed(`library/datasets/${slug}/meta.json`, JSON.stringify({ status: 'published', tags: [], ...meta }))
+  }
+
+  beforeEach(async () => {
+    clearTabularCache()
+    clearRollupCache()
+    clearInternalLayerBounds()
+    useCountyDataForTests({ index: INDEX, populations: new Map() })
+    const { Pool } = newDb({ noAstCoverageCheck: true }).adapters.createPg()
+    expect(await initLibraryDb(new Pool() as never)).toBe(true)
+    fake = new FakeS3()
+    dataDir = mkdtempSync(join(tmpdir(), 'blo-topic-layers-'))
+    await initLibraryBucket({ client: fake as never, bucket: 'test-bucket', dataDir })
+
+    // A plain category that is itself a topic — the dataset's own entry and
+    // its DECLARED measure (parseMeasures, not a roll-up) both have to carry it.
+    seed('health-county', 'health.csv', COUNTY_CSV, {
+      title: 'Health county fixture',
+      category: 'health',
+      layer: {
+        geometry: 'county',
+        file: 'health.csv',
+        geoKey: 'GEOID',
+        valueKey: 'pct_a',
+        name: 'Health share A',
+        description: '',
+        source: 'Fixture',
+        year: 2026,
+      },
+      // P9-0: measures sit beside `layer`, not inside it — `parseMeasures`
+      // reads `meta.measures`.
+      measures: [{ valueKey: 'pct_b', name: 'Health share B' }],
+    })
+    // A category that is a PURPOSE, not a topic ("research") — the topic has
+    // to come from the first tag that is one, and the point layer's own
+    // roll-up measure (RU-2) has to inherit that, not the bare category.
+    seed('land-points', 'land.csv', POINT_CSV, {
+      title: 'Land points fixture',
+      category: 'research',
+      tags: ['land'],
+      layer: {
+        geometry: 'point',
+        file: 'land.csv',
+        latKey: 'lat',
+        lngKey: 'lng',
+        labelKey: 'name',
+        popupFields: [],
+        name: 'Land points',
+        description: '',
+        source: 'Fixture',
+        year: 2026,
+      },
+    })
+    // No category, no tags — nobody has filed it, so the topic has to come
+    // back null rather than a guess.
+    seed('unfiled-county', 'unfiled.csv', COUNTY_CSV, {
+      title: 'Unfiled county fixture',
+      layer: {
+        geometry: 'county',
+        file: 'unfiled.csv',
+        geoKey: 'GEOID',
+        valueKey: 'pct_a',
+        name: 'Unfiled share',
+        description: '',
+        source: 'Fixture',
+        year: 2026,
+      },
+    })
+    // A working set with one composite derived column — its topic is always
+    // "composite", whatever the set itself is about.
+    fake.seed(
+      'library/working-sets/demo-set/meta.json',
+      JSON.stringify({
+        title: 'Demo set',
+        status: 'published',
+        datasets: [],
+        layers: [],
+        sites: null,
+        savedBy: 'Fixture',
+        savedById: 1,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        derived: [
+          {
+            id: 'livability',
+            label: 'Livability index',
+            method: 'weighted mean',
+            computedAt: '2026-01-01T00:00:00.000Z',
+            analysis: { type: 'composite' },
+          },
+        ],
+      }),
+    )
+    await reindexCatalog()
+  })
+
+  afterEach(async () => {
+    await closeLibraryBucket()
+    await closeLibraryDb()
+    rmSync(dataDir, { recursive: true, force: true })
+    useCountyDataForTests(null)
+    clearRollupCache()
+  })
+
+  it('derives the topic from the category when the category is itself a topic', async () => {
+    const layers = await listInternalLayers()
+    expect(layers.find(l => l.id === 'internal-health-county')).toMatchObject({ topic: 'health' })
+  })
+
+  it('a declared measure inherits its dataset’s topic', async () => {
+    const layers = await listInternalLayers()
+    expect(layers.find(l => l.id === 'internal-health-county~pct_b')).toMatchObject({
+      topic: 'health',
+      parent: 'internal-health-county',
+      origin: 'dataset',
+    })
+  })
+
+  it('falls back to the first tag that is a topic when the category is a purpose', async () => {
+    const layers = await listInternalLayers()
+    expect(layers.find(l => l.id === 'internal-land-points')).toMatchObject({ topic: 'land' })
+  })
+
+  it('a roll-up measure (RU-2) inherits its point layer’s topic, not its bare category', async () => {
+    const layers = await listInternalLayers()
+    expect(layers.find(l => l.id === 'internal-land-points~count')).toMatchObject({
+      topic: 'land',
+      parent: 'internal-land-points',
+      origin: 'rollup',
+    })
+  })
+
+  it('is null when nobody has filed the dataset under a category or a tag', async () => {
+    const layers = await listInternalLayers()
+    expect(layers.find(l => l.id === 'internal-unfiled-county')).toMatchObject({ topic: null })
+  })
+
+  it('a working-set composite is always "composite"', async () => {
+    const layers = await listInternalLayers()
+    expect(layers.find(l => l.id === 'internal-demo-set~livability')).toMatchObject({
+      topic: 'composite',
+      origin: 'working-set',
+    })
+  })
+})
+
 describe('boundsOf', () => {
   /** A frame is for finding the layer on a map of the continental US (Nick,
    *  2026-12-09): a layer with anything in the lower 48 is framed on that
