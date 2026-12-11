@@ -4,7 +4,7 @@
  *
  * Replaces `WelcomeCard` — a 320px card from phase 4f that introduced the
  * Livability Index in one sentence and said nothing about anything added
- * since: the prompt box, weighted scoring, the 3,144-county leaderboard.
+ * since: the prompt box, weighted scoring, the county leaderboard.
  *
  * **Three doors, not a tour.** Phase 4f ruled multi-step onboarding out of
  * scope — *"One card, one dismiss."* That holds; this is still one screen
@@ -23,17 +23,40 @@
  * and the e2e suite pressed "Got it" before every interaction to work
  * around it. The host decides whether to render this at all; see `Map.vue`.
  */
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { RouterLink } from 'vue-router'
 import { usePhoneLayout } from '@/composables/usePhoneLayout'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock'
 import { SEED_QUESTION, type WelcomeDoor } from '@/lib/welcome'
 
+const props = withDefaults(
+  defineProps<{
+    /**
+     * DP-A9.12: how many counties are on the index, from the data.
+     *
+     * This number was the literal string "3,144" in the markup below while
+     * the ranking panel counted 3,233 off the scoring engine — two answers
+     * to "how many counties are there", one click apart. The host counts
+     * the leaderboard this door opens, so the promise and the list agree.
+     *
+     * `0` (the default, and what the host has before the county file lands)
+     * renders the sentence without a number rather than with a wrong one.
+     */
+    countyCount?: number
+  }>(),
+  { countyCount: 0 },
+)
+
 const emit = defineEmits<{
   (e: 'door', door: WelcomeDoor): void
   (e: 'close'): void
 }>()
+
+/** "All 3,144" — or just "Every county" until the data says how many. */
+const countyCountPhrase = computed(() =>
+  props.countyCount > 0 ? `All ${props.countyCount.toLocaleString()}` : 'Every county',
+)
 
 const isPhone = usePhoneLayout()
 const panel = ref<HTMLElement | null>(null)
@@ -133,8 +156,8 @@ onBeforeUnmount(() => {
       <ol class="welcome-doors" role="list">
         <li class="welcome-door">
           <h3 class="blo-type-item welcome-door-title">See how every county ranks</h3>
-          <p class="blo-type-body blo-type-body--measure welcome-door-body">
-            All 3,144, best to worst on the Livability Index. Click any one to look closer.
+          <p class="blo-type-body blo-type-body--measure welcome-door-body" data-testid="welcome-county-count">
+            {{ countyCountPhrase }}, best to worst on the Livability Index. Click any one to look closer.
           </p>
           <button
             type="button"

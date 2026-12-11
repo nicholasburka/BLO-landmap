@@ -3,7 +3,17 @@
  * Build a lightweight county lookup index from the counties GeoJSON.
  *
  * Output: public/datasets/geographic/county-lookup.json
- * Shape: [{ geoId, name, stateName, stateAbbr }]
+ * Shape: [{ geoId, name, baseName, stateName, stateAbbr }]
+ *
+ * DP-A9.1. The `name` this writes is what the chat tool, the address search,
+ * the public layer tables, the comparison and the set page's county table
+ * all print — so the two mistakes in the LSAD table below were a geography
+ * error with six surfaces. It had Louisiana's code (15) as *Borough* and
+ * Puerto Rico's (13) as *Parish*, which is how "Acadia Borough, LA" got on
+ * screen. The runtime owner of this rule is `src/lib/countyNames.ts`
+ * (`withCountySuffix`); this table mirrors it because a build script cannot
+ * import TypeScript. If one moves, move both — `countyNames.spec.ts` pins
+ * the codes.
  */
 
 const fs = require('fs')
@@ -61,21 +71,32 @@ const FIPS_TO_STATE = {
   '54': { name: 'West Virginia', abbr: 'WV' },
   '55': { name: 'Wisconsin', abbr: 'WI' },
   '56': { name: 'Wyoming', abbr: 'WY' },
+  // DP-A9.1: the territories the shipped geometry actually carries. Puerto
+  // Rico's 78 municipios have polygons and were being dropped here, so
+  // every surface reading this file printed their FIPS codes. The others
+  // are listed for the day their geometry arrives; a state with no features
+  // simply contributes no rows.
+  '60': { name: 'American Samoa', abbr: 'AS' },
+  '66': { name: 'Guam', abbr: 'GU' },
+  '69': { name: 'Northern Mariana Islands', abbr: 'MP' },
+  '72': { name: 'Puerto Rico', abbr: 'PR' },
+  '78': { name: 'U.S. Virgin Islands', abbr: 'VI' },
 }
 
-// LSAD codes for county-level designations (informs suffix in full name)
+// Census LSAD (legal/statistical area description) -> the suffix the name
+// takes. Mirrors COUNTY_SUFFIX_BY_LSAD in src/lib/countyNames.ts.
 const LSAD_SUFFIX = {
+  '00': '', // District of Columbia, Carson City — no suffix at all
+  '03': 'City and Borough', // Alaska
+  '04': 'Borough', // Alaska
+  '05': 'Census Area', // Alaska
   '06': 'County',
-  '15': 'Borough',
-  '04': 'Borough',
-  '05': 'Census Area',
-  '03': 'City and Borough',
   '10': 'Island',
-  '12': 'Municipality',
-  '13': 'Parish',
+  '12': 'Municipality', // Alaska
+  '13': 'Municipio', // Puerto Rico
+  '15': 'Parish', // Louisiana
   '20': 'city',
-  '25': 'city',
-  '00': '', // Independent
+  '25': 'city', // Virginia's independent cities, lower case per Census
 }
 
 const GEOJSON_PATH = path.join(__dirname, '..', 'public', 'datasets', 'geographic', 'counties.geojson')
@@ -94,7 +115,7 @@ for (const feature of data.features) {
   const stateFips = props.STATEFP
   const stateInfo = FIPS_TO_STATE[stateFips]
 
-  // Skip territories (Puerto Rico, Guam, etc.) not in our 50 states + DC
+  // A FIPS prefix this table has never heard of is not a place we can name.
   if (!stateInfo) {
     skipped++
     continue
@@ -102,11 +123,12 @@ for (const feature of data.features) {
 
   const lsad = props.LSAD || '06'
   const suffix = LSAD_SUFFIX[lsad] !== undefined ? LSAD_SUFFIX[lsad] : 'County'
-  // Some names already include the suffix
   const baseName = props.NAME
-  const fullName = suffix && !baseName.toLowerCase().includes(suffix.toLowerCase())
-    ? `${baseName} ${suffix}`
-    : baseName
+  // Some names already carry their suffix. Match the whole trailing WORD,
+  // not a substring: `includes('city')` would read "Cityton" as already
+  // suffixed (same rule as withCountySuffix in src/lib/countyNames.ts).
+  const already = suffix && new RegExp(`(^|\\s)${suffix}$`, 'i').test(baseName)
+  const fullName = suffix && !already ? `${baseName} ${suffix}` : baseName
 
   lookup.push({
     geoId: props.GEOID,
@@ -117,7 +139,7 @@ for (const feature of data.features) {
   })
 }
 
-console.log(`Built lookup with ${lookup.length} counties (skipped ${skipped} territories)`)
+console.log(`Built lookup with ${lookup.length} counties (skipped ${skipped} features with an unknown state FIPS)`)
 
 fs.writeFileSync(OUTPUT_PATH, JSON.stringify(lookup))
 const sizeKb = (fs.statSync(OUTPUT_PATH).size / 1024).toFixed(1)

@@ -11,6 +11,7 @@
       :query="queryState"
       :data="data"
       :hover-tooltip="!inspectActive && !walkthroughActive"
+      :control-inset="mapControlInset"
       expose-handle
       @ready="onCanvasReady"
       @counties-ready="onCountiesReady"
@@ -71,6 +72,10 @@
       :walkthrough-index="0"
       :walkthrough-total="0"
       :co-rail="walkthroughActive"
+      :active-stats="walkthroughStats"
+      :score="walkthroughScore"
+      :score-scale="walkthroughScoreScale"
+      :score-rank="walkthroughRank"
       @close="handleModalClose"
     />
 
@@ -86,6 +91,7 @@
          over the answer they were sent. -->
     <WelcomeOverlay
       v-if="welcomeVisible"
+      :county-count="indexedCountyCount"
       @door="onWelcomeDoor"
       @close="dismissWelcome"
     />
@@ -142,8 +148,10 @@
           :default-layer-name="defaultLensLayerName"
           :point-layer-names="lensPointLayerNames"
           :can-walk-through="canWalkThrough"
+          can-copy-link
+          :notice="linkNotice"
           @clear="clearActiveQuery"
-          @walk-through="startWalkthrough"
+          @walk-through="startWalkthrough()"
           @what-is-this="reopenWelcome"
         />
       </template>
@@ -240,7 +248,7 @@
       :visible="railVisible"
       :mode="walkthroughActive ? 'walk' : 'inspect'"
       :rank="walkthroughIndex + 1"
-      :total="limitedRankedCounties.length"
+      :total="walkthroughCounties.length"
       :county-name="currentCounty?.name || ''"
       :state-name="currentCounty?.id ? getStateName(currentCounty.id) : ''"
       :score="walkthroughScore"
@@ -299,7 +307,17 @@ import RankingPanel from "@/components/RankingPanel.vue";
 import CountyRail from "@/components/CountyRail.vue";
 import EntityRail from "@/components/EntityRail.vue";
 import type { EntityRailLayer } from "@/lib/entityRail";
-import { parseMapDeepLink } from "@/lib/mapDeepLinks";
+import {
+  parseMapDeepLink,
+  parseMapQueryState,
+  mapQueryParams,
+  MAP_QUERY_KEYS,
+} from "@/lib/mapDeepLinks";
+// DP-A9.2: one rule for which ranked rows are on screen, shared with the
+// panel that draws them.
+import { rankingRows } from "@/lib/countyRanking";
+// DP-A9.4: a measure's source, as a page a reader can open.
+import { parentIdOf } from "@/lib/rollupMeasures";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
 import { completeFirstRunStep } from "@/lib/firstRun";
 import Lens from "@/components/Lens.vue";
@@ -337,7 +355,7 @@ import {
 } from "@/lib/views";
 // P11-2: `?set=<slug>` opens a working set's own framing on the full map.
 import { fetchWorkingSet } from "@/lib/workingSets";
-import { isInternalLayerId } from "@/lib/internalLayers";
+import { isInternalLayerId, slugFromLayerId } from "@/lib/internalLayers";
 import { boundsForFeatures } from "@/lib/internalFeatureLayers";
 
 // Cast instead of ref<mapboxgl.Map | null>(): letting Vue compute UnwrapRef
@@ -440,7 +458,6 @@ const {
   regionStates: rankingRegionStates,
   scores: personalizedScores,
   ranked: rankedCounties,
-  limitedRanked: limitedRankedCounties,
   topNGeoIds,
   scoring: scoringQuery,
 } = queryState;
@@ -634,8 +651,37 @@ const clearActiveQuery = () => {
  *  (RankingPanel is display:none there) and when the RankingPanel is
  *  collapsed on desktop. */
 const canWalkThrough = computed(() =>
-  hasActiveScoringQuery.value && limitedRankedCounties.value.length > 0,
+  hasActiveScoringQuery.value && walkthroughCounties.value.length > 0,
 );
+
+/**
+ * DP-A9.2: the counties a walkthrough steps through.
+ *
+ * It used to be `limitedRankedCounties` — the ranking with the query's own
+ * limit applied and nothing else — so the panel read "Showing 20 of 82
+ * matching counties" and the tour launched from its own button read "1 of
+ * 3233". The state dropdown was invisible to the tour, and so was the
+ * panel's default of twenty.
+ *
+ * `rankingRows` is the panel's rule, now in one place. An explicit list
+ * (`walkthroughOverride`) wins: the panel's button hands over exactly the
+ * rows it drew, including its Top/Bottom toggle, because the panel is the
+ * thing that knows what is on screen.
+ */
+const walkthroughOverride = ref<string[] | null>(null);
+
+const walkthroughCounties = computed(() => {
+  const override = walkthroughOverride.value;
+  if (override) {
+    const byId = new Map(rankedCounties.value.map(c => [c.geoId, c]));
+    return override.map(geoId => byId.get(geoId)).filter((c): c is NonNullable<typeof c> => !!c);
+  }
+  return rankingRows(rankedCounties.value, {
+    stateFilter: rankingStateFilter.value,
+    regionStates: rankingRegionStates.value,
+    limit: activeLimit.value,
+  });
+});
 
 // Phase 4a: walkthrough state
 const walkthroughActive = ref(false);
@@ -715,15 +761,40 @@ const walkthroughStats = computed(() => {
       reg?.description,
       sourceLine,
     ].filter(Boolean) as string[];
+    const link = statSourceLink(layerId, source);
     return {
       layerId,
       name: reg?.name ?? layerId,
       value: reg?.formatValue(raw) ?? '?',
       delta,
       tooltip: tooltipParts.join('\n'),
+      sourceHref: link?.href,
+      sourceLabel: link?.label,
     };
   });
 });
+
+/**
+ * DP-A9.4: where a number came from, as somewhere a reader can go.
+ *
+ * The provenance of a rate like "100% Black homeownership in a county of
+ * four hundred people" is the whole of whether it means anything, and it was
+ * an `aria-hidden` span with the source in a `title=` — reachable by hover
+ * and by nothing else. Both destinations already exist: a held dataset has a
+ * library entry, a public measure has its own page.
+ *
+ * A roll-up measure (`internal-hospitals~per_10k`) belongs to its PARENT
+ * dataset, so `parentIdOf` is what names the entry — the measure has no page
+ * of its own and the dataset is what a reader is actually asking about.
+ */
+const statSourceLink = (layerId: string, source: string): { href: string; label: string } | null => {
+  if (isInternalLayerId(layerId)) {
+    const slug = slugFromLayerId(parentIdOf(layerId));
+    return slug ? { href: `/library/${encodeURIComponent(slug)}`, label: source || 'View the dataset' } : null;
+  }
+  if (!LAYER_REGISTRY[layerId]) return null;
+  return { href: `/layers/${encodeURIComponent(layerId)}`, label: source || 'About this measure' };
+};
 
 // ============= Phase 4f follow-up: Rank Explorer =============
 //
@@ -779,6 +850,29 @@ const railVisible = computed(() => {
  *  the two can render — the rail has a single `view` — which is also how
  *  a phone, where RankingPanel is `display: none`, ends up with one
  *  rankings surface rather than two. */
+/**
+ * DP-A9.5: how far to push Mapbox's zoom buttons out of the rail's way.
+ *
+ * Measured in the browser: the rail occupies x 1176–1496 and the zoom
+ * control sits at 1473,862 — underneath it. A reader with a county open
+ * could not zoom the map, and nothing about the rail said why.
+ *
+ * The rail is `position: fixed; right: 16px; width: 320px` on a desktop, so
+ * 352px clears it with a 16px gap. On a phone it is a bottom sheet across
+ * the full width and there is no right-hand column to move into, so the
+ * controls go up instead — above the sheet's collapsed header.
+ */
+const RAIL_WIDTH_WITH_GUTTERS = 352;
+const PHONE_RAIL_HEADER = 76;
+
+const mapControlInset = computed(() => {
+  const railIsUp = railVisible.value || entityRailVisible.value;
+  if (!railIsUp) return null;
+  return isMobileViewport.value
+    ? { bottom: PHONE_RAIL_HEADER }
+    : { right: RAIL_WIDTH_WITH_GUTTERS };
+});
+
 const railInitialView = computed<'detail' | 'rankings' | 'rank' | null>(() => {
   if (walkthroughActive.value || inspectActive.value) return 'detail';
   if (rankExplorerOpen.value) return 'rank';
@@ -869,17 +963,7 @@ const rankExplorerCounties = computed(() => {
         scoreFmt: (c.score as number).toFixed(1),
       }));
   }
-  // BLO Livability default — sort all counties by blo_score_v2 desc.
-  const entries: { geoId: string; score: number }[] = [];
-  for (const [geoId, v] of Object.entries(combinedScoresV2Data.value)) {
-    const s = (v as any)?.blo_score_v2;
-    if (typeof s === 'number') entries.push({ geoId, score: s });
-  }
-  entries.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    return a.geoId.localeCompare(b.geoId);
-  });
-  return entries.map((e, i) => ({
+  return indexedCounties.value.map((e, i) => ({
     geoId: e.geoId,
     rank: i + 1,
     name: getCountyName(e.geoId),
@@ -887,6 +971,43 @@ const rankExplorerCounties = computed(() => {
     scoreFmt: e.score.toFixed(2),
   }));
 });
+
+/**
+ * The national leaderboard: every county with a BLO Livability score, best
+ * first.
+ *
+ * DP-A9.1's geometry gate applies here as it does to the query ranking — a
+ * row a reader cannot click through to on the map is a FIPS code at the
+ * bottom of a list, not an answer. `drawnGeoIds` is empty until the county
+ * file lands, which means "not known yet" and lets everything through.
+ */
+const indexedCounties = computed<{ geoId: string; score: number }[]>(() => {
+  const drawable = state.drawnGeoIds.value;
+  const entries: { geoId: string; score: number }[] = [];
+  for (const [geoId, v] of Object.entries(combinedScoresV2Data.value)) {
+    const s = (v as any)?.blo_score_v2;
+    if (typeof s !== 'number') continue;
+    if (drawable.size > 0 && !drawable.has(geoId)) continue;
+    entries.push({ geoId, score: s });
+  }
+  entries.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.geoId.localeCompare(b.geoId);
+  });
+  return entries;
+});
+
+/**
+ * DP-A9.12: how many counties are on the index — ONE number, from the data.
+ *
+ * The welcome overlay said "All 3,144" as a literal string in its own
+ * markup while the ranking panel counted 3,233 off the scoring engine's
+ * universe, and both were on screen within one click of each other. The
+ * 3,233 was the bug underneath (it counted the territories' districts,
+ * Connecticut twice and a junk `statistics` key — DP-A9.1); the hard-coded
+ * 3,144 was the reason nobody could tell.
+ */
+const indexedCountyCount = computed(() => indexedCounties.value.length);
 
 /** State postal abbreviation from the first 2 digits of GEOID. Mirrors
  *  the lookup in RankingPanel + the FIPS map; small inline copy avoids
@@ -904,18 +1025,17 @@ const walkthroughRank = computed<{ rank: number; total: number } | null>(() => {
     if (idx === -1) return null;
     return { rank: idx + 1, total: rankedCounties.value.length };
   }
-  // Default: rank by BLO v2 score across all counties with that score
+  // Default: rank on the BLO index, over the same list the leaderboard and
+  // the welcome count read (DP-A9.12) — so "rank 412th of 3,144" and "All
+  // 3,144" are the same 3,144.
   const target = combinedScoresV2Data.value[geoId]?.blo_score_v2;
   if (typeof target !== 'number') return null;
+  const counties = indexedCounties.value;
   let better = 0;
-  let total = 0;
-  for (const v of Object.values(combinedScoresV2Data.value)) {
-    const s = (v as any)?.blo_score_v2;
-    if (typeof s !== 'number') continue;
-    total++;
-    if (s > target) better++;
+  for (const entry of counties) {
+    if (entry.score > target) better++;
   }
-  return { rank: better + 1, total };
+  return { rank: better + 1, total: counties.length };
 });
 
 /** Composite score shown in the rail header.
@@ -952,7 +1072,7 @@ const stepWalkthroughTo = (geoId: string) => {
 };
 
 const openCountyAtWalkthroughIndex = () => {
-  const county = limitedRankedCounties.value[walkthroughIndex.value];
+  const county = walkthroughCounties.value[walkthroughIndex.value];
   if (!county) return;
   stepWalkthroughTo(county.geoId);
 };
@@ -962,8 +1082,14 @@ const openCountyAtWalkthroughIndex = () => {
  *  from overriding the user's manual choice. */
 let walkthroughEntryHandoff: ReturnType<typeof setTimeout> | null = null;
 
-const startWalkthrough = () => {
-  if (limitedRankedCounties.value.length === 0) return;
+/**
+ * `geoIds` is the ranking panel's own list (DP-A9.2). The Lens header's
+ * button passes nothing and gets the same rule applied to the unfiltered
+ * ranking — which is what it is looking at.
+ */
+const startWalkthrough = (geoIds?: string[]) => {
+  walkthroughOverride.value = Array.isArray(geoIds) && geoIds.length > 0 ? [...geoIds] : null;
+  if (walkthroughCounties.value.length === 0) return;
   walkthroughActive.value = true;
   walkthroughIndex.value = 0;
   showDetailedPopup.value = false;
@@ -974,7 +1100,7 @@ const startWalkthrough = () => {
   // so we don't override their input with a stale auto-step.
   const fitFired = fitToTopN();
   if (walkthroughEntryHandoff) clearTimeout(walkthroughEntryHandoff);
-  if (fitFired && limitedRankedCounties.value.length > 1) {
+  if (fitFired && walkthroughCounties.value.length > 1) {
     walkthroughEntryHandoff = setTimeout(() => {
       walkthroughEntryHandoff = null;
       if (walkthroughActive.value && walkthroughIndex.value === 0) {
@@ -995,7 +1121,7 @@ const cancelEntryHandoff = () => {
 };
 
 const walkthroughNext = () => {
-  if (walkthroughIndex.value < limitedRankedCounties.value.length - 1) {
+  if (walkthroughIndex.value < walkthroughCounties.value.length - 1) {
     cancelEntryHandoff();
     walkthroughIndex.value++;
     openCountyAtWalkthroughIndex();
@@ -1014,6 +1140,7 @@ const exitWalkthrough = () => {
   cancelEntryHandoff();
   walkthroughActive.value = false;
   walkthroughIndex.value = 0;
+  walkthroughOverride.value = null;
   showDetailedPopup.value = false;
 };
 
@@ -1243,7 +1370,7 @@ const updateWalkthroughMarkers = () => {
     return;
   }
 
-  const counties = limitedRankedCounties.value;
+  const counties = walkthroughCounties.value;
   const activeId = currentCounty.value?.id;
   const wantedIds = new Set(counties.map(c => c.geoId));
 
@@ -1283,7 +1410,7 @@ const updateWalkthroughMarkers = () => {
 
 /** Fit map bounds to the union of all top-N counties — gives the user the
  *  geographic distribution of the answer before stepping into county 1. */
-const fitToTopN = (): boolean => fitToGeoIds(limitedRankedCounties.value.map(c => c.geoId));
+const fitToTopN = (): boolean => fitToGeoIds(walkthroughCounties.value.map(c => c.geoId));
 
 // ----- Watchers wiring overlays to state -----
 
@@ -1692,15 +1819,252 @@ const entityRailVisible = computed(
 );
 
 
+// ============= DP-A6: the map writes its own URL =============
+//
+// Everything a reader did to this map goes into the query, so the address bar
+// IS the answer and copying it hands somebody else the same screen. Until now
+// `?layers=` was the whole of it: weights, directions, filters, the limit and
+// the viewport were things you could only reproduce by doing them again.
+//
+// `router.replace`, never `push`: panning a map is not a page, and twenty
+// debounced history entries would turn the browser's Back button into an
+// undo stack for a gesture. Back still steps page-to-page.
+
+/** The map's opening selection. While this is all that is on, with nothing
+ *  filtered and nothing weighed, the front page's URL stays `/` — a link is
+ *  for something a reader did, and arriving is not that. */
+const DEFAULT_SELECTION = ["combined_scores_v2"];
+
+/**
+ * Every selected layer id, in the shape `?layers=` carries and
+ * `applyMapDeepLink` reads back: public measures, held county layers, their
+ * `~measure` roll-ups, drawn overlays, and the contamination choropleth
+ * under the id it is toggled by.
+ *
+ * NOT `allSelectedLayers`, which is the SCORING query — it drops the BLO
+ * composite and adds a synthetic `contamination`, so a URL built from it
+ * could not restore what was on screen.
+ */
+const urlLayerIds = computed(() => [
+  ...selectedDemographicLayers.value,
+  ...selectedEconomicLayers.value,
+  ...selectedHousingLayers.value,
+  ...selectedEquityLayers.value,
+  ...selectedTransportationLayers.value,
+  ...selectedInternalLayers.value,
+  ...selectedInternalFeatureLayers.value,
+  ...(showContaminationChoropleth.value ? ["contamination"] : []),
+]);
+
+/** Is this the map nobody has touched yet? */
+const isRestingMapState = computed(() =>
+  urlLayerIds.value.length === DEFAULT_SELECTION.length &&
+  urlLayerIds.value.every(id => DEFAULT_SELECTION.includes(id)) &&
+  activeFilters.value.length === 0 &&
+  activeLimit.value == null &&
+  rankingRegionStates.value.length === 0 &&
+  Object.keys(layerWeights.value).length === 0 &&
+  Object.keys(layerDirections.value).length === 0,
+);
+
+/**
+ * Where the map opened, so a URL is written only once the reader has moved
+ * it somewhere.
+ *
+ * Without this, `/` acquires `?at=-98.5,39.5,4` the moment the canvas reports
+ * its first viewport — a link to the national view, which is what `/` means
+ * already.
+ */
+const openingViewport = ref<{ center: [number, number]; zoom: number } | null>(null);
+watch(
+  () => state.layers.viewport.value,
+  (now) => {
+    if (now && !openingViewport.value) openingViewport.value = { center: [...now.center] as [number, number], zoom: now.zoom };
+  },
+  { immediate: true, deep: true },
+);
+
+/** The viewport worth writing down: null while the map is still where it
+ *  opened. A tenth of a degree and a tenth of a zoom level are below the
+ *  resolution of a frame anybody would share. */
+const movedViewport = computed(() => {
+  const now = state.layers.viewport.value;
+  const opened = openingViewport.value;
+  if (!now) return null;
+  if (!opened) return now;
+  const moved =
+    Math.abs(now.center[0] - opened.center[0]) > 0.1 ||
+    Math.abs(now.center[1] - opened.center[1]) > 0.1 ||
+    Math.abs(now.zoom - opened.zoom) > 0.1;
+  return moved ? now : null;
+});
+
+/** The query this map would write right now. */
+const mapQuery = computed(() =>
+  mapQueryParams({
+    layers: isRestingMapState.value ? [] : urlLayerIds.value,
+    weights: layerWeights.value,
+    directions: layerDirections.value,
+    filters: activeFilters.value,
+    limit: activeLimit.value,
+    regionStates: rankingRegionStates.value,
+    viewport: movedViewport.value,
+  }),
+);
+
+/**
+ * Restores in flight. The URL must not be rewritten while `?view=`, `?set=`
+ * or `?layers=` is still being applied: the write drops those one-shot
+ * instructions (see `writeMapUrl`), and dropping one before it has run means
+ * it never runs.
+ */
+const restoring = ref(0);
+let urlWritesArmed = false;
+let countiesAreReady = false;
+
+const armUrlWrites = (): void => {
+  if (restoring.value > 0 || !countiesAreReady) return;
+  urlWritesArmed = true;
+};
+
+/** Run a restore, keeping the URL writer out of its way. */
+const trackRestore = async (run: () => Promise<void> | void): Promise<void> => {
+  restoring.value++;
+  try {
+    await run();
+  } finally {
+    restoring.value--;
+    armUrlWrites();
+  }
+};
+
+/** Two query objects, as far as the router cares. */
+const sameQuery = (a: Record<string, unknown>, b: Record<string, unknown>): boolean => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (String(a[key] ?? "") !== String(b[key] ?? "")) return false;
+  }
+  return true;
+};
+
+/**
+ * Write the map's state into the query.
+ *
+ * What is PRESERVED: `from` / `fromTitle`, because the Back strip is about
+ * where the reader came from and this map's state has nothing to say about
+ * it (MW-3).
+ *
+ * What is DROPPED: `view`, `set`, `fit` and `focus`. Each is an instruction
+ * for the first paint — draw this saved view, frame these counties, fly to
+ * this record — and each has by now been carried out. Keeping them would
+ * mean a reload re-running an instruction against a state the reader has
+ * since changed, which is how a URL comes to describe a map that is not on
+ * the screen; `layers` and `at` say the same things as facts instead.
+ */
+const writeMapUrl = (): void => {
+  if (!urlWritesArmed || restoring.value > 0) return;
+  const query: Record<string, string> = { ...mapQuery.value };
+  for (const key of ["from", "fromTitle"] as const) {
+    const held = route.query[key];
+    if (typeof held === "string" && held) query[key] = held;
+  }
+  if (sameQuery(route.query as Record<string, unknown>, query)) return;
+  void router.replace({ path: "/", query }).catch(() => {
+    /* A navigation cancelled by a later one is not an error. */
+  });
+};
+
+/** A selection, a weight, a filter or a limit changed: the URL follows at
+ *  once. These are decisions, not gestures — there is nothing to debounce. */
+watch(
+  [urlLayerIds, layerWeights, layerDirections, activeFilters, activeLimit, rankingRegionStates],
+  () => {
+    // DP-A7: the notice is about the link that was opened. Once the reader
+    // has changed the map themselves it is about a map that no longer
+    // exists, so it goes — but only once the restore it describes has
+    // finished, or it would clear itself on the way in.
+    if (urlWritesArmed && restoring.value === 0) {
+      unavailableLinkLayers.value = [];
+      unavailableLinkDestination.value = "";
+    }
+    writeMapUrl();
+  },
+  { deep: true },
+);
+
+/**
+ * The viewport, debounced. A pan fires `moveend` once per gesture, but a
+ * pinch-zoom on a phone fires a run of them, and `jumpTo` during a restore
+ * fires one more — ~300ms is below notice and above all three.
+ */
+let viewportUrlTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  movedViewport,
+  () => {
+    if (viewportUrlTimer) clearTimeout(viewportUrlTimer);
+    viewportUrlTimer = setTimeout(() => {
+      viewportUrlTimer = null;
+      writeMapUrl();
+    }, 300);
+  },
+  { deep: true },
+);
+
+// ============= DP-A7: what a link could not restore =============
+
+/** Layer ids the current link named and this reader cannot be shown. */
+const unavailableLinkLayers = ref<string[]>([]);
+/** A `?set=` or `?view=` this reader cannot open, by its own word. */
+const unavailableLinkDestination = ref("");
+
+/**
+ * The one line the Lens says about it.
+ *
+ * Silence was the bug: a shared link naming four layers drew two of them and
+ * nothing on the screen admitted the other two existed — logged out, or a
+ * set the reader may not see, or an id that has since been retired. The
+ * reader's conclusion is that the map is broken, or worse, that the answer
+ * they are looking at is the whole one.
+ */
+const linkNotice = computed(() => {
+  const parts: string[] = [];
+  const n = unavailableLinkLayers.value.length;
+  if (n === 1) parts.push("1 layer in this link is not available to you.");
+  else if (n > 1) parts.push(`${n} layers in this link are not available to you.`);
+  if (unavailableLinkDestination.value) parts.push(unavailableLinkDestination.value);
+  return parts.join(" ");
+});
+
 // ============= P5-36: map deep links (?layers=…&focus=…) =============
 const pendingDeepLink = ref(false);
 let deepLinkApplied = "";
 
 
 const applyMapDeepLink = async (): Promise<void> => {
-  const key = JSON.stringify([route.query.layers ?? null, route.query.focus ?? null, route.query.fit ?? null]);
-  const { layers, focus, fit, bounds } = parseMapDeepLink(route.query as Record<string, string | string[] | null | undefined>);
-  if ((layers.length === 0 && fit.length === 0 && !bounds) || key === deepLinkApplied) return;
+  const key = JSON.stringify([
+    route.query.layers ?? null,
+    route.query.focus ?? null,
+    route.query.fit ?? null,
+    route.query.weights ?? null,
+    route.query.dirs ?? null,
+    route.query.filters ?? null,
+    route.query.limit ?? null,
+    route.query.states ?? null,
+    route.query.at ?? null,
+  ]);
+  const { focus, fit, bounds } = parseMapDeepLink(route.query as Record<string, string | string[] | null | undefined>);
+  // DP-A6: the rest of what a link can carry — weights, directions, filters,
+  // the limit, the region and the frame it was copied at.
+  const linked = parseMapQueryState(route.query as Record<string, string | string[] | null | undefined>);
+  const layers = linked.layers;
+  const hasQueryState =
+    Object.keys(linked.weights).length > 0 ||
+    Object.keys(linked.directions).length > 0 ||
+    linked.filters.length > 0 ||
+    linked.limit != null ||
+    linked.regionStates.length > 0 ||
+    !!linked.viewport;
+  if ((layers.length === 0 && fit.length === 0 && !bounds && !hasQueryState) || key === deepLinkApplied) return;
   if (!map.value || !countiesData.value) {
     pendingDeepLink.value = true;
     return;
@@ -1709,17 +2073,65 @@ const applyMapDeepLink = async (): Promise<void> => {
   // Internal ids exist only after login + manifest; logged out they are simply dropped.
   if (layers.some(isInternalLayerId) && internalManifestLoaded) await internalManifestLoaded;
   const pointLayerIds: string[] = [];
+  // DP-A7: an id this reader cannot be shown is named in the Lens rather
+  // than dropped in silence.
+  const missing: string[] = [];
   for (const id of layers) {
     if (!isInternalLayerId(id)) {
-      await canvas.value?.ensurePublicLayerOn(id);
+      if (!(await canvas.value?.ensurePublicLayerOn(id))) missing.push(id);
     } else if (internalLayers.value.some(l => l.id === id)) {
       if (!selectedInternalLayers.value.includes(id)) toggleInternalLayer(id);
     } else if (internalPointLayers.value.some(l => l.id === id)) {
       pointLayerIds.push(id);
       if (!selectedInternalFeatureLayers.value.includes(id)) toggleInternalFeatureLayer(id);
+    } else {
+      // Logged out, retired, or a dataset this reader may not see. All three
+      // look the same from here and all three mean the same thing to them.
+      missing.push(id);
     }
   }
-  if (bounds) {
+  unavailableLinkLayers.value = missing;
+
+  /**
+   * DP-A6: the weights, directions, filters, limit and region the link
+   * carried, applied over the selection that was just restored.
+   *
+   * Through the live refs rather than `applyQueryState`, deliberately: that
+   * function REPLACES the selection from its own `layers` argument, and the
+   * selection has already been built above — layer by layer, which is the
+   * only way a drawn overlay, a roll-up and a site layer can all be routed
+   * to the right place. Handing it a second, partial list would take the
+   * other kinds back off the map.
+   */
+  if (Object.keys(linked.weights).length > 0) {
+    layerWeights.value = { ...layerWeights.value, ...linked.weights };
+  }
+  if (Object.keys(linked.directions).length > 0) {
+    layerDirections.value = { ...layerDirections.value, ...linked.directions };
+  }
+  if (linked.filters.length > 0) activeFilters.value = linked.filters.map(f => ({ ...f }));
+  if (linked.limit != null) activeLimit.value = linked.limit;
+  if (linked.regionStates.length > 0) rankingRegionStates.value = [...linked.regionStates];
+  /**
+   * A link that named a limit, a filter, or two or more scored measures is a
+   * link to an ANSWER, so the panels that show one open with it — the same
+   * reaction the chat's `set_query_state` gets. One scored layer and nothing
+   * else is a link to a map, and opens as one.
+   */
+  const linkIsAnAnswer =
+    allSelectedLayers.value.length > 0 &&
+    (linked.limit != null || linked.filters.length > 0 || allSelectedLayers.value.length >= 2);
+  if (linkIsAnAnswer) {
+    hasActiveScoringQuery.value = true;
+    rankingPanelExpanded.value = true;
+  }
+  repaint();
+
+  if (linked.viewport) {
+    // DP-A6: where the link was copied from. `jumpTo` rather than a flight:
+    // a reader who opened a link is arriving, not travelling.
+    map.value.jumpTo({ center: linked.viewport.center, zoom: linked.viewport.zoom });
+  } else if (bounds) {
     // P5-74: `?fit=bbox:…` — the frame a "Show on map" link computed from the
     // layer's own points, so a Memphis layer opens on Memphis.
     map.value.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], { padding: 60, maxZoom: 10, duration: 900 });
@@ -1749,9 +2161,11 @@ const applyMapDeepLink = async (): Promise<void> => {
 };
 
 watch(
-  () => [route.query.layers, route.query.focus, route.query.fit],
+  // DP-A6: every key a link can carry about this map's state, so a pasted
+  // URL restores all of it and not just which layers were on.
+  () => MAP_QUERY_KEYS.map(key => route.query[key]).concat([route.query.focus as string, route.query.fit as string]),
   () => {
-    void applyMapDeepLink();
+    void trackRestore(() => applyMapDeepLink());
   },
   { immediate: true },
 );
@@ -1954,16 +2368,51 @@ const applySetFraming = async (slug: string) => {
     if (internalManifestLoaded) await internalManifestLoaded;
     const set = await fetchWorkingSet(slug);
     if (!set) {
+      // DP-A7: out loud. A set that does not exist, or that this reader may
+      // not see, used to produce a console line and a map that looked as if
+      // the link had simply done nothing.
+      unavailableLinkDestination.value = "That set isn’t available to you.";
       console.warn(`[sets] no such working set: ${slug}`);
       return;
     }
-    if (!set.framing?.layers?.length) {
-      console.warn(`[sets] ${slug} has no framing to draw`);
+    if (set.framing?.layers?.length) {
+      await applyMapState(readMapState(set.framing as unknown as Record<string, unknown>));
       return;
     }
-    await applyMapState(readMapState(set.framing as unknown as Record<string, unknown>));
+    /**
+     * DP-A7: a set with no framing still has LAYERS, and they are what the
+     * link was asking for.
+     *
+     * `?set=` used to need a framing — a saved weighting with a viewport —
+     * and a set that had never been framed drew nothing at all, which is
+     * most of them: framing is something a reader does on the set page, and
+     * holding datasets is what a set is for. So the layers it holds are the
+     * fallback, drawn through the same per-layer routing a `?layers=` link
+     * uses, since a held layer may be a county measure, a roll-up or an
+     * overlay and only that routing knows which.
+     */
+    const held = set.layers ?? [];
+    if (held.length === 0) {
+      unavailableLinkDestination.value = `“${set.name ?? slug}” holds no layers to draw.`;
+      return;
+    }
+    const missing: string[] = [];
+    for (const id of held) {
+      if (!isInternalLayerId(id)) {
+        if (!(await canvas.value?.ensurePublicLayerOn(id))) missing.push(id);
+      } else if (internalLayers.value.some(l => l.id === id)) {
+        if (!selectedInternalLayers.value.includes(id)) toggleInternalLayer(id);
+      } else if (internalPointLayers.value.some(l => l.id === id)) {
+        if (!selectedInternalFeatureLayers.value.includes(id)) toggleInternalFeatureLayer(id);
+      } else {
+        missing.push(id);
+      }
+    }
+    unavailableLinkLayers.value = missing;
+    repaint();
   } catch (err) {
     // A logged-out visitor's fetch 401s here, exactly as a view's does.
+    unavailableLinkDestination.value = "That set isn’t available to you.";
     console.warn("[sets] restore failed:", err instanceof Error ? err.message : err);
   }
 };
@@ -1979,6 +2428,8 @@ const applySavedView = async (slug: string) => {
     if (internalManifestLoaded) await internalManifestLoaded;
     const view = await fetchView(slug);
     if (!view) {
+      // DP-A7: out loud, like a set.
+      unavailableLinkDestination.value = "That view isn’t available to you.";
       console.warn(`[views] no such view: ${slug}`);
       return;
     }
@@ -1993,7 +2444,8 @@ const applySavedView = async (slug: string) => {
     await applyMapState(saved);
   } catch (err) {
     // A logged-out visitor's fetch 401s here — the guarded /views/:slug
-    // shim is the shareable entry point, so just log and show the map.
+    // shim is the shareable entry point, so say so and show the map.
+    unavailableLinkDestination.value = "That view isn’t available to you.";
     console.warn("[views] restore failed:", err instanceof Error ? err.message : err);
   }
 };
@@ -2001,7 +2453,7 @@ const applySavedView = async (slug: string) => {
 watch(
   () => route.query.view,
   (slug) => {
-    if (typeof slug === "string" && slug) void applySavedView(slug);
+    if (typeof slug === "string" && slug) void trackRestore(() => applySavedView(slug));
   },
   { immediate: true },
 );
@@ -2009,7 +2461,7 @@ watch(
 watch(
   () => route.query.set,
   (slug) => {
-    if (typeof slug === "string" && slug) void applySetFraming(slug);
+    if (typeof slug === "string" && slug) void trackRestore(() => applySetFraming(slug));
   },
   { immediate: true },
 );
@@ -2066,6 +2518,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   cancelEntryHandoff();
+  // DP-A6: a pending URL write must not fire into the next page.
+  if (viewportUrlTimer) clearTimeout(viewportUrlTimer);
   clearAllWalkthroughMarkers();
   // The registry entries this instance holds go with it; the shared manifest
   // and values caches stay, because another map may be reading them (P6-10).
@@ -2080,6 +2534,7 @@ const onCanvasReady = (ctx: ToolContext) => {
 /** The counties source and the choropleth are up: the overlays exist, so the
  *  deferred replays that needed polygons can run. */
 const onCountiesReady = () => {
+  countiesAreReady = true;
   // Replay a snapshot-restored inspect that arrived during chat hydration,
   // before county data and the map existed.
   if (pendingInspectGeoId.value) {
@@ -2094,18 +2549,22 @@ const onCountiesReady = () => {
   if (pendingViewSlug.value) {
     const slug = pendingViewSlug.value;
     pendingViewSlug.value = null;
-    void applySavedView(slug);
+    void trackRestore(() => applySavedView(slug));
   }
   if (pendingSetSlug.value) {
     const slug = pendingSetSlug.value;
     pendingSetSlug.value = null;
-    void applySetFraming(slug);
+    void trackRestore(() => applySetFraming(slug));
   }
   // Same deferral for ?layers= deep links (P5-36).
   if (pendingDeepLink.value) {
     pendingDeepLink.value = false;
-    void applyMapDeepLink();
+    void trackRestore(() => applyMapDeepLink());
   }
+  // DP-A6: from here the map may describe itself in the address bar — but
+  // not before, and not while a restore above is still in flight
+  // (`trackRestore` arms it when the last one finishes).
+  armUrlWrites();
 };
 
 /** A county was clicked on the canvas. Phase 4e: that opens the inspect rail

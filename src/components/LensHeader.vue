@@ -26,8 +26,18 @@
           title="Reset everything (filters, conversation, listings) to default view"
         >Clear ×</button>
       </div>
-      <div v-if="queryDescriptor" class="lens-hd-descriptor" :title="queryDescriptorFull">
-        {{ queryDescriptor }}
+      <!-- DP-A9.6: two elements, not one string.
+           "Fixed broadband at 100/20 Mbps (FCC) +2" was a single truncating
+           line, so the reader saw "Fixed broadband at 100/20 Mbps (FC…" and
+           the one part that said there were two more layers was the part
+           that never survived. The name truncates; the count does not. -->
+      <div v-if="descriptorName" class="lens-hd-descriptor" :title="queryDescriptorFull">
+        <span class="lens-hd-descriptor-name">{{ descriptorName }}</span>
+        <span
+          v-if="descriptorMore"
+          class="lens-hd-descriptor-more"
+          data-testid="lens-descriptor-more"
+        >{{ descriptorMore }}</span>
       </div>
       <!-- MW-4: a drawn layer is not part of the query, and the descriptor
            above is built from scored county layers — so with a query running
@@ -43,29 +53,45 @@
       </div>
     </div>
 
-    <!-- P15-4: the way back to the welcome. Dismissing it is permanent per
-         browser, so without this it is a screen you can only ever lose —
-         and "click the thing that explains it" has no referent for anyone
-         recommending the map to a colleague.
+    <!-- DP-A7: a link that named layers this reader cannot be shown says so,
+         once, here. Silence was the bug: two of the four layers in a shared
+         link simply did not appear and nothing on the screen admitted it. -->
+    <p v-if="notice" class="lens-hd-notice" data-testid="lens-notice" role="status">{{ notice }}</p>
+
+    <!-- P15-4's "What is this?" and DP-A6's "Copy link to this map": the
+         panel's two quiet actions, on one row.
 
          Here rather than beside the Ask box because this is the calmer
-         surface and already the home of the panel's other quiet control.
-         A Show in the P9-13 sense: `.blo-type-action`, not the `Clear ×`
-         pill above it, which is a different tier of promise. `@click.stop`
-         for the same reason `Clear ×` has it — on a phone the whole header
-         strip is the drawer's expand target. -->
-    <button
-      v-if="canWhatIsThis"
-      type="button"
-      class="blo-type-action lens-hd-what"
-      data-testid="lens-what-is-this"
-      @click.stop="$emit('what-is-this')"
-    >What is this?</button>
+         surface. Both are a Show in the P9-13 sense — `.blo-type-action`,
+         not the `Clear ×` pill above, which is a different tier of promise.
+         `@click.stop` for the same reason `Clear ×` has it: on a phone the
+         whole header strip is the drawer's expand target. -->
+    <div v-if="canWhatIsThis || canCopyLink" class="lens-hd-foot">
+      <button
+        v-if="canWhatIsThis"
+        type="button"
+        class="blo-type-action lens-hd-what"
+        data-testid="lens-what-is-this"
+        @click.stop="$emit('what-is-this')"
+      >What is this?</button>
+
+      <!-- DP-A6: the map now writes its whole state into the URL, so there is
+           finally something worth copying — the layers, the weights, the
+           filters, the limit and the frame. -->
+      <button
+        v-if="canCopyLink"
+        type="button"
+        class="blo-type-action lens-hd-copy"
+        data-testid="lens-copy-link"
+        :aria-label="copied ? 'Link copied' : 'Copy link to this map'"
+        @click.stop="copyLink"
+      >{{ copyLabel }}</button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import type { ScoringFilter } from '@/types/mapTypes'
 // DW-5: the chip shape has one home now, beside the function that builds it
 // (`scoringChipsOf`) — it was declared here and rebuilt in `Map.vue`.
@@ -111,8 +137,21 @@ const props = withDefaults(
      */
     canClear?: boolean
     canWhatIsThis?: boolean
+    /**
+     * DP-A6: offer "Copy link to this map".
+     *
+     * Off by default, unlike the two above: a pane's map is one page's
+     * answer and the address bar belongs to the page, not to the pane, so
+     * there is nothing there to copy. `/` opts in.
+     */
+    canCopyLink?: boolean
+    /** DP-A6: the URL to copy. Omitted means "whatever the address bar says
+     *  right now", which is what the public map writes to (`Map.vue`). */
+    shareUrl?: string
+    /** DP-A7: one line about what a link could not restore. */
+    notice?: string
   }>(),
-  { canClear: true, canWhatIsThis: true },
+  { canClear: true, canWhatIsThis: true, canCopyLink: false, shareUrl: '', notice: '' },
 )
 
 defineEmits<{
@@ -158,29 +197,79 @@ const showingLine = computed(() =>
   [...(props.pointLayerNames ?? []), props.defaultLayerName].filter(Boolean).join(' · '),
 )
 
-/** Short label printed next to "ACTIVE QUERY". Strips trailing
- *  redundant words so e.g. "Black Homeownership Rate" reads as
- *  "Black Homeownership" — punchier and still unambiguous since the
- *  Legend tab below carries the full layer name. */
+/**
+ * Short label printed next to "ACTIVE QUERY".
+ *
+ * Strips the trailing redundant word so "Black Homeownership Rate" reads as
+ * "Black Homeownership", and (DP-A9.6) the trailing publisher parenthetical
+ * that made "Fixed broadband at 100/20 Mbps (FCC)" too long for any header
+ * to hold — "(FCC)" is the catalog talking, and the Legend tab below carries
+ * the full name for anyone who wants it.
+ */
 function shortenLayerName(name: string): string {
   return name
+    .replace(/\s*\([^)]*\)\s*$/, '')
     .replace(/\s+(Rate|Index|Score|Count|Population|Average)$/i, '')
-    .trim()
+    .trim() || name.trim()
 }
 
-const queryDescriptor = computed(() => {
-  if (props.scoringChips.length === 0) {
-    if (filterChips.value.length > 0) return 'Filtered'
-    return ''
-  }
-  const primary = shortenLayerName(props.scoringChips[0].name)
-  if (props.scoringChips.length === 1) return primary
-  return `${primary} +${props.scoringChips.length - 1}`
+/** The measure being scored, shortened. Truncates when it must. */
+const descriptorName = computed(() => {
+  if (props.scoringChips.length === 0) return filterChips.value.length > 0 ? 'Filtered' : ''
+  return shortenLayerName(props.scoringChips[0].name)
 })
+
+/** "+2" — how many more layers are in the score. Never truncated, because
+ *  it is the part that says the headline is not the whole answer. */
+const descriptorMore = computed(() =>
+  props.scoringChips.length > 1 ? `+${props.scoringChips.length - 1}` : '',
+)
 
 const queryDescriptorFull = computed(() => {
   if (props.scoringChips.length === 0) return ''
   return props.scoringChips.map(c => c.name).join(' · ')
+})
+
+/**
+ * DP-A6: copy the link to this map.
+ *
+ * The URL is read at click time rather than held in a prop, because the host
+ * writes it with `router.replace` on every change and the address bar is
+ * therefore the one reading that cannot be stale. `writeText` rejects when
+ * the page is not focused and does not exist at all in a jsdom test, so both
+ * are handled: the label says what happened either way.
+ */
+const copied = ref(false)
+const copyFailed = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+const copyLabel = computed(() => {
+  if (copied.value) return 'Link copied'
+  if (copyFailed.value) return "Couldn't copy — use the address bar"
+  return 'Copy link to this map'
+})
+
+async function copyLink(): Promise<void> {
+  const url = props.shareUrl || (typeof window !== 'undefined' ? window.location.href : '')
+  if (!url) return
+  if (copiedTimer) clearTimeout(copiedTimer)
+  try {
+    await navigator.clipboard.writeText(url)
+    copied.value = true
+    copyFailed.value = false
+  } catch {
+    copied.value = false
+    copyFailed.value = true
+  }
+  copiedTimer = setTimeout(() => {
+    copied.value = false
+    copyFailed.value = false
+    copiedTimer = null
+  }, 2500)
+}
+
+onBeforeUnmount(() => {
+  if (copiedTimer) clearTimeout(copiedTimer)
 })
 </script>
 
@@ -245,6 +334,43 @@ const queryDescriptorFull = computed(() => {
   text-overflow: ellipsis;
 }
 
+/* DP-A9.6: the name shrinks, the count does not. */
+.lens-hd-descriptor {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.lens-hd-descriptor-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lens-hd-descriptor-more {
+  flex: 0 0 auto;
+  font-weight: 700;
+  color: var(--blo-stone, #6b6560);
+  font-feature-settings: "tnum";
+}
+
+/* DP-A7: what a link could not restore. Quiet but not hidden — it is the
+   difference between a map that is missing two layers and a map that is
+   lying about it. */
+.lens-hd-notice {
+  margin: 0;
+  font-size: var(--blo-text-caption);
+  line-height: 1.35;
+  color: var(--blo-ink-soft, #2a2a2a);
+}
+
+/* DP-A6: the panel's two quiet actions share a row. */
+.lens-hd-foot {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 /* MW-4: the drawn layers under the descriptor — the same row of information,
    one tier quieter, because the query is still what the panel is about. */
 .lens-hd-drawn {
@@ -282,7 +408,8 @@ const queryDescriptorFull = computed(() => {
    specificity and quietly opt this control out of the vocabulary it wears.
    `align-self` keeps the hit area to the words in a column that stretches
    its children full width. */
-.lens-hd-what {
+.lens-hd-what,
+.lens-hd-copy {
   align-self: flex-start;
   font-family: inherit;
   background: none;
@@ -291,7 +418,8 @@ const queryDescriptorFull = computed(() => {
   cursor: pointer;
   text-align: left;
 }
-.lens-hd-what:hover {
+.lens-hd-what:hover,
+.lens-hd-copy:hover {
   text-decoration: underline;
 }
 

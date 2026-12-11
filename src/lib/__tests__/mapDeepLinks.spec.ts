@@ -10,6 +10,9 @@ import {
   MAX_DEEP_LINK_FIT,
   MAX_ORIGIN_PATH_LENGTH,
   MAX_ORIGIN_TITLE_LENGTH,
+  parseMapQueryState,
+  mapQueryParams,
+  MAP_QUERY_KEYS,
 } from '../mapDeepLinks'
 
 describe('parseMapDeepLink', () => {
@@ -205,5 +208,148 @@ describe('map origin (MW-3)', () => {
   it('carries the origin through mapUrlForLayerBounds too', () => {
     const url = mapUrlForLayerBounds('internal-orgs-hq', [-90.31, 34.99, -89.6, 35.35], { path: '/place', title: 'Place' })
     expect(url).toContain('from=%2Fplace&fromTitle=Place')
+  })
+})
+
+// ---- DP-A6 / DP-A7: the whole map in its own URL ---------------------------
+
+describe('layer ids with a measure (DP-A7)', () => {
+  it('keeps `internal-<slug>~<measure>` instead of dropping it in silence', () => {
+    // The walkthrough's link: one layer survived, the roll-up vanished and
+    // nothing said so. The id pattern, not the registry, was the gate.
+    expect(parseMapDeepLink({ layers: 'internal-broadband-county,internal-hospitals~per_10k' }).layers)
+      .toEqual(['internal-broadband-county', 'internal-hospitals~per_10k'])
+    expect(mapUrlForLayers(['internal-hospitals~count'])).toBe('/?layers=internal-hospitals%7Ecount')
+  })
+
+  it('still refuses an id that is not an id', () => {
+    expect(parseMapDeepLink({ layers: '~leading,a~b,../x,a b' }).layers).toEqual(['a~b'])
+  })
+})
+
+describe('parseMapQueryState (DP-A6)', () => {
+  it('reads weights, directions, filters, limit, states and the viewport', () => {
+    const state = parseMapQueryState({
+      layers: 'pct_Black,median_home_value',
+      weights: 'pct_Black:8,median_home_value:3.5',
+      dirs: 'pct_Black:h,median_home_value:l',
+      filters: 'pct_Black:gt:30,median_home_value:bt:100000:400000',
+      limit: '10',
+      states: 'ga,ms,TN',
+      at: '-90.1,34.8,6.37',
+    })
+    expect(state.layers).toEqual(['pct_Black', 'median_home_value'])
+    expect(state.weights).toEqual({ pct_Black: 8, median_home_value: 3.5 })
+    expect(state.directions).toEqual({ pct_Black: 'higher_better', median_home_value: 'lower_better' })
+    expect(state.filters).toEqual([
+      { layerId: 'pct_Black', operator: 'greater_than', value: 30 },
+      { layerId: 'median_home_value', operator: 'between', value: 100000, max: 400000 },
+    ])
+    expect(state.limit).toBe(10)
+    expect(state.regionStates).toEqual(['GA', 'MS', 'TN'])
+    expect(state.viewport).toEqual({ center: [-90.1, 34.8], zoom: 6.37 })
+  })
+
+  it('says nothing about what the link did not carry', () => {
+    const state = parseMapQueryState({ layers: 'pct_Black' })
+    expect(state).toEqual({
+      layers: ['pct_Black'],
+      weights: {},
+      directions: {},
+      filters: [],
+      limit: null,
+      regionStates: [],
+      viewport: null,
+    })
+  })
+
+  it('drops every malformed entry and keeps the rest of the link (hand-edited URLs)', () => {
+    const state = parseMapQueryState({
+      weights: 'a:abc,b:99,c:4,../x:2,d',
+      dirs: 'a:up,b:l',
+      filters: 'a:xx:1,b:gt:nope,c:bt:400:100,d:lt:5',
+      limit: '0',
+      states: 'georgia,G,GA',
+      at: '-90.1,34.8',
+    })
+    expect(state.weights).toEqual({ c: 4 })
+    expect(state.directions).toEqual({ b: 'lower_better' })
+    expect(state.filters).toEqual([{ layerId: 'd', operator: 'less_than', value: 5 }])
+    expect(state.limit).toBeNull()
+    expect(state.regionStates).toEqual(['GA'])
+    expect(state.viewport).toBeNull()
+  })
+
+  it('refuses an off-Earth or absurd viewport rather than flying there', () => {
+    expect(parseMapQueryState({ at: '-200,34,6' }).viewport).toBeNull()
+    expect(parseMapQueryState({ at: '-90,99,6' }).viewport).toBeNull()
+    expect(parseMapQueryState({ at: '-90,34,40' }).viewport).toBeNull()
+  })
+})
+
+describe('mapQueryParams (DP-A6)', () => {
+  const FULL = {
+    layers: ['pct_Black', 'internal-hospitals~per_10k'],
+    weights: { pct_Black: 8, 'internal-hospitals~per_10k': 2 },
+    directions: { pct_Black: 'higher_better', 'internal-hospitals~per_10k': 'lower_better' },
+    filters: [
+      { layerId: 'pct_Black', operator: 'greater_than' as const, value: 30 },
+      { layerId: 'internal-hospitals~per_10k', operator: 'between' as const, value: 1, max: 5 },
+    ],
+    limit: 10,
+    regionStates: ['GA', 'MS'],
+    viewport: { center: [-90.123456, 34.812345] as [number, number], zoom: 6.3719 },
+  }
+
+  it('round-trips the whole state', () => {
+    const query = mapQueryParams(FULL)
+    expect(query).toEqual({
+      layers: 'pct_Black,internal-hospitals~per_10k',
+      weights: 'pct_Black:8,internal-hospitals~per_10k:2',
+      dirs: 'pct_Black:h,internal-hospitals~per_10k:l',
+      filters: 'pct_Black:gt:30,internal-hospitals~per_10k:bt:1:5',
+      limit: '10',
+      states: 'GA,MS',
+      at: '-90.12346,34.81235,6.37',
+    })
+    const back = parseMapQueryState(query)
+    expect(back.layers).toEqual(FULL.layers)
+    expect(back.weights).toEqual(FULL.weights)
+    expect(back.directions).toEqual(FULL.directions)
+    expect(back.filters).toEqual(FULL.filters)
+    expect(back.limit).toBe(10)
+    expect(back.regionStates).toEqual(['GA', 'MS'])
+    expect(back.viewport).toEqual({ center: [-90.12346, 34.81235], zoom: 6.37 })
+  })
+
+  it('writes no key for anything it has nothing to say about', () => {
+    expect(mapQueryParams({})).toEqual({})
+    expect(mapQueryParams({ layers: [], weights: {}, filters: [], limit: null, regionStates: [], viewport: null })).toEqual({})
+  })
+
+  it('does not carry a cleared layer\'s weight, direction or filter', () => {
+    // The reader weighted poverty, then switched it off. The link is about
+    // what is on screen.
+    const query = mapQueryParams({
+      layers: ['pct_Black'],
+      weights: { pct_Black: 7, poverty_by_race: 9 },
+      directions: { pct_Black: 'higher_better', poverty_by_race: 'lower_better' },
+    })
+    expect(query.weights).toBe('pct_Black:7')
+    expect(query.dirs).toBe('pct_Black:h')
+  })
+
+  it('round-trips through a real query string, not just an object', () => {
+    const query = mapQueryParams(FULL)
+    const qs = new URLSearchParams(query).toString()
+    const parsed = Object.fromEntries(new URLSearchParams(qs).entries())
+    expect(parseMapQueryState(parsed).weights).toEqual(FULL.weights)
+    expect(parseMapQueryState(parsed).filters).toEqual(FULL.filters)
+  })
+
+  it('MAP_QUERY_KEYS names every key it writes, so a caller can clear them', () => {
+    for (const key of Object.keys(mapQueryParams(FULL))) {
+      expect(MAP_QUERY_KEYS).toContain(key)
+    }
   })
 })

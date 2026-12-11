@@ -11,6 +11,7 @@ import {
   addFeatureLayerToMap,
   removeFeatureLayerFromMap,
   buildFeaturePopup,
+  fieldLabel,
   boundsForFeatures,
   boundsOfFeature,
   anchorOfFeature,
@@ -282,11 +283,40 @@ describe('line layers (P7-3)', () => {
     })
   })
 
+  /**
+   * DP-A9.10: still the same function, with two changes a line needs.
+   *
+   * A line's label is its VOLTAGE, not its name, so a popup titled with the
+   * label alone ("345 kV") never said what kind of thing had been clicked —
+   * the layer is the subject now and the label says which one. And the field
+   * labels were raw column names (`VOLT_CLASS`, `SUB_1`, `OWNER`), because
+   * `popupFields` is a list of column names and the manifest carries no
+   * labels at all; `fieldLabel` makes them readable until it does.
+   */
   it('popups are built by the same function a point uses', () => {
     const el = buildFeaturePopup(lineCollection.features[0].properties, lineLayer)
-    expect(el.querySelector('.popup-title')!.textContent).toBe('Allen tie')
-    expect([...el.querySelectorAll('dt')].map(d => d.textContent)).toEqual(['OWNER'])
+    expect(el.querySelector('.popup-title')!.textContent).toBe('Transmission lines · Allen tie')
+    expect([...el.querySelectorAll('dt')].map(d => d.textContent)).toEqual(['Owner'])
     expect(el.querySelector('.popup-layer')!.textContent).toBe('Transmission lines')
+  })
+
+  it('names the layer when a line has no label of its own', () => {
+    const el = buildFeaturePopup({}, lineLayer)
+    expect(el.querySelector('.popup-title')!.textContent).toBe('Transmission lines')
+  })
+
+  it('drops the publisher parenthetical from a line popup\'s title', () => {
+    const el = buildFeaturePopup(
+      { _label: '345 kV' },
+      { ...lineLayer, name: 'Transmission Lines (HIFLD)' },
+    )
+    expect(el.querySelector('.popup-title')!.textContent).toBe('Transmission Lines · 345 kV')
+  })
+
+  it('leaves a point and a state titled by their own name', () => {
+    expect(
+      buildFeaturePopup({ _label: 'Black Farmer Fund' }, layer).querySelector('.popup-title')!.textContent,
+    ).toBe('Black Farmer Fund')
   })
 
   it('draws points and lines together without either touching the other ids', () => {
@@ -476,5 +506,27 @@ describe('state layers (P7-9)', () => {
       expect(buildFeaturePopup(collection.features[0].properties, layer).querySelector('.popup-detail')).toBeNull()
       expect(buildFeaturePopup(lineCollection.features[0].properties, lineLayer).querySelector('.popup-detail')).toBeNull()
     })
+  })
+})
+
+describe('fieldLabel (DP-A9.10)', () => {
+  it('makes a database column readable', () => {
+    expect(fieldLabel('VOLT_CLASS')).toBe('Volt class')
+    expect(fieldLabel('SUB_1')).toBe('Sub 1')
+    expect(fieldLabel('OWNER')).toBe('Owner')
+    expect(fieldLabel('total-acres')).toBe('Total acres')
+  })
+
+  it('leaves a column already written for people alone', () => {
+    // Anything carrying its own lower case was written by a person; only the
+    // SHOUTING kind is re-cased.
+    expect(fieldLabel('Permit authority')).toBe('Permit authority')
+    expect(fieldLabel('Contact email')).toBe('Contact email')
+    expect(fieldLabel('hospital_beds')).toBe('Hospital beds')
+  })
+
+  it('does not invent a label out of nothing', () => {
+    expect(fieldLabel('')).toBe('')
+    expect(fieldLabel('   ')).toBe('')
   })
 })

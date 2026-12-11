@@ -778,3 +778,101 @@ describe('useMapState — Points | By county (RU-3)', () => {
     })
   })
 })
+
+/**
+ * DP-A9.1 — what a county is called, and which counties are ranked at all.
+ *
+ * Both halves came off one screen in the live walkthrough: the bottom of the
+ * leaderboard was a column of raw FIPS codes (60020, 69100, 72xxx), and the
+ * set page's table said "Acadia Borough, LA" for a Louisiana parish. The
+ * names now come from `lib/countyNames`; the ranking now refuses a county it
+ * cannot draw.
+ */
+describe('useMapState — county names and the ranked universe (DP-A9.1)', () => {
+  /** A county polygon as the shipped geometry carries one: a bare `NAME` and
+   *  the Census `LSAD` code that says which suffix it takes. */
+  const polygon = (geoId: string, name: string, lsad: string) => ({
+    type: 'Feature',
+    properties: { GEOID: geoId, NAME: name, LSAD: lsad },
+    geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] },
+  })
+
+  /** A state whose county file holds these polygons and whose datasets hold
+   *  these rows — the two are deliberately allowed to disagree. */
+  function stateWith(options: {
+    features?: ReturnType<typeof polygon>[]
+    diversity?: Record<string, unknown>
+    contamination?: Record<string, unknown>
+  }) {
+    const state = useMapState()
+    state.data.countiesData.value = {
+      type: 'FeatureCollection',
+      features: options.features ?? [],
+    } as never
+    if (options.diversity) state.data.diversityData.value = options.diversity as never
+    if (options.contamination) {
+      for (const [geoId, value] of Object.entries(options.contamination)) {
+        ;(state.data.countyContaminationCounts as Record<string, unknown>)[geoId] = value
+      }
+    }
+    return state
+  }
+
+  it('reads a Louisiana parish as a Parish', () => {
+    const state = stateWith({ features: [polygon('22001', 'Acadia', '15')] })
+    expect(state.getCountyName('22001')).toBe('Acadia Parish')
+    expect(state.layers.countyLabel('22001')).toBe('Acadia Parish, LA')
+  })
+
+  it('reads Puerto Rico as Municipio and Virginia\'s cities in lower case', () => {
+    const state = stateWith({
+      features: [polygon('72003', 'Aguada', '13'), polygon('51680', 'Lynchburg', '25')],
+    })
+    expect(state.layers.countyLabel('72003')).toBe('Aguada Municipio, PR')
+    expect(state.layers.countyLabel('51680')).toBe('Lynchburg city, VA')
+  })
+
+  it('prefers the full name a dataset ships over anything it would build', () => {
+    const state = stateWith({
+      features: [polygon('13121', 'Fulton', '06')],
+      diversity: { '13121': { countyName: 'Fulton County', stateName: 'Georgia' } },
+    })
+    expect(state.layers.countyLabel('13121')).toBe('Fulton County, GA')
+  })
+
+  it('names a territory district we hold no polygon for', () => {
+    const state = stateWith({ features: [] })
+    expect(state.layers.countyLabel('60010')).toBe('Eastern District, AS')
+    expect(state.layers.countyLabel('69100')).toBe('Rota, MP')
+  })
+
+  it('does not rank a county it cannot draw', () => {
+    // The contamination dataset covers 62 territory districts that have no
+    // polygon in the shipped county file, so they entered the ranking and
+    // came out as FIPS codes at the bottom of the leaderboard. Plus
+    // `combinedScores.statistics`, a junk key that was ranked as a place.
+    const state = stateWith({
+      features: [polygon('13121', 'Fulton', '06')],
+      contamination: { '13121': { total: 21 }, '60010': { total: 1 }, statistics: {} },
+    })
+    state.toggleContaminationChoropleth()
+    expect(state.query.ranked.value.map(c => c.geoId)).toEqual(['13121'])
+  })
+
+  it('lets everything through while the county file is still in flight', () => {
+    // An empty geometry index means "not known yet". Emptying the ranking for
+    // the first two seconds of every visit would be a worse bug than the one
+    // being fixed.
+    const state = useMapState()
+    ;(state.data.countyContaminationCounts as Record<string, unknown>)['13121'] = { total: 21 }
+    state.toggleContaminationChoropleth()
+    expect(state.drawnGeoIds.value.size).toBe(0)
+    expect(state.query.ranked.value.map(c => c.geoId)).toEqual(['13121'])
+  })
+
+  it('indexes the polygons once rather than scanning them per name', () => {
+    const state = stateWith({ features: [polygon('13121', 'Fulton', '06')] })
+    expect(state.drawnGeoIds.value.has('13121')).toBe(true)
+    expect(state.drawnGeoIds.value.has('60010')).toBe(false)
+  })
+})

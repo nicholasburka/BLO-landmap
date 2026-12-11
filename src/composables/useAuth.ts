@@ -108,9 +108,29 @@ export interface InternalUser {
 
 const internalUser = ref<InternalUser | null>(null)
 
+/**
+ * DP-A9.11: has `/api/me` answered yet?
+ *
+ * `internalUser` is `null` at module load and `null` for a logged-out
+ * reader, and the nav could not tell those apart — so every cold load of a
+ * signed-in session rendered "Log in" for the second or so the round trip
+ * took, then swapped it for the username. Two states had one value; this is
+ * the second value.
+ *
+ * A ref and not just the promise, because a template cannot await: the
+ * router guard has `internalAuthReady` for the asynchronous question and
+ * the nav needs the synchronous one.
+ */
+const internalAuthSettled = ref(false)
+
 /** Silent boot hydration: a 401 just means "not logged in". */
 async function hydrateInternalUser(): Promise<void> {
-  if (!API_URL) return
+  if (!API_URL) {
+    // No API in this deployment: there is nothing to wait for, and a nav
+    // that waited forever would never offer "Log in" at all.
+    internalAuthSettled.value = true
+    return
+  }
   try {
     const res = await internalFetch('/api/me')
     if (!res.ok) {
@@ -122,6 +142,8 @@ async function hydrateInternalUser(): Promise<void> {
     setInternalCsrfToken(data.csrfToken ?? null)
   } catch {
     internalUser.value = null
+  } finally {
+    internalAuthSettled.value = true
   }
 }
 
@@ -263,6 +285,9 @@ export function useAuth() {
     // Internal library session (phase 5)
     internalUser,
     internalAuthReady,
+    /** DP-A9.11: false until `/api/me` has answered. `internalUser` being
+     *  null before that means "not known yet", not "logged out". */
+    internalAuthSettled,
     loginInternal,
     logoutInternal,
   }

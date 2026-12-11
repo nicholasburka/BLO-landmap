@@ -12,11 +12,27 @@
 
 /**
  * A NEW key, deliberately. `blo:welcomeDismissed` belongs to the 320px card
- * being deleted; reusing it would hide this overlay from every visitor who
- * ever dismissed that card — which is exactly the returning audience this
- * exists to re-orient.
+ * P15-3 deleted; reusing it would have hidden this overlay from every
+ * visitor who ever dismissed that card — which was exactly the returning
+ * audience it existed to re-orient.
  */
 export const WELCOME_KEY = 'blo:welcome:v2'
+
+/**
+ * DP-A9.11: the old card's key, now honoured as a dismissal.
+ *
+ * P15-3's reasoning above was right for its first weeks and is spent: the
+ * overlay has been live, the returning audience has been re-oriented, and
+ * what is left is browsers carrying a flag their owner set to mean *stop
+ * showing me this* against a check that reads a different key. On the
+ * walkthrough the overlay came back for a reader with
+ * `blo:welcomeDismissed=1` set, which is the whole of what that flag is for.
+ *
+ * Read-only: `markWelcomeSeen` still writes `WELCOME_KEY` and only that, so
+ * there is one key going forward and this is the door being closed behind
+ * the rename rather than a second one being opened.
+ */
+export const LEGACY_WELCOME_KEY = 'blo:welcomeDismissed'
 
 /** Which door of the welcome was pressed. The host owns what each means. */
 export type WelcomeDoor = 'rankings' | 'ask' | 'measures'
@@ -68,26 +84,48 @@ function read(key: string): string | null {
 }
 
 /**
+ * DP-A9.11: dismissed in THIS session, whatever storage did about it.
+ *
+ * `localStorage.setItem` throws in a private window and in a browser set to
+ * block site data, and the `catch` in `markWelcomeSeen` swallowed it — so a
+ * reader there dismissed the overlay and got it back on the next remount,
+ * every time, for the rest of their visit. Module scope outlives any
+ * component, which is the right lifetime for "they have closed this".
+ */
+let dismissedThisSession = false
+
+/**
  * Whether this browser has seen the overlay.
  *
- * Presence, not equality: the rule is "`blo:welcome:v2` is set" (P15-3), and
- * a browser carrying the key with some other value — a hand-edit, a later
- * writer that stores a timestamp — has still seen this screen. Testing for
- * the exact string would show it to them again.
+ * Presence, not equality: the rule is "the key is set" (P15-3), and a
+ * browser carrying it with some other value — a hand-edit, a later writer
+ * that stores a timestamp — has still seen this screen. Testing for the
+ * exact string would show it to them again.
+ *
+ * Three ways to have seen it: the current key, the old card's key
+ * (`LEGACY_WELCOME_KEY`), and this session's own dismissal.
  */
 export function hasSeenWelcome(): boolean {
-  return read(WELCOME_KEY) !== null
+  if (dismissedThisSession) return true
+  return read(WELCOME_KEY) !== null || read(LEGACY_WELCOME_KEY) !== null
 }
 
 /** Records that it has been SEEN — not that it is hidden. Re-opening it
  *  later (P15-4) does not clear this, and dismissing again does not re-set
  *  it; the flag answers "is this a first visit", nothing more. */
 export function markWelcomeSeen(): void {
+  dismissedThisSession = true
   try {
     localStorage.setItem(WELCOME_KEY, '1')
   } catch {
-    /* Private mode. They will see it again, which is the safe failure. */
+    /* Private mode. `dismissedThisSession` carries it for this visit. */
   }
+}
+
+/** Test seam: forget the session dismissal. Production never calls this —
+ *  a reload is what clears it. */
+export function resetWelcomeSession(): void {
+  dismissedThisSession = false
 }
 
 /** A query value as vue-router hands it over: absent, a string, or repeated. */

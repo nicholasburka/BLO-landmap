@@ -38,7 +38,14 @@ export class StubMap {
   options: Record<string, any>
   sources = new Map<string, any>()
   layers = new Map<string, StubLayer>()
-  controls: unknown[] = []
+  /**
+   * Every control added, with the corner it was added to (DP-A9.5).
+   *
+   * The position used to be thrown away, so "the zoom controls are in the
+   * bottom-right, where the county rail is" was not a thing a test could
+   * state — and the rail sat on top of them in the browser for weeks.
+   */
+  controls: { control: unknown; position: string }[] = []
   center: { lng: number; lat: number }
   zoom: number
   bounds: [number, number, number, number] | null = null
@@ -62,6 +69,9 @@ export class StubMap {
   private handlers = new Map<string, Handler[]>()
   private layerHandlers = new Map<string, Handler[]>()
   private canvas = { style: { cursor: '' } } as unknown as HTMLCanvasElement
+  /** The container mapbox-gl would own, with the control corners it creates
+   *  inside it — so a test can read where a control actually sits. */
+  private container: HTMLElement | null = null
 
   constructor(options: Record<string, any> = {}) {
     this.options = options
@@ -323,8 +333,35 @@ export class StubMap {
     return this.canvas
   }
 
+  /**
+   * Real mapbox-gl owns its container and creates one `.mapboxgl-ctrl-<v>-<h>`
+   * child per corner a control is added to. `MapCanvas` reaches for that
+   * corner to inset the zoom buttons (DP-A9.5), so the stub has to have one:
+   * without it the inset was unobservable and a test could not fail the way
+   * the browser did.
+   */
   getContainer(): HTMLElement {
-    return this.options.container
+    if (this.container) return this.container
+    const given = this.options.container
+    this.container =
+      given && typeof given === 'object' && 'querySelector' in given
+        ? (given as HTMLElement)
+        : document.createElement('div')
+    return this.container
+  }
+
+  /** The corner element for a control position, created on demand exactly as
+   *  mapbox-gl's own `_controlPositions` are. */
+  controlCorner(position: string): HTMLElement {
+    const container = this.getContainer()
+    const [vertical, horizontal] = position.split('-')
+    const className = `mapboxgl-ctrl-${vertical}${horizontal ? `-${horizontal}` : ''}`
+    const existing = container.querySelector<HTMLElement>(`.${className}`)
+    if (existing) return existing
+    const corner = document.createElement('div')
+    corner.className = className
+    container.appendChild(corner)
+    return corner
   }
 
   queryRenderedFeatures(_point: unknown, options: any = {}): any[] {
@@ -332,8 +369,11 @@ export class StubMap {
     return ids.flatMap(id => this.rendered.get(id) ?? [])
   }
 
-  addControl(control: unknown): this {
-    this.controls.push(control)
+  addControl(control: unknown, position = 'top-right'): this {
+    this.controls.push({ control, position })
+    // Creating the corner is what mapbox-gl does, and what makes the inset
+    // in `MapCanvas.applyControlInset` observable (DP-A9.5).
+    this.controlCorner(position)
     return this
   }
 

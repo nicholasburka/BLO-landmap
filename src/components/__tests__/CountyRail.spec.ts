@@ -215,3 +215,106 @@ describe('CountyRail — the rank explorer opens on its own (P15-2)', () => {
     })
   })
 })
+
+/**
+ * DP-A9.4 — a stat's source is a link.
+ *
+ * It was an `aria-hidden` span with the provenance hidden in a `title=`
+ * attribute, reachable by hover and by nothing else: not by a keyboard, not
+ * on a phone, not by a screen reader. And the provenance of a number like
+ * "100% Black homeownership" in a county of four hundred people is the whole
+ * of whether it means anything.
+ */
+describe('CountyRail — where a number came from (DP-A9.4)', () => {
+  const STATS = [
+    {
+      layerId: 'pct_Black',
+      name: 'Percent Black',
+      value: '44.5%',
+      delta: 'neutral' as const,
+      tooltip: 'Share of residents who are Black.\nSource: US Census Bureau (2023)',
+      sourceHref: '/layers/pct_Black',
+      sourceLabel: 'US Census Bureau',
+    },
+    {
+      layerId: 'internal-hospitals~per_10k',
+      name: 'Hospitals per 10,000 residents',
+      value: '3.2 per 10,000 residents',
+      tooltip: 'Source: HIFLD (2026)',
+      sourceHref: '/library/hospitals',
+      sourceLabel: 'HIFLD',
+    },
+  ]
+
+  function mountWithStats() {
+    return mount(CountyRail, {
+      props: {
+        visible: true,
+        mode: 'inspect' as const,
+        countyName: 'Fulton County',
+        stateName: 'Georgia',
+        score: 3.9,
+        scoreScale: 5 as const,
+        stats: STATS,
+        currentGeoId: '13121',
+      },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+  }
+
+  it('offers the ⓘ as a real button a keyboard can reach', async () => {
+    const w = mountWithStats()
+    const info = w.findAll('.rail-stat-info')
+    expect(info).toHaveLength(2)
+    // Not a decorative span any more: it is the control that opens the note.
+    expect(info[0].element.tagName).toBe('BUTTON')
+    expect(info[0].attributes('aria-hidden')).toBeUndefined()
+    expect(info[0].attributes('aria-label')).toBe('About Percent Black')
+    expect(info[0].attributes('aria-expanded')).toBe('false')
+
+    await info[0].trigger('click')
+    expect(w.get('.rail-stat-tooltip').text()).toContain('US Census Bureau (2023)')
+    expect(w.findAll('.rail-stat-info')[0].attributes('aria-expanded')).toBe('true')
+    w.unmount()
+  })
+
+  it('links a public measure to its own page and a held dataset to its entry', async () => {
+    const w = mountWithStats()
+    const info = w.findAll('.rail-stat-info')
+
+    await info[0].trigger('click')
+    let link = w.get('[data-testid="rail-stat-source"]')
+    expect(link.attributes('href')).toBe('/layers/pct_Black')
+    expect(link.text()).toContain('US Census Bureau')
+
+    await info[1].trigger('click')
+    link = w.get('[data-testid="rail-stat-source"]')
+    expect(link.attributes('href')).toBe('/library/hospitals')
+    expect(link.text()).toContain('HIFLD')
+    w.unmount()
+  })
+
+  it('shows no link for a measure that has no page', async () => {
+    const w = mount(CountyRail, {
+      props: {
+        visible: true,
+        mode: 'inspect' as const,
+        countyName: 'Fulton County',
+        stateName: 'Georgia',
+        score: null,
+        stats: [{ layerId: 'x', name: 'Something', value: '1', tooltip: 'No source given.' }],
+        currentGeoId: '13121',
+      },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    await w.get('.rail-stat-info').trigger('click')
+    expect(w.get('.rail-stat-tooltip').text()).toBe('No source given.')
+    expect(w.find('[data-testid="rail-stat-source"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('gives the ⓘ a focus ring, since reaching it by keyboard is the point', () => {
+    const styles = readStyles('src/components/CountyRail.vue')
+    expect(ruleFor(styles, '.rail-stat-info:focus-visible')).toContain('outline')
+  })
+})

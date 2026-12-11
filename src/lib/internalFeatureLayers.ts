@@ -489,9 +489,55 @@ export function removeFeatureLayerFromMap(map: FeatureMapLike, layerId: string):
  * blank lines kept as paragraph breaks, in a block that scrolls on its own so
  * a long answer does not push the record link off the map.
  */
+/**
+ * DP-A9.10: a column name, as a person would read it.
+ *
+ * A manifest's `popupFields` is a list of COLUMN NAMES and nothing else —
+ * there are no labels to use, on the server side either — so the popup for a
+ * transmission line printed `VOLT_CLASS` and `SUB_1` as its field labels.
+ * Until the manifest carries real labels this is the honest best effort:
+ * split on the separators a data file uses, lower-case a SHOUTING name, and
+ * capitalise the first word. `VOLT_CLASS` → "Volt class", `SUB_1` → "Sub 1",
+ * and a column already written for people ("Permit authority") is left
+ * exactly as it is.
+ */
+export function fieldLabel(field: string): string {
+  const raw = (field ?? '').trim()
+  if (!raw) return raw
+  // A name with its own lower case in it was written by a person; only
+  // re-case the all-caps database kind.
+  const words = raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const spoken = /[a-z]/.test(raw) ? words : words.toLowerCase()
+  return spoken.charAt(0).toUpperCase() + spoken.slice(1)
+}
+
+/**
+ * DP-A9.10: what a popup is titled.
+ *
+ * A point is a THING with a name — "Black Farmer Fund" — and a shaded state
+ * is a place with one, so for those the feature's own label is the subject
+ * and has been since P5-24. A LINE is not: its `labelKey` is whatever column
+ * the manifest picked, and for a transmission corridor that is its voltage,
+ * so the popup was titled "345 kV" and a reader had no way to tell what kind
+ * of thing they had clicked. For a line the layer names the subject and the
+ * label says which one of them: "Transmission Lines · 345 kV".
+ *
+ * The publisher parenthetical goes — "Transmission Lines (HIFLD) · 345 kV"
+ * is the catalog talking, the same reason `countyFilterChipLabel` drops it.
+ */
+export function popupTitle(
+  layer: { name: string; geometry?: string },
+  label: string,
+): string {
+  const named = (label ?? '').trim()
+  if (layer.geometry !== 'line') return named || layer.name
+  const what = layer.name.replace(/\s*\([^)]*\)\s*$/, '').trim() || layer.name
+  return named ? `${what} · ${named}` : what
+}
+
 export function buildFeaturePopup(
   properties: Record<string, unknown>,
-  layer: { name: string; popupFields: string[]; detailFields?: string[] },
+  layer: { name: string; popupFields: string[]; detailFields?: string[]; geometry?: string },
   recordHref?: string,
 ): HTMLElement {
   const { name: layerName, popupFields } = layer
@@ -500,7 +546,7 @@ export function buildFeaturePopup(
   root.className = 'internal-point-popup'
   const title = document.createElement('strong')
   title.className = 'popup-title'
-  title.textContent = String(properties._label ?? '') || layerName
+  title.textContent = popupTitle(layer, String(properties._label ?? ''))
   root.appendChild(title)
 
   const list = document.createElement('dl')
@@ -511,7 +557,7 @@ export function buildFeaturePopup(
     const value = raw == null ? '' : String(raw).trim()
     if (!value) continue
     const dt = document.createElement('dt')
-    dt.textContent = field
+    dt.textContent = fieldLabel(field)
     const dd = document.createElement('dd')
     if (isHttpUrl(value)) {
       const a = document.createElement('a')
@@ -537,7 +583,7 @@ export function buildFeaturePopup(
     const value = raw == null ? '' : String(raw).trim()
     if (!value) continue
     const heading = document.createElement('h4')
-    heading.textContent = field
+    heading.textContent = fieldLabel(field)
     prose.appendChild(heading)
     // A blank line is a paragraph break, which is how a CSV cell written by a
     // person spells one. Every other newline is a wrap, not a break.

@@ -17,7 +17,7 @@ import { useAuth } from './composables/useAuth'
 // Internal-session entry point (phase 5): "Log in" for visitors, the
 // username (→ /account) once authenticated. Logged out, this link is the
 // only visible difference from the public map.
-const { internalUser } = useAuth()
+const { internalUser, internalAuthSettled } = useAuth()
 
 // P6-13: the sitewide header carries the things that ARE sitewide — Map,
 // About, Library — and nothing else. Search, Chat and New moved into the
@@ -138,6 +138,21 @@ router.afterEach(to => {
         <RouterLink v-if="internalUser" to="/account" class="internal-entry">{{
           internalUser.username
         }}</RouterLink>
+        <!-- DP-A9.11: a neutral placeholder until `/api/me` has answered.
+             `internalUser` is null both for a logged-out reader and for a
+             reader whose session has not been checked yet, so this slot
+             rendered "Log in" for a second or so on every cold load of a
+             signed-in session and then swapped it for the username. A
+             placeholder holds the width without claiming anything; it is
+             `aria-hidden` because "we are still asking" is not news a screen
+             reader needs, and it is not a link, so a keyboard cannot land on
+             a control that is about to become a different one. -->
+        <span
+          v-else-if="!internalAuthSettled"
+          class="internal-entry internal-entry--pending"
+          data-testid="nav-auth-pending"
+          aria-hidden="true"
+        >&nbsp;</span>
         <RouterLink v-else to="/login" class="internal-entry">Log in</RouterLink>
       </nav>
     </header>
@@ -266,6 +281,14 @@ nav a.router-link-exact-active {
 nav a.internal-entry {
   color: var(--blo-stone-soft);
   font-weight: 400;
+}
+
+/* DP-A9.11: the same box as the link it stands in for, so the nav does not
+   shift when the answer arrives. */
+.internal-entry--pending {
+  display: inline-block;
+  min-width: 3.5em;
+  pointer-events: none;
 }
 
 nav a.internal-entry:hover,

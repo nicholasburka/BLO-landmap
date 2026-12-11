@@ -47,6 +47,9 @@ import {
 import { DEV_MODE_DEMOGRAPHICS_ONLY, debugLog } from '@/config/constants'
 import { LAYER_REGISTRY, type LayerDefinition } from '@/config/layerRegistry'
 import { stateCodeFor, stateCodeForFips } from '@/config/stateFips'
+// DP-A9.1: the one owner of what a county is called — the suffix its LSAD
+// dictates, the places we hold no polygon for, and the "<name>, <ST>" label.
+import { countyLabelFor, countyNameFor, type CountyFeatureName } from '@/lib/countyNames'
 import type { ScoringQuery, ScoringFilter } from '@/types/mapTypes'
 import { useMapData } from '@/composables/useMapData'
 import { usePersonalizedScore, type DataMaps } from '@/composables/usePersonalizedScore'
@@ -476,6 +479,32 @@ export function useMapState(init: MapStateInit = {}) {
     return 'BLO Livability Index'
   })
 
+  /**
+   * Every county polygon's properties, by GEOID (DP-A9.1).
+   *
+   * The name lookup used to walk all 3,220 features on every call, and the
+   * ranking panel calls it once per visible row while the rail calls it
+   * again — so drawing one leaderboard was tens of thousands of linear
+   * scans. One index, rebuilt only when the county file changes.
+   */
+  const countyFeatureProps = computed<Map<string, Record<string, unknown>>>(() => {
+    const index = new Map<string, Record<string, unknown>>()
+    for (const feature of countiesData.value?.features ?? []) {
+      const props = (feature as any)?.properties
+      const geoId = props?.GEOID
+      if (typeof geoId === 'string') index.set(geoId, props)
+    }
+    return index
+  })
+
+  /**
+   * The counties this map can actually DRAW (DP-A9.1).
+   *
+   * Empty until the county file lands, which callers must read as "not known
+   * yet" and not as "nothing is drawable" — see `rankedCounties` below.
+   */
+  const drawnGeoIds = computed<Set<string>>(() => new Set(countyFeatureProps.value.keys()))
+
   // Initialize scoring engine
   const dataMaps: DataMaps = {
     diversityData,
@@ -490,9 +519,36 @@ export function useMapState(init: MapStateInit = {}) {
 
   const {
     scores: personalizedScores,
-    rankedCounties,
+    rankedCounties: scoredCounties,
     filteredOutCountyIds,
   } = usePersonalizedScore(scoringQuery, dataMaps, activeFilters)
+
+  /**
+   * The ranking, minus every county this map cannot draw (DP-A9.1).
+   *
+   * The scoring engine's universe is the union of the keys of every dataset,
+   * and three groups of those keys have no polygon in the shipped county
+   * file: the territories' districts (the contamination dataset covers 62 of
+   * them), the two Alaska census areas created after the file's vintage, and
+   * Connecticut's nine planning regions — which sit in the data ALONGSIDE
+   * the eight counties they replaced, so Connecticut was counted twice. Plus
+   * one junk key (`combinedScores.statistics`) that was being ranked as a
+   * place.
+   *
+   * "Territories with no geometry should not appear in the ranking at all
+   * unless they are drawn" — and the rule generalises: a row a reader cannot
+   * click through to on the map is not an answer, it is a FIPS code at the
+   * bottom of a leaderboard. Which is exactly how it looked.
+   *
+   * Passes everything through while the county file is still in flight: an
+   * empty index means "not known yet", and emptying the ranking during the
+   * first two seconds would be a worse bug than the one being fixed.
+   */
+  const rankedCounties = computed(() => {
+    const drawable = drawnGeoIds.value
+    if (drawable.size === 0) return scoredCounties.value
+    return scoredCounties.value.filter(c => drawable.has(c.geoId))
+  })
 
   /** The county numbers this map scores from. Exposed so a page can score a
    *  DIFFERENT query against the same data without disturbing this one — the
@@ -523,24 +579,23 @@ export function useMapState(init: MapStateInit = {}) {
 
   // --- Reading values ----------------------------------------------------
 
-  /** Resolve county name from GEOID. Tries the data maps first, then falls
-   *  back to the polygon GeoJSON's NAME property — which covers ~3220 features
-   *  including territories that aren't in diversityData. Last resort is the
-   *  raw GEOID string, but we should rarely hit that now. */
+  /**
+   * The county's name, from the one place that knows how to build one
+   * (`lib/countyNames`): a dataset's own full name, else the polygon's
+   * `NAME` plus whatever suffix its `LSAD` dictates — Parish in Louisiana,
+   * Municipio in Puerto Rico — else the table of places we hold no polygon
+   * for, else the GEOID.
+   *
+   * The polygon branch is why this is not just `countyNameFor(geoId)`: the
+   * geometry ships "Acadia" and "15", never "Acadia Parish".
+   */
   const getCountyName = (geoId: string): string => {
-    const div = diversityData.value[geoId]
-    if (div?.countyName) return div.countyName
-    const econ = economicData.value[geoId]
-    if (econ?.county_name) return econ.county_name
-    const housing = housingData.value[geoId]
-    if (housing?.county_name) return housing.county_name
-    // GeoJSON fallback: polygon features include NAME for every county we draw
-    const feature = countiesData.value?.features.find(
-      (f: any) => f.properties?.GEOID === geoId
-    )
-    const geoName = feature?.properties?.NAME
-    if (geoName && typeof geoName === 'string') return geoName
-    return geoId
+    const fromData =
+      diversityData.value[geoId]?.countyName ||
+      economicData.value[geoId]?.county_name ||
+      housingData.value[geoId]?.county_name ||
+      null
+    return countyNameFor(geoId, fromData, countyFeatureProps.value.get(geoId) as CountyFeatureName | undefined)
   }
 
   /** Resolve a state name from diversityData (which carries STNAME). */
@@ -1091,12 +1146,9 @@ export function useMapState(init: MapStateInit = {}) {
     return out
   })
 
-  /** "Shelby County, TN" — the words the chip and the point popup use. */
-  const countyLabel = (geoId: string): string => {
-    const name = getCountyName(geoId)
-    const state = stateAbbrFromGeo(geoId)
-    return state && name !== geoId ? `${name}, ${state}` : name
-  }
+  /** "Shelby County, TN" — the words the chip, the popup, the ranking row,
+   *  the rail and the county table all use (DP-A9.1). */
+  const countyLabel = (geoId: string): string => countyLabelFor(geoId, getCountyName(geoId))
 
   /** Switch a point overlay on or off. The map side of it — the source, the
    *  clusters, the popup — is `MapCanvas`, which watches this selection. */
@@ -1307,6 +1359,9 @@ export function useMapState(init: MapStateInit = {}) {
     // Reading
     getCountyName,
     getStateName,
+    /** DP-A9.1: the counties this map can draw. Empty means the county file
+     *  has not landed yet, never "none". */
+    drawnGeoIds,
     getRawLayerValueFor,
     stateAbbrFromGeo,
     topRankedCounties,

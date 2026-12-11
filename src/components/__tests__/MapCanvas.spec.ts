@@ -1596,37 +1596,113 @@ describe('MapCanvas — a point layer by county (RU-3)', () => {
     })
   })
 
-  describe('the reverse link, from one point', () => {
-    it('offers "all N in <county>" and switches the row to By county', async () => {
-      const { map, state } = await withHospitals()
-      // Open on the county view so the count is loaded, then drill through to
-      // the points — which is the journey the link has to close.
-      state.layers.toggle.drawnRowView('internal-hospitals', 'county')
-      state.layers.toggle.drawnRow('internal-hospitals')
-      await settle()
-      state.layers.showPointsInCounty('internal-hospitals', '13121')
-      await settle()
-
+  /**
+   * DP-A9.9 rewrites this. "all in Fulton County, GA" had no count and, when
+   * pressed, flipped the layer to its county roll-up — so the one control a
+   * reader would press to see *the rest of these points* was the control that
+   * deleted them, and the reverse link to the county view had no label of its
+   * own at all. Two controls now: the drill-through, and "By county".
+   */
+  describe('the county controls on one point\'s popup (DP-A9.9)', () => {
+    /** Open a popup on Grady, from the points view, and return its buttons. */
+    async function popupFor(
+      mounted: Awaited<ReturnType<typeof withHospitals>>,
+      properties: Record<string, unknown> = { _label: 'Grady', address: '80 Jesse Hill Jr Dr', _geoid: '13121' },
+    ) {
       const { StubPopup } = await import('@/testing/mapboxStub')
       const before = StubPopup.instances.length
-      await map.fireLayer('click', 'internal-hospitals-points', {
-        features: [{
-          geometry: { type: 'Point', coordinates: [-84.3, 33.9] },
-          properties: { _label: 'Grady', address: '80 Jesse Hill Jr Dr', _geoid: '13121' },
-        }],
+      await mounted.map.fireLayer('click', 'internal-hospitals-points', {
+        features: [{ geometry: { type: 'Point', coordinates: [-84.3, 33.9] }, properties }],
       })
-      const popup = StubPopup.instances[before]
-      const link = popup.dom!.querySelector('.popup-rollup') as HTMLButtonElement
-      expect(link.textContent).toBe('all 14 in Fulton County, GA')
+      const dom = StubPopup.instances[before].dom!
+      return {
+        dom,
+        points: dom.querySelector('[data-testid="popup-county-points"]') as HTMLButtonElement | null,
+        rollup: dom.querySelector('[data-testid="popup-county-rollup"]') as HTMLButtonElement | null,
+      }
+    }
 
-      link.click()
+    it('carries the count from the points it has loaded, with no county view ever opened', async () => {
+      // The whole of why the count was missing: `~count`'s values are only
+      // fetched once somebody draws the county view, and the popup is opened
+      // from the points view. The features are right here, each carrying
+      // `_geoid`, so there is nothing to fetch.
+      const mounted = await withHospitals()
+      mounted.state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+      expect(mounted.state.layers.internalValues.value['internal-hospitals~count']).toBeUndefined()
+
+      const { points } = await popupFor(mounted)
+      expect(points!.textContent).toBe('all 2 in Fulton County, GA')
+    })
+
+    it('prefers the server\'s own count when the measure is loaded', async () => {
+      // 14 in Fulton, of which this canvas has drawn two: the server knows
+      // about the rest and is the better answer.
+      const mounted = await withHospitals()
+      mounted.state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+      mounted.state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+      mounted.state.layers.showPointsInCounty('internal-hospitals', '13121')
       await settle()
 
-      expect(state.layers.internal.value).toEqual(['internal-hospitals~count'])
-      expect(state.layers.points.value).toEqual([])
-      expect(state.layers.pointCountyFilters.value).toEqual({})
+      const { points } = await popupFor(mounted)
+      expect(points!.textContent).toBe('all 14 in Fulton County, GA')
+    })
+
+    it('drills through to that county\'s points — it does not delete them', async () => {
+      const mounted = await withHospitals()
+      mounted.state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+
+      const { points } = await popupFor(mounted)
+      points!.click()
+      await settle()
+
+      // The dots are still there, narrowed to Fulton, with the chip's filter
+      // set so there is a way back out.
+      expect(mounted.state.layers.points.value).toEqual(['internal-hospitals'])
+      expect(mounted.state.layers.internal.value).toEqual([])
+      expect(mounted.state.layers.pointCountyFilters.value).toEqual({ 'internal-hospitals': '13121' })
+      const data = (mounted.map.sources.get('internal-hospitals-src') as any).data
+      expect(data.features.map((f: any) => f.properties._label)).toEqual(['Grady', 'Emory'])
       // And the county it came from is outlined, through the hover layer.
-      expect(map.getLayer('county-hover-outline')?.filter).toEqual(['==', ['get', 'GEOID'], '13121'])
+      expect(mounted.map.getLayer('county-hover-outline')?.filter).toEqual(['==', ['get', 'GEOID'], '13121'])
+    })
+
+    it('keeps the flip to the county view as its own labelled control', async () => {
+      const mounted = await withHospitals()
+      mounted.state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+
+      const { rollup } = await popupFor(mounted)
+      expect(rollup!.textContent).toBe('By county')
+      rollup!.click()
+      await settle()
+
+      expect(mounted.state.layers.internal.value).toEqual(['internal-hospitals~count'])
+      expect(mounted.state.layers.points.value).toEqual([])
+      expect(mounted.state.layers.pointCountyFilters.value).toEqual({})
+    })
+
+    it('names the row by its id, not by a search for its label (DP-A9.10)', async () => {
+      const mounted = await withHospitals()
+      mounted.state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+
+      const { dom } = await popupFor(mounted, { _label: 'Grady', _key: 'H-4471', _geoid: '13121' })
+      const record = dom.querySelector('.popup-record') as HTMLAnchorElement
+      expect(record.getAttribute('href')).toBe('/library/hospitals?tab=data&row=H-4471')
+    })
+
+    it('falls back to the label search for a dataset with no row key', async () => {
+      const mounted = await withHospitals()
+      mounted.state.layers.toggle.drawnRow('internal-hospitals')
+      await settle()
+
+      const { dom } = await popupFor(mounted, { _label: 'Grady', _geoid: '13121' })
+      const record = dom.querySelector('.popup-record') as HTMLAnchorElement
+      expect(record.getAttribute('href')).toBe('/library/hospitals?tab=data&q=Grady')
     })
 
     it('offers nothing of the kind for a point that landed in no county', async () => {
@@ -1643,6 +1719,107 @@ describe('MapCanvas — a point layer by county (RU-3)', () => {
         }],
       })
       expect(StubPopup.instances[before].dom!.querySelector('.popup-rollup')).toBeNull()
+    })
+  })
+
+  /**
+   * DP-A9.7. The roll-up's line was the one row in the tooltip with no name
+   * on it: "1.0 per 10,000 residents · show them", with nothing saying what
+   * there was one of per ten thousand people.
+   */
+  it('labels the roll-up line like its siblings (DP-A9.7)', async () => {
+    const { map, state } = await withHospitals()
+    state.layers.toggle.drawnRowView('internal-hospitals', 'county')
+    state.layers.toggle.drawnRow('internal-hospitals')
+    await settle()
+    state.layers.toggle.internal('internal-hospitals~per_10k')
+    await settle()
+
+    const html = await tooltipFor(map, '13121', 'Fulton')
+    expect(html).toContain('<strong>Hospitals per 10,000 residents:</strong> 3.2 per 10,000 residents')
+  })
+})
+
+/**
+ * DP-A9.5, DP-A9.8 and DP-A9.1 on the canvas itself: the chrome that sat on
+ * the controls, the tooltip that rendered twice, and the county name in it.
+ */
+describe('MapCanvas — the hover tooltip and the controls', () => {
+  /** Hover one county and return every popup that is up with content in it. */
+  async function hover(map: StubMap, geoId = '13121', name = 'Fulton') {
+    const { StubPopup } = await import('@/testing/mapboxStub')
+    await map.fireLayer('mousemove', 'county-choropleth', {
+      lngLat: { lng: -84.3, lat: 33.9 },
+      features: [{ properties: { GEOID: geoId, NAME: name } }],
+    })
+    return StubPopup.instances.filter(p => p.open && p.html)
+  }
+
+  /**
+   * DP-A9.8. `addTooltip` ran twice — once from `onMounted` and once from the
+   * map's `load` handler — and each call built its own `mapboxgl.Popup` and
+   * attached its own `mousemove` listener. Both fired, both added a popup at
+   * the same coordinate, and the reader got two identical tooltips stacked on
+   * one county.
+   */
+  it('renders ONE hover popup for one hover', async () => {
+    const { wrapper, map } = await mountCanvas()
+    const up = await hover(map)
+    expect(up).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  /** DP-A9.1: through the one label owner, so a parish is a Parish and a
+   *  Puerto Rico municipio is not "Unknown State". */
+  it('titles the tooltip with the county label, not the bare Census NAME', async () => {
+    const { wrapper, map } = await mountCanvas()
+    const up = await hover(map)
+    expect(up[0].html).toContain('<h3>Fulton County, GA</h3>')
+    wrapper.unmount()
+  })
+
+  /**
+   * DP-A9.5. The county rail is a 320px panel pinned to the right edge and it
+   * was sitting on top of the zoom buttons — the rail at x 1176–1496, the
+   * control at 1473,862. A reader with a county open could not zoom, and
+   * nothing about the rail said why.
+   */
+  describe('the control inset (DP-A9.5)', () => {
+    it('puts the zoom controls in the bottom-right, where a rail opens', async () => {
+      const { wrapper, map } = await mountCanvas()
+      expect(map.controls.map(c => c.position)).toContain('bottom-right')
+      wrapper.unmount()
+    })
+
+    it('moves them clear of the rail when the host asks, and back when it stops', async () => {
+      const { wrapper, map } = await mountCanvas()
+      const corner = map.controlCorner('bottom-right')
+      expect(corner.style.right).toBe('')
+
+      await wrapper.setProps({ controlInset: { right: 352 } })
+      await nextTick()
+      expect(corner.style.right).toBe('352px')
+
+      await wrapper.setProps({ controlInset: null })
+      await nextTick()
+      expect(corner.style.right).toBe('')
+      wrapper.unmount()
+    })
+
+    it('moves them up instead on a phone, where the rail is a bottom sheet', async () => {
+      const { wrapper, map } = await mountCanvas()
+      await wrapper.setProps({ controlInset: { bottom: 76 } })
+      await nextTick()
+      const corner = map.controlCorner('bottom-right')
+      expect(corner.style.bottom).toBe('76px')
+      expect(corner.style.right).toBe('')
+      wrapper.unmount()
+    })
+
+    it('applies an inset the host already had set before the map was built', async () => {
+      const { wrapper, map } = await mountCanvas({ controlInset: { right: 352 } })
+      expect(map.controlCorner('bottom-right').style.right).toBe('352px')
+      wrapper.unmount()
     })
   })
 })

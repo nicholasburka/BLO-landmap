@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import LensHeader from '../LensHeader.vue'
 import { readStyles, ruleFor } from '@/testing/sfcStyles'
 import type { ScoringFilter } from '@/types/mapTypes'
@@ -209,5 +209,132 @@ describe('LensHeader — a host that cannot honour a control turns it off (DW-5)
       expect(w.text()).not.toContain('What is this?')
       w.unmount()
     }
+  })
+})
+
+/**
+ * DP-A9.6 — the headline's "+N" renders.
+ *
+ * On screen it read "Fixed broadband at 100/20 Mbps (FC…" over a three-layer
+ * score. The descriptor was one truncating line holding both the measure's
+ * name and the count of the others, so the half that said "there are two
+ * more layers in this" was the half the ellipsis ate — every time, because
+ * the name is always longer than the count.
+ */
+describe('LensHeader — the headline keeps its "+N" (DP-A9.6)', () => {
+  const chip = (name: string, id = name) => ({ id, name, arrow: '↑', directionClass: 'dir-higher' })
+
+  const withChips = (names: string[]) =>
+    mount(LensHeader, {
+      props: { ...AT_REST, scoringChips: names.map(n => chip(n)), limit: 10 },
+    })
+
+  it('renders the count as its own element, which cannot be truncated away', () => {
+    const w = withChips([
+      'Fixed broadband at 100/20 Mbps (FCC)',
+      'Hospitals per 10,000 residents',
+      'Median Home Value',
+    ])
+    expect(w.get('[data-testid="lens-descriptor-more"]').text()).toBe('+2')
+    expect(w.get('.lens-hd-descriptor-name').text()).toBe('Fixed broadband at 100/20 Mbps')
+    w.unmount()
+  })
+
+  it('shortens the name with the publisher parenthetical the catalog added', () => {
+    const w = withChips(['Fixed broadband at 100/20 Mbps (FCC)'])
+    expect(w.get('.lens-hd-descriptor-name').text()).toBe('Fixed broadband at 100/20 Mbps')
+    // One layer: there is no "+N" to render.
+    expect(w.find('[data-testid="lens-descriptor-more"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('still strips the trailing redundant word', () => {
+    expect(withChips(['Black Homeownership Rate']).get('.lens-hd-descriptor-name').text())
+      .toBe('Black Homeownership')
+  })
+
+  it('never shortens a name away to nothing', () => {
+    // A layer whose whole name is a parenthetical keeps it, rather than
+    // rendering an empty headline.
+    expect(withChips(['(FCC)']).get('.lens-hd-descriptor-name').text()).toBe('(FCC)')
+  })
+
+  it('lets the name shrink and holds the count at its full size', () => {
+    const styles = readStyles('src/components/LensHeader.vue')
+    expect(ruleFor(styles, '.lens-hd-descriptor-name')).toContain('text-overflow: ellipsis')
+    expect(ruleFor(styles, '.lens-hd-descriptor-more')).toContain('flex: 0 0 auto')
+  })
+
+  it('keeps the full list in the title, for anyone who wants all three', () => {
+    const w = withChips(['A Rate', 'B', 'C'])
+    expect(w.get('.lens-hd-descriptor').attributes('title')).toBe('A Rate · B · C')
+    w.unmount()
+  })
+})
+
+/**
+ * DP-A6 — "Copy link to this map", and DP-A7's one line about what a link
+ * could not restore.
+ */
+describe('LensHeader — copy link and the link notice', () => {
+  it('copies the address bar, which is what the map writes to', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const w = mount(LensHeader, { props: { ...AT_REST, canCopyLink: true } })
+    const button = w.get('[data-testid="lens-copy-link"]')
+    expect(button.text()).toBe('Copy link to this map')
+
+    await button.trigger('click')
+    expect(writeText).toHaveBeenCalledWith(window.location.href)
+    // The label changes after the clipboard promise settles.
+    await flushPromises()
+    expect(w.get('[data-testid="lens-copy-link"]').text()).toBe('Link copied')
+    w.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('copies the URL the host handed it, when it hands one', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const w = mount(LensHeader, {
+      props: { ...AT_REST, canCopyLink: true, shareUrl: 'https://blo.test/?layers=pct_Black' },
+    })
+    await w.get('[data-testid="lens-copy-link"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('https://blo.test/?layers=pct_Black')
+    w.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('says what happened when the browser refuses the clipboard', async () => {
+    // `writeText` rejects when the document is not focused, which is routine.
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('not focused')) } })
+    const w = mount(LensHeader, { props: { ...AT_REST, canCopyLink: true } })
+    await w.get('[data-testid="lens-copy-link"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="lens-copy-link"]').text()).toContain("Couldn't copy")
+    w.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('is off unless the host asks — a pane has no address bar of its own', () => {
+    const w = mount(LensHeader, { props: AT_REST })
+    expect(w.find('[data-testid="lens-copy-link"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('renders the link notice in both header states, and nothing when there is none', () => {
+    for (const props of [AT_REST, QUERYING]) {
+      const w = mount(LensHeader, {
+        props: { ...props, notice: '2 layers in this link are not available to you.' },
+      })
+      const notice = w.get('[data-testid="lens-notice"]')
+      expect(notice.text()).toBe('2 layers in this link are not available to you.')
+      // A status region, so a screen reader is told without being interrupted.
+      expect(notice.attributes('role')).toBe('status')
+      w.unmount()
+    }
+    const quiet = mount(LensHeader, { props: AT_REST })
+    expect(quiet.find('[data-testid="lens-notice"]').exists()).toBe(false)
+    quiet.unmount()
   })
 })

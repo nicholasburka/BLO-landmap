@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import {
   WELCOME_KEY,
+  LEGACY_WELCOME_KEY,
   hasSeenWelcome,
   markWelcomeSeen,
   hasDestination,
   hasConversation,
   shouldShowWelcome,
+  resetWelcomeSession,
 } from '../welcome'
 
 /**
@@ -18,7 +20,12 @@ import {
  * before every interaction to work around it.
  */
 describe('shouldShowWelcome (P15-3)', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => {
+    localStorage.clear()
+    // DP-A9.11: a dismissal now survives a storage that refused to record
+    // it, which means it also survives the previous test.
+    resetWelcomeSession()
+  })
   // Braces, not a concise body: `vi.restoreAllMocks()` returns the Vitest
   // utils object, and an arrow that returns it hands Vitest a value where a
   // hook wants `void`. `tsconfig.app.json` excludes `src/**/__tests__/*`, so
@@ -140,5 +147,55 @@ describe('shouldShowWelcome (P15-3)', () => {
     expect(() => shouldShowWelcome({})).not.toThrow()
     expect(shouldShowWelcome({})).toBe(true)
     expect(() => markWelcomeSeen()).not.toThrow()
+  })
+})
+
+/**
+ * DP-A9.11 — the dialog must not replay.
+ *
+ * Two ways it did. A browser carrying the 320px card's `blo:welcomeDismissed`
+ * flag was checked against a key P15-3 had renamed, so a reader who had told
+ * the map to stop showing them this got it again; and a dismissal in a
+ * private window threw inside `markWelcomeSeen`, was swallowed, and came
+ * back on the next remount for the rest of the visit.
+ */
+describe('the dialog does not replay (DP-A9.11)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    resetWelcomeSession()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('honours the old card\'s dismissal flag', () => {
+    localStorage.setItem(LEGACY_WELCOME_KEY, '1')
+    expect(hasSeenWelcome()).toBe(true)
+    expect(shouldShowWelcome({})).toBe(false)
+  })
+
+  it('still writes only the current key, so there is one going forward', () => {
+    markWelcomeSeen()
+    expect(localStorage.getItem(WELCOME_KEY)).toBe('1')
+    expect(localStorage.getItem(LEGACY_WELCOME_KEY)).toBeNull()
+  })
+
+  it('remembers the dismissal for this visit when storage refuses it', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('SecurityError')
+    })
+    expect(shouldShowWelcome({})).toBe(true)
+    markWelcomeSeen()
+    // Nothing was written, and it must not come back anyway.
+    expect(shouldShowWelcome({})).toBe(false)
+    expect(hasSeenWelcome()).toBe(true)
+  })
+
+  it('a reload forgets the session flag, and storage is what carries it', () => {
+    markWelcomeSeen()
+    resetWelcomeSession()
+    expect(shouldShowWelcome({})).toBe(false)
+    localStorage.clear()
+    expect(shouldShowWelcome({})).toBe(true)
   })
 })

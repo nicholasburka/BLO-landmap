@@ -61,7 +61,7 @@ import {
 import type { ContaminationData } from "@/types/mapTypes";
 import { LAYER_REGISTRY, type LayerDefinition } from "@/config/layerRegistry";
 import { addCountyOverlayLayers, HOVER_OUTLINE_LAYER } from "@/lib/countyOverlays";
-import { recordUrl, type MapFocus } from "@/lib/mapDeepLinks";
+import { recordUrl, rowUrl, type MapFocus } from "@/lib/mapDeepLinks";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
 import type { EntityRef } from "@/lib/entityRail";
 import type { ToolContext } from "@/lib/mapTools";
@@ -85,6 +85,7 @@ import {
   isRollupMeasure,
   rollupNoun,
   rollupTooltipLine,
+  GEOID_PROPERTY,
   NO_DATA,
 } from "@/lib/rollupMeasures";
 import { tagCountyGeoids } from "@/lib/pointRollup";
@@ -152,8 +153,22 @@ const props = withDefaults(
     /** Publish `window.__bloMap` for dev tools and the e2e specs. Exactly one
      *  canvas in a page may claim it; the public map does. */
     exposeHandle?: boolean;
+    /**
+     * DP-A9.5: how far to push Mapbox's own controls out of the way, in CSS
+     * pixels from the bottom-right corner they sit in.
+     *
+     * The county rail is a 320px panel pinned to the right edge, and it was
+     * sitting on top of the zoom buttons — measured in the browser at
+     * 1473,862, inside the rail's own 1176–1496. A reader with a county open
+     * could not zoom, and nothing about the rail suggested that was why.
+     *
+     * The host decides, because the host knows what else is on the page; the
+     * canvas just moves the corner. `0` is exactly the layout mapbox-gl
+     * ships with.
+     */
+    controlInset?: { right?: number; bottom?: number } | null;
   }>(),
-  { focusGeoId: null, focus: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false },
+  { focusGeoId: null, focus: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false, controlInset: null },
 );
 
 const emit = defineEmits<{
@@ -1485,9 +1500,61 @@ const rollupLineFor = (layerId: string, geoId: string): string => {
   });
 };
 
+/**
+ * DP-A9.5: move Mapbox's control corner so an open rail cannot cover it.
+ *
+ * Gated on the CORNER ELEMENT's presence, not on `isStyleLoaded()` — the
+ * lesson of 2660bb1 and 5dae19a. mapbox-gl creates `.mapboxgl-ctrl-bottom-
+ * right` when the first control is added there, which happens in
+ * `onMounted`; the style has nothing to do with it, and waiting for the
+ * style would mean an inset that sometimes silently never applied.
+ */
+const applyControlInset = (): void => {
+  const container = map.value?.getContainer?.();
+  if (!container) return;
+  const corner = container.querySelector<HTMLElement>(".mapboxgl-ctrl-bottom-right");
+  if (!corner) return;
+  const inset = props.controlInset;
+  corner.style.right = inset?.right ? `${inset.right}px` : "";
+  corner.style.bottom = inset?.bottom ? `${inset.bottom}px` : "";
+};
+
+watch(() => props.controlInset, applyControlInset, { deep: true });
+
+/**
+ * The hover tooltip is built as an HTML string (it predates everything else
+ * in here), so anything interpolated into it that came from a dataset — a
+ * layer's name, a county's name — is escaped. Cheap, and it keeps a library
+ * dataset called `Hospitals <2010` from writing markup into the page.
+ */
+const escapeHtml = (text: string): string =>
+  String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
 // ========== the hover tooltip ==========
+/**
+ * DP-A9.8: this runs once per canvas.
+ *
+ * It was called twice — from `onMounted` and again from the map's `load`
+ * handler — and each call built its OWN `mapboxgl.Popup` and attached its
+ * own `mousemove` listener to `county-choropleth`. Both fired on every
+ * hover, both added a popup at the same coordinate, and the reader got two
+ * identical tooltips stacked on one county. The second call was not
+ * redundant insurance; it was the bug.
+ *
+ * Idempotent rather than one-call-deleted, deliberately: both call sites are
+ * right to ask (the layer-scoped listener may be attached before the layer
+ * exists, which mapbox-gl allows), and a guard here cannot be undone by a
+ * future third caller.
+ */
+let tooltipAttached = false;
+
 const addTooltip = () => {
-  if (!map.value) return;
+  if (!map.value || tooltipAttached) return;
+  tooltipAttached = true;
 
   const tooltip = new mapboxgl.Popup({
     closeButton: false,
@@ -1527,64 +1594,15 @@ const addTooltip = () => {
       // Rendered county features always carry properties; `!` matches the
       // pre-existing runtime assumption (would have thrown on null before).
       const countyId = feature.properties!.GEOID;
-      const countyName = feature.properties!.NAME;
-
-      // Use FIPS for state name
-      const stateFIPS = countyId.substring(0, 2);
-      const fipsToState: { [key: string]: string } = {
-        "01": "Alabama",
-        "02": "Alaska",
-        "04": "Arizona",
-        "05": "Arkansas",
-        "06": "California",
-        "08": "Colorado",
-        "09": "Connecticut",
-        "10": "Delaware",
-        "11": "District of Columbia",
-        "12": "Florida",
-        "13": "Georgia",
-        "15": "Hawaii",
-        "16": "Idaho",
-        "17": "Illinois",
-        "18": "Indiana",
-        "19": "Iowa",
-        "20": "Kansas",
-        "21": "Kentucky",
-        "22": "Louisiana",
-        "23": "Maine",
-        "24": "Maryland",
-        "25": "Massachusetts",
-        "26": "Michigan",
-        "27": "Minnesota",
-        "28": "Mississippi",
-        "29": "Missouri",
-        "30": "Montana",
-        "31": "Nebraska",
-        "32": "Nevada",
-        "33": "New Hampshire",
-        "34": "New Jersey",
-        "35": "New Mexico",
-        "36": "New York",
-        "37": "North Carolina",
-        "38": "North Dakota",
-        "39": "Ohio",
-        "40": "Oklahoma",
-        "41": "Oregon",
-        "42": "Pennsylvania",
-        "44": "Rhode Island",
-        "45": "South Carolina",
-        "46": "South Dakota",
-        "47": "Tennessee",
-        "48": "Texas",
-        "49": "Utah",
-        "50": "Vermont",
-        "51": "Virginia",
-        "53": "Washington",
-        "54": "West Virginia",
-        "55": "Wisconsin",
-        "56": "Wyoming",
-      };
-      const stateName = fipsToState[stateFIPS] || "Unknown State";
+      /**
+       * DP-A9.1: through the one label owner.
+       *
+       * This read the polygon's bare `NAME` — "Livingston", never
+       * "Livingston Parish" — and resolved the state through a fifth
+       * hand-typed FIPS table that stopped at Wyoming, so hovering a Puerto
+       * Rico municipio (which the map does draw) read "Unknown State".
+       */
+      const countyLabel = props.layers.countyLabel(countyId);
 
       // Add debugging for demographic data linking
       debugLog("County data lookup:", {
@@ -1710,18 +1728,22 @@ const addTooltip = () => {
           // "no data": blank is not zero (Nick, 2026-12-09).
           const rollupLine = rollupLineFor(layerId, countyId);
           if (rollupLine) {
-            activeLayersHTML += `<p style="margin: 4px 0;" data-rollup="${layerId}">${rollupLine}</p>`;
+            // DP-A9.7: labelled like its siblings. A roll-up's line read
+            // "1.0 per 10,000 residents · show them" with nothing saying
+            // *what* there was one of — the one row in the tooltip with no
+            // name on it.
+            activeLayersHTML += `<p style="margin: 4px 0;" data-rollup="${layerId}"><strong>${escapeHtml(getLayerName(layerId))}:</strong> ${rollupLine}</p>`;
             return;
           }
           const name = getLayerName(layerId);
           const value = getLayerValue(layerId);
-          activeLayersHTML += `<p style="margin: 4px 0;"><strong>${name}:</strong> ${value}</p>`;
+          activeLayersHTML += `<p style="margin: 4px 0;"><strong>${escapeHtml(name)}:</strong> ${value}</p>`;
         });
         activeLayersHTML += '</div>';
       }
 
       const tooltipContent = `
-        <h3>${countyName}, ${stateName}</h3>
+        <h3>${escapeHtml(countyLabel)}</h3>
         ${combinedScoreHTML}
         ${activeLayersHTML}
         <p>Total Population: ${countyDiversityData?.totalPopulation ? countyDiversityData.totalPopulation.toLocaleString() : "?"}</p>
@@ -1845,7 +1867,7 @@ const attachPointHandlers = (layer: InternalFeatureLayer, m: mapboxgl.Map) => {
     pointPopup?.remove();
     pointPopup = new mapboxgl.Popup({ closeButton: true, maxWidth: "320px" })
       .setLngLat(coords)
-      .setDOMContent(popupContent(feature.properties ?? {}, layer, countyRollupAction(layer, feature.properties ?? {})))
+      .setDOMContent(popupContent(feature.properties ?? {}, layer, countyPopupActions(layer, feature.properties ?? {})))
       .addTo(m);
     // Highlight the matching row in the entity rail (P5-28). Rendered
     // features carry tile-quantized coordinates, so match by label and
@@ -2085,7 +2107,7 @@ const focusEntity = (target: EntityRef) => {
   pointPopup?.remove();
   pointPopup = new mapboxgl.Popup({ closeButton: true, maxWidth: "320px" })
     .setLngLat(anchor)
-    .setDOMContent(popupContent(feature.properties ?? {}, layer, countyRollupAction(layer, feature.properties ?? {})))
+    .setDOMContent(popupContent(feature.properties ?? {}, layer, countyPopupActions(layer, feature.properties ?? {})))
     .addTo(map.value);
 };
 
@@ -2104,12 +2126,18 @@ type PopupLayer = {
   name: string;
   popupFields: string[];
   detailFields?: string[];
+  /** DP-A9.10: `buildFeaturePopup` titles a LINE differently from a point or
+   *  a state — a line's label is its voltage, not its name. */
+  geometry?: string;
 };
 
-/** RU-3: one more thing a popup can offer — the reverse link to the county
- *  view. A label and what pressing it does, so the DOM here stays dumb. */
+/** RU-3: one more thing a popup can offer — a control that changes what this
+ *  map draws. A label and what pressing it does, so the DOM here stays dumb.
+ *  DP-A9.9 makes it a LIST: the drill-through and the reverse link are two
+ *  different acts and were sharing one button. */
 interface PopupAction {
   label: string;
+  testid: string;
   run: () => void;
 }
 
@@ -2119,18 +2147,17 @@ interface PopupAction {
 const popupContent = (
   properties: Record<string, unknown>,
   layer: PopupLayer,
-  action?: PopupAction | null,
+  actions: PopupAction[] = [],
 ): HTMLElement => {
-  const label = String(properties._label ?? "");
-  const el = buildFeaturePopup(properties, layer, label ? recordUrl(layer.slug, label) : undefined);
-  if (action) {
+  const el = buildFeaturePopup(properties, layer, recordHrefFor(layer, properties));
+  for (const action of actions) {
     // A button, not a link: it changes what this map is drawing and goes
     // nowhere. Inserted before the layer footer so the popup still ends with
     // what layer it belongs to.
     const button = document.createElement("button");
     button.type = "button";
     button.className = "popup-rollup";
-    button.dataset.testid = "popup-county-rollup";
+    button.dataset.testid = action.testid;
     button.textContent = action.label;
     button.addEventListener("click", action.run);
     el.insertBefore(button, el.querySelector(".popup-layer"));
@@ -2145,31 +2172,92 @@ const popupContent = (
 };
 
 /**
- * RU-3's reverse link: "all 14 in Shelby County, TN".
+ * DP-A10: "Open record →" names the ROW, not a search for its label.
  *
- * Offered only when there is somewhere to go — a point that was placed in a
- * county (`_geoid`), on a layer the server publishes a roll-up for. The COUNT
- * is used if it is already loaded and left out of the words if it is not: a
- * popup may not issue a request, and "all in Shelby County, TN" is still the
- * way to the county view.
+ * The link was `/library/<slug>?tab=data&q=<label>` — a text search over the
+ * dataset, which lands on a filtered table and finds the wrong row whenever
+ * two records share a name. The server already stamps `_key` on every
+ * feature (the dataset's declared row-key column), and `DatasetView` already
+ * reads `?row=<key>` and opens that one row's drawer — fetching it directly
+ * when it is not on the current page. So the precise link existed on both
+ * ends and the popup was the only thing still guessing.
+ *
+ * Falls back to the label search when a dataset declares no row key: a
+ * search that finds the row is better than no link at all.
  */
-const countyRollupAction = (
+const recordHrefFor = (layer: PopupLayer, properties: Record<string, unknown>): string | undefined => {
+  const key = String(properties._key ?? "").trim();
+  if (key) return rowUrl(layer.slug, key);
+  const label = String(properties._label ?? "").trim();
+  return label ? recordUrl(layer.slug, label) : undefined;
+};
+
+/**
+ * How many of this layer's points are in one county (DP-A9.9).
+ *
+ * The count measure first — it is the server's own number and it covers
+ * counties whose points are not in view. Failing that, the features this
+ * canvas has already loaded, which all carry `_geoid` (RU-3 stamps it so
+ * narrowing an overlay is a lookup). That second path is why the popup now
+ * says "all 14 in Fulton County, GA" rather than "all in Fulton County, GA":
+ * the count measure is only loaded once somebody has drawn the county view,
+ * so on the points view — the one the popup is opened from — it never was.
+ */
+const pointsInCounty = (layerId: string, geoId: string): number | null => {
+  const measured = internalLayerValues.value[countMeasureId(layerId)]?.[geoId];
+  if (typeof measured === "number" && Number.isFinite(measured)) return measured;
+  const features = internalFeatureData.value[layerId]?.features;
+  if (!features) return null;
+  let n = 0;
+  for (const feature of features) {
+    if (String(feature.properties?.[GEOID_PROPERTY] ?? "") === geoId) n++;
+  }
+  return n;
+};
+
+/**
+ * The two county controls a point's popup offers (DP-A9.9).
+ *
+ * `all 14 in Fulton County, GA` is the DRILL-THROUGH: it keeps the dots and
+ * narrows them to that county, with the chip beside the legend saying so and
+ * offering the way out. It used to call `showCountyRollup`, which took the
+ * dots away and replaced them with a choropleth — so the one control a
+ * reader would press to see *the rest of these points* was the control that
+ * deleted them. The flip to the county view is still worth offering; it is
+ * now its own labelled button, which is what it always should have been.
+ *
+ * Offered only where there is somewhere to go: a point that was placed in a
+ * county (`_geoid`), on a layer the server publishes a roll-up for.
+ */
+const countyPopupActions = (
   layer: InternalFeatureLayer,
   properties: Record<string, unknown>,
-): PopupAction | null => {
-  if (layer.geometry !== "point") return null;
-  const geoId = String(properties._geoid ?? "");
-  if (!geoId) return null;
-  if (!internalLayers.value.some((def) => def.parent === layer.id && isRollupMeasure(def))) return null;
-  const count = internalLayerValues.value[countMeasureId(layer.id)]?.[geoId];
-  return {
-    label: allInCountyLabel(count, props.layers.countyLabel(geoId)),
-    run: () => {
-      props.layers.showCountyRollup(layer.id);
-      outlineCounty(geoId);
-      pointPopup?.remove();
+): PopupAction[] => {
+  if (layer.geometry !== "point") return [];
+  const geoId = String(properties[GEOID_PROPERTY] ?? "");
+  if (!geoId) return [];
+  if (!internalLayers.value.some((def) => def.parent === layer.id && isRollupMeasure(def))) return [];
+  const countyLabel = props.layers.countyLabel(geoId);
+  return [
+    {
+      label: allInCountyLabel(pointsInCounty(layer.id, geoId), countyLabel),
+      testid: "popup-county-points",
+      run: () => {
+        props.layers.showPointsInCounty(layer.id, geoId);
+        outlineCounty(geoId);
+        pointPopup?.remove();
+      },
     },
-  };
+    {
+      label: "By county",
+      testid: "popup-county-rollup",
+      run: () => {
+        props.layers.showCountyRollup(layer.id);
+        outlineCounty(geoId);
+        pointPopup?.remove();
+      },
+    },
+  ];
 };
 
 
@@ -2579,6 +2667,9 @@ onMounted(async () => {
 
   // Add zoom and rotation controls to the map in the bottom-right corner
   map.value!.addControl(new mapboxgl.NavigationControl(), "bottom-right");
+  // DP-A9.5: the corner exists as of the line above, so this is the first
+  // moment an inset can be applied — and the host may already have one set.
+  applyControlInset();
 
   addTooltip();
 });

@@ -8,13 +8,23 @@ import { ref } from 'vue'
 vi.mock('@/components/Map.vue', () => ({ default: { name: 'MapStub', template: '<div class="map-stub" />' } }))
 
 const userRef = ref<{ username: string; role: 'admin' | 'internal' } | null>(null)
+/**
+ * DP-A9.11: has `/api/me` answered?
+ *
+ * The header renders a neutral placeholder until it has, because
+ * `internalUser === null` means both "logged out" and "not asked yet" and
+ * the nav used to read it as the first — flashing "Log in" on every cold
+ * load of a signed-in session. Default true here: all but one test in this
+ * file is about a session that has already been decided.
+ */
+const authSettled = ref(true)
 const logoutInternal = vi.fn(async () => {
   userRef.value = null
 })
 // `registerLogoutHook` is a module-level side effect of lib/compare (which the
 // Menu sheet reads the shortlist badge from), so the mock has to offer it.
 vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ internalUser: userRef, logoutInternal }),
+  useAuth: () => ({ internalUser: userRef, internalAuthSettled: authSettled, logoutInternal }),
   registerLogoutHook: () => {},
 }))
 
@@ -130,6 +140,7 @@ beforeEach(() => {
   resetBodyScrollLock()
   shortlist.value = []
   userRef.value = null
+  authSettled.value = true
   setViewportWidth(375)
 })
 
@@ -732,5 +743,44 @@ describe('App — the chrome height an expanded pane is fixed under (MW-1)', () 
     // the stylesheet itself, because jsdom resolves no cascade.
     const base = readFileSync(resolve(process.cwd(), 'src/assets/base.css'), 'utf8')
     expect(base).toMatch(/--blo-chrome-height:\s*0px/)
+  })
+})
+
+/**
+ * DP-A9.11 — no "Log in" flash.
+ *
+ * `internalUser` is null at module load and null for a logged-out reader,
+ * and the nav read both as the second — so a signed-in reader saw "Log in"
+ * for as long as `GET /api/me` took (about two seconds on the walkthrough)
+ * before it became their username. The fix is a third state, and the test is
+ * that the nav claims nothing while it is in it.
+ */
+describe('App header (DP-A9.11 auth state)', () => {
+  it('claims nothing about the session until /api/me has answered', async () => {
+    authSettled.value = false
+    const w = await mountApp()
+    expect(w.find('[data-testid="nav-auth-pending"]').exists()).toBe(true)
+    expect(w.get('nav').text()).not.toContain('Log in')
+    // And nothing a keyboard can land on, since it is about to change.
+    expect(w.get('nav').findAll('a').some(a => a.attributes('href') === '/login')).toBe(false)
+  })
+
+  it('offers Log in once the answer is "nobody"', async () => {
+    authSettled.value = false
+    const w = await mountApp()
+    authSettled.value = true
+    await flushPromises()
+    expect(w.find('[data-testid="nav-auth-pending"]').exists()).toBe(false)
+    expect(w.get('nav').text()).toContain('Log in')
+  })
+
+  it('goes straight to the username when the answer is a user', async () => {
+    authSettled.value = false
+    const w = await mountApp()
+    userRef.value = { username: 'nick', role: 'internal' }
+    authSettled.value = true
+    await flushPromises()
+    expect(w.get('nav').text()).toContain('nick')
+    expect(w.get('nav').text()).not.toContain('Log in')
   })
 })

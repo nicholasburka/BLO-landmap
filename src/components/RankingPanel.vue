@@ -59,7 +59,7 @@
         <button
           v-if="displayedCounties.length > 0"
           class="walk-through-btn"
-          @click="$emit('start-walkthrough')"
+          @click="$emit('start-walkthrough', displayedCounties.map(c => c.geoId))"
           title="Step through results with Next/Previous"
         >Walk through</button>
       </div>
@@ -85,7 +85,7 @@
           </span>
         </div>
         <div v-if="displayedCounties.length === 0" class="ranking-empty">
-          {{ filterPills.length > 0 ? 'No counties match the filters' : 'No counties match' }}
+          {{ hasNarrowing ? 'No counties match the filters' : 'No counties match' }}
         </div>
       </div>
     </div>
@@ -95,8 +95,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type { CountyScore, ScoringFilter } from '@/types/mapTypes'
-import { FIPS_TO_STATE } from '@/config/stateFips'
+import { FIPS_TO_STATE, getStateNameFromFips } from '@/config/stateFips'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
+// DP-A9.1: one state table, not a third hand-typed copy of it.
+import { stateAbbrForGeoId } from '@/lib/countyNames'
+// DP-A9.2: and one rule for which rows are on screen, shared with the
+// walkthrough this panel launches — the two used to disagree by 3,151 rows.
+import { effectiveRankingLimit, rankingMatches, rankingRows } from '@/lib/countyRanking'
 
 interface CountyDisplay {
   geoId: string
@@ -139,7 +144,15 @@ const emit = defineEmits<{
   'select-county': [geoId: string]
   'update:selectedState': [value: string]
   'clear-filters': []
-  'start-walkthrough': []
+  /**
+   * DP-A9.2: the GEOIDs on screen, in the order they are drawn.
+   *
+   * The panel said "Showing 20 of 82 matching counties" and the walkthrough
+   * it launched said "1 of 3233", because the host walked the unfiltered
+   * ranking. The panel is the thing that knows what it is showing — the
+   * state dropdown, the limit, Top vs Bottom — so it says.
+   */
+  'start-walkthrough': [geoIds: string[]]
 }>()
 
 /** Short, terse filter pill text: "pct_Black > 30" */
@@ -169,94 +182,59 @@ const stateList = computed(() => {
   return Object.values(FIPS_TO_STATE).sort()
 })
 
-/** Get state name from the first 2 digits of GEOID */
-const getStateName = (geoId: string): string => {
-  const fips = geoId.substring(0, 2)
-  return FIPS_TO_STATE[fips] || 'Unknown'
-}
+/** The state's name, from the GEOID's FIPS prefix. One table
+ *  (`config/stateFips`), territories included. */
+const getStateName = (geoId: string): string => getStateNameFromFips(geoId.substring(0, 2))
 
-/** Get abbreviated state (first 2 chars or known abbreviation) */
-const getStateAbbr = (stateName: string): string => {
-  // Common abbreviations
-  const abbrs: Record<string, string> = {
-    'Alabama': 'AL', 'Alaska': 'AK', 'Arizona': 'AZ', 'Arkansas': 'AR',
-    'California': 'CA', 'Colorado': 'CO', 'Connecticut': 'CT', 'Delaware': 'DE',
-    'District of Columbia': 'DC', 'Florida': 'FL', 'Georgia': 'GA', 'Hawaii': 'HI',
-    'Idaho': 'ID', 'Illinois': 'IL', 'Indiana': 'IN', 'Iowa': 'IA',
-    'Kansas': 'KS', 'Kentucky': 'KY', 'Louisiana': 'LA', 'Maine': 'ME',
-    'Maryland': 'MD', 'Massachusetts': 'MA', 'Michigan': 'MI', 'Minnesota': 'MN',
-    'Mississippi': 'MS', 'Missouri': 'MO', 'Montana': 'MT', 'Nebraska': 'NE',
-    'Nevada': 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM',
-    'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND', 'Ohio': 'OH',
-    'Oklahoma': 'OK', 'Oregon': 'OR', 'Pennsylvania': 'PA', 'Rhode Island': 'RI',
-    'South Carolina': 'SC', 'South Dakota': 'SD', 'Tennessee': 'TN', 'Texas': 'TX',
-    'Utah': 'UT', 'Vermont': 'VT', 'Virginia': 'VA', 'Washington': 'WA',
-    'West Virginia': 'WV', 'Wisconsin': 'WI', 'Wyoming': 'WY',
-    // US territories
-    'American Samoa': 'AS', 'Guam': 'GU', 'Northern Mariana Islands': 'MP',
-    'Puerto Rico': 'PR', 'U.S. Virgin Islands': 'VI',
-  }
-  return abbrs[stateName] || stateName.substring(0, 2).toUpperCase()
-}
+/** How many rows this panel shows — `lib/countyRanking` owns the rule. */
+const effectiveLimit = computed(() => effectiveRankingLimit(props.displayLimit))
 
-/** Effective limit: LLM-specified limit, capped at 50. Defaults to 20 when not set. */
-const effectiveLimit = computed(() => {
-  const raw = props.displayLimit
-  if (typeof raw === 'number' && raw > 0) return Math.min(50, raw)
-  return 20
-})
+/** The filter this panel applies, as the shared rule takes it. */
+const rankingFilter = computed(() => ({
+  stateFilter: selectedState.value,
+  regionStates: props.regionStates ?? [],
+}))
 
-/** Ranked counties that pass the state filter (before slicing by limit).
- *  Two parallel axes:
- *   - selectedState: dropdown single-select, direct user pick
- *   - regionStates:  chat-driven multi-state region (Phase 4g)
- *  When regionStates is non-empty it takes precedence; the chat already
- *  cleared the dropdown when it set the region (see Map.vue
- *  applyQueryState) so this branch should only fire from chat-set state. */
-const stateFilteredCounties = computed(() => {
-  let filtered = props.rankedCounties.filter(c => c.score !== null)
-  if (props.regionStates && props.regionStates.length > 0) {
-    const region = new Set(props.regionStates.map(s => s.toUpperCase()))
-    filtered = filtered.filter(c => {
-      const name = getStateName(c.geoId)
-      return region.has(getStateAbbr(name).toUpperCase())
-    })
-  } else if (selectedState.value) {
-    const filter = selectedState.value.toUpperCase()
-    filtered = filtered.filter(c => {
-      const name = getStateName(c.geoId)
-      return name.toUpperCase() === filter || getStateAbbr(name) === filter
-    })
-  }
-  return filtered
-})
+/** Ranked counties that pass the state filter, before the limit — the
+ *  denominator in "20 of 82". */
+const stateFilteredCounties = computed(() => rankingMatches(props.rankedCounties, rankingFilter.value))
+
+/** The rows actually drawn, through the same function the walkthrough uses. */
+const visibleCounties = computed(() =>
+  rankingRows(props.rankedCounties, {
+    ...rankingFilter.value,
+    limit: props.displayLimit,
+    bottom: showBottom.value,
+  }),
+)
 
 const displayedCounties = computed<CountyDisplay[]>(() => {
-  const filtered = stateFilteredCounties.value
-
-  // Sort: top (descending) or bottom (ascending)
-  const sorted = showBottom.value
-    ? [...filtered].sort((a, b) => (a.score as number) - (b.score as number))
-    : filtered // already sorted descending from rankedCounties
-
-  const sliced = sorted.slice(0, effectiveLimit.value)
-
-  return sliced.map((c, i) => ({
+  const total = stateFilteredCounties.value.length
+  return visibleCounties.value.map((c, i) => ({
     geoId: c.geoId,
     name: props.getCountyName(c.geoId),
     state: getStateName(c.geoId),
-    stateAbbr: getStateAbbr(getStateName(c.geoId)),
+    stateAbbr: stateAbbrForGeoId(c.geoId),
     score: (c.score as number).toFixed(1),
-    displayRank: showBottom.value ? filtered.length - i : i + 1,
+    displayRank: showBottom.value ? total - i : i + 1,
   }))
 })
+
+/**
+ * Is anything narrowing the list — a threshold filter, the dropdown, or the
+ * chat's region? One answer, read by the count line and by the empty state,
+ * which used to disagree: picking a state you have no counties in said "No
+ * counties match" while the line above it called them "matching counties".
+ */
+const hasNarrowing = computed(() =>
+  filterPills.value.length > 0 || !!selectedState.value || (props.regionStates?.length ?? 0) > 0,
+)
 
 /** Human-readable count: "Showing 5 of 42 matching counties" with filter awareness */
 const countLabel = computed(() => {
   const shown = displayedCounties.value.length
   const total = stateFilteredCounties.value.length
-  const hasFilters = filterPills.value.length > 0 || !!selectedState.value || (props.regionStates?.length ?? 0) > 0
-  const noun = hasFilters ? 'matching counties' : 'counties'
+  const noun = hasNarrowing.value ? 'matching counties' : 'counties'
   if (shown === total) return `Showing ${shown} ${noun}`
   return `Showing ${shown} of ${total} ${noun}`
 })

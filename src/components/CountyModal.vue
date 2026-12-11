@@ -69,10 +69,47 @@
         </RouterLink>
       </div>
 
+      <!-- DP-A9.3: WHAT THE READER TURNED ON, first and in their own terms.
+           This panel used to open with a fixed 26-measure public set and the
+           precomputed 5-point index — so a reader who had switched on
+           broadband and hospitals, weighted them, and clicked "View full
+           details" was shown neither, and was given a different score for
+           the same county than the rail they pressed the button in. The
+           rows and the score below come from the rail's own sources
+           (`walkthroughStats`, `walkthroughScore`), so the two cannot
+           disagree. The public set keeps its place underneath, which is
+           what makes this panel worth opening at all. -->
+      <div v-if="activeStats.length > 0" class="active-section" data-testid="modal-active">
+        <div class="score-header">
+          <h3 class="section-title inline">{{ activeScoreLabel }}</h3>
+          <span v-if="score != null" class="score-value" data-testid="modal-active-score">
+            {{ score.toFixed(scoreScale === 5 ? 2 : 1) }} of {{ scoreScale }}
+          </span>
+        </div>
+        <p v-if="scoreRank" class="active-rank" data-testid="modal-active-rank">
+          rank {{ scoreRank.rank.toLocaleString() }} of {{ scoreRank.total.toLocaleString() }}
+        </p>
+        <table class="county-stats-table compact">
+          <tr v-for="stat in activeStats" :key="stat.layerId" data-testid="modal-active-row">
+            <td class="label">{{ stat.name }}:</td>
+            <td class="value">
+              {{ stat.value }}
+              <RouterLink
+                v-if="stat.sourceHref"
+                class="active-source"
+                :to="stat.sourceHref"
+              >{{ stat.sourceLabel || 'About this data' }} →</RouterLink>
+            </td>
+          </tr>
+        </table>
+      </div>
+
       <!-- BLO Livability Index Section -->
       <div v-if="hasBLOV2Data" class="blo-v2-section">
         <div class="score-header">
-          <h3 class="section-title inline">BLO Livability Index:</h3>
+          <h3 class="section-title inline">
+            {{ activeStats.length > 0 ? 'Every public measure' : 'BLO Livability Index' }}:
+          </h3>
           <span class="score-value">{{ formatBLOScoreV2 }}</span>
           <span v-html="getBLOScoreDiff"></span>
         </div>
@@ -166,7 +203,7 @@
         </table>
       </div>
 
-      <p v-else>No data available for this county</p>
+      <p v-else-if="activeStats.length === 0">No data available for this county</p>
     </div>
   </div>
 </template>
@@ -198,6 +235,9 @@ interface Props {
   diversityData?: CountyDiversityData
   contaminationData?: ContaminationData | number
   lifeExpectancy?: number
+  /** The legacy precomputed 5-point composite. Still accepted because hosts
+   *  pass it, but nothing here renders it any more (DP-A9.3): the score this
+   *  panel shows is the one the rail shows. */
   combinedScore?: CombinedScoreData
   combinedScoreV2?: BLOScoreV2Data
   economicData?: EconomicData
@@ -212,6 +252,28 @@ interface Props {
    *  the modal — reposition center-left so the modal doesn't sit on top
    *  of it. */
   coRail?: boolean
+  /**
+   * DP-A9.3: the layers the reader actually has on, exactly as the rail
+   * shows them — same rows, same formatting, same source links.
+   *
+   * Empty (the default) renders the panel this component has always been,
+   * so a host that has nothing to say about the active query is unchanged.
+   */
+  activeStats?: {
+    layerId: string
+    name: string
+    value: string
+    delta?: 'good' | 'bad' | 'neutral'
+    tooltip?: string
+    sourceHref?: string
+    sourceLabel?: string
+  }[]
+  /** DP-A9.3: the score the RAIL is showing, on the rail's own scale —
+   *  never a second one computed here. */
+  score?: number | null
+  scoreScale?: 5 | 100
+  scoreLabel?: string
+  scoreRank?: { rank: number; total: number } | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -219,6 +281,18 @@ const props = withDefaults(defineProps<Props>(), {
   walkthroughIndex: 0,
   walkthroughTotal: 0,
   coRail: false,
+  activeStats: () => [],
+  score: null,
+  scoreScale: 100,
+  scoreLabel: '',
+  scoreRank: null,
+})
+
+/** DP-A9.3: the rail's own wording for the score, so the two panels name the
+ *  same number the same way. */
+const activeScoreLabel = computed(() => {
+  if (props.scoreLabel) return `${props.scoreLabel}:`
+  return props.scoreScale === 5 ? 'BLO Livability Index:' : 'Match score:'
 })
 
 const emit = defineEmits<{
@@ -298,22 +372,6 @@ const isDesktopView = computed(() => window.innerWidth > 768)
 const stateName = computed(() => {
   const stateFIPS = props.countyId.substring(0, 2)
   return getStateNameFromFips(stateFIPS)
-})
-
-const hasData = computed(() => !!props.diversityData)
-
-const formatCombinedScore = computed(() => {
-  if (props.combinedScore?.combinedScore != null) {
-    return `${props.combinedScore.combinedScore.toFixed(2)} of 5.0`
-  }
-  return '?'
-})
-
-const formatRank = computed(() => {
-  if (props.combinedScore?.rankScore != null) {
-    return `${props.combinedScore.rankScore} of 3244`
-  }
-  return '?'
 })
 
 const formatPopulation = computed(() => {
@@ -555,6 +613,31 @@ const getBlackProgressIndexDiff = computed(() => {
 </script>
 
 <style scoped>
+/* DP-A9.3: the reader's own layers, above the public set. */
+.active-section {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--blo-cream-divider, #e0d9ca);
+}
+.active-rank {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  color: var(--blo-stone, #6b6560);
+  font-feature-settings: "tnum";
+}
+.active-source {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--blo-green-deep, #1f7a2e);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.active-source:hover,
+.active-source:focus-visible {
+  text-decoration: underline;
+}
+
 /* P5-55 shortlist row — same visual language as the knowledge base's
    pill buttons, so it reads as part of the same product. */
 .shortlist-row {

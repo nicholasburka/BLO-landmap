@@ -96,16 +96,24 @@
             'rail-stat--expanded': expandedStatId === stat.layerId,
           }"
           :title="stat.tooltip || stat.name"
-          @click="stat.tooltip ? toggleStatTooltip(stat.layerId) : null"
         >
           <div class="rail-stat-row">
             <span class="rail-stat-label">
               {{ stat.name }}
-              <span
+              <!-- DP-A9.4: a real button, not an `aria-hidden` span with the
+                   source hidden in a `title=`. The provenance of a rate like
+                   "100% Black homeownership" is the whole of whether the
+                   number means anything, and it was reachable by hover
+                   alone — so a keyboard, a phone and a screen reader all got
+                   nothing at all. -->
+              <button
                 v-if="stat.tooltip"
+                type="button"
                 class="rail-stat-info"
-                aria-hidden="true"
-              >ⓘ</span>
+                :aria-expanded="expandedStatId === stat.layerId"
+                :aria-label="`About ${stat.name}`"
+                @click.stop="toggleStatTooltip(stat.layerId)"
+              >ⓘ</button>
             </span>
             <span class="rail-stat-value">
               <span v-if="stat.delta === 'good' || stat.delta === 'bad'" class="rail-stat-pip" aria-hidden="true"></span>
@@ -115,7 +123,16 @@
           <p
             v-if="stat.tooltip && expandedStatId === stat.layerId"
             class="rail-stat-tooltip"
-          >{{ stat.tooltip }}</p>
+          >
+            {{ stat.tooltip }}
+            <!-- DP-A9.4: and the way to the dataset itself. -->
+            <RouterLink
+              v-if="stat.sourceHref"
+              class="rail-stat-source"
+              data-testid="rail-stat-source"
+              :to="stat.sourceHref"
+            >{{ stat.sourceLabel || 'About this data' }} →</RouterLink>
+          </p>
         </li>
       </ul>
 
@@ -354,7 +371,23 @@ const props = defineProps<{
   countyName: string
   stateName: string
   score: number | null
-  stats: { layerId: string; name: string; value: string; delta?: 'good' | 'bad' | 'neutral'; tooltip?: string }[]
+  /**
+   * One row per measure. `tooltip` is the description and the provenance
+   * line; `sourceHref`/`sourceLabel` (DP-A9.4) are the dataset's own page —
+   * the library entry for a held dataset, the public layer page for a
+   * registry one — so "where did this number come from" is a link a reader
+   * can follow and a keyboard can reach, rather than a `title=` attribute on
+   * an `aria-hidden` glyph.
+   */
+  stats: {
+    layerId: string
+    name: string
+    value: string
+    delta?: 'good' | 'bad' | 'neutral'
+    tooltip?: string
+    sourceHref?: string
+    sourceLabel?: string
+  }[]
   /** Scale denominator for the score: 5 for BLO Livability (default and
    *  single-layer), 100 for the multi-layer custom composite. */
   scoreScale?: 5 | 100
@@ -443,6 +476,9 @@ const emit = defineEmits<{
 }>()
 
 import { computed, ref, watch, nextTick } from 'vue'
+// DP-A9.4: imported rather than relied on as a global, like `CountyModal`
+// does — a spec mounts this rail without the router plugin.
+import { RouterLink } from 'vue-router'
 const scoreScale = computed(() => props.scoreScale ?? 5)
 const scoreLabel = computed(() =>
   props.scoreLabel ?? (props.scoreScale === 100 ? 'Match score' : 'BLO Livability Index'),
@@ -952,6 +988,36 @@ function formatRank(n: number): string {
   align-items: baseline;
   gap: 5px;
 }
+/* DP-A9.4: the glyph is a button now, so it needs a button's reset — and a
+   focus ring, since reaching it by keyboard is the point. */
+.rail-stat-info {
+  font: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  line-height: 1;
+}
+.rail-stat-info:focus-visible {
+  outline: 2px solid var(--blo-green-deep, #1f7a2e);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* DP-A9.4: the link out to the dataset's own page, inside the expanded note. */
+.rail-stat-source {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: var(--blo-text-micro);
+  font-weight: 600;
+  color: var(--blo-green-deep, #1f7a2e);
+  text-decoration: none;
+}
+.rail-stat-source:hover,
+.rail-stat-source:focus-visible {
+  text-decoration: underline;
+}
+
 /* Tiny ⓘ glyph next to label — discoverability hint that the row has a
    tooltip with the dataset source. Faint by default; row hover lifts it
    to a readable opacity so it doesn't clutter the at-rest layout. */
