@@ -134,6 +134,12 @@ export const TOPICS: Topic[] = [
     suggestedTags: ['groundwater', 'wells', 'watershed', 'wetlands', 'drinking-water'],
   },
   {
+    id: 'infrastructure',
+    label: 'Infrastructure',
+    description: 'Power, grid, broadband, utilities and what the public builds.',
+    suggestedTags: ['energy', 'grid', 'broadband', 'utilities', 'interconnection', 'transmission'],
+  },
+  {
     id: 'hazards',
     label: 'Hazards',
     description: 'Flood, fire, storm and the other things that can go wrong.',
