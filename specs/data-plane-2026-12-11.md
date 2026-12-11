@@ -53,13 +53,16 @@ blank is not zero; Go / Show / Write control grammar.
   purpose and whatItAnswers; duplicate check against published sets), unpublish,
   archive, restore, delete-draft (owner only, undo for a day); list = published
   + the caller's drafts; the catalog filters archived sets as it does datasets.
+  A draft is kept until its owner archives or deletes it — no expiry, no
+  combing (Nick, 2026-12-11); scratch is one rolling document per surface per
+  profile, overwritten in place, so nothing accumulates.
 - **DP-B2 Publish, Archive, Restore in the UI** on the set page as Write controls
   with their forms; Share copies the link and says who can see it.
 - **DP-B3 Your work.** The hub's first section: drafts and scratch newest-edit
-  first with status pill, holds, edited, verbs; stale chips at 30 days with a
-  count; Published sets for the team below; Recent analyses as today.
+  first with status pill, holds, edited, verbs; Published sets for the team
+  below; Recent analyses as today. No stale chips, no nudges to delete.
 - **DP-B4 Scratch per surface.** The public map and each pane keep one
-  auto-saved scratch per profile (seven days); the current-set bar reads
+  auto-saved scratch per profile, overwritten in place; the current-set bar reads
   "Scratch · 3 layers · Save as draft"; Show on map and a weighting update it.
 - **DP-B5 The current-set bar and Add to set.** Choosing a set (or Start a set
   from this) sets a profile preference; the bar shows on the finder, the
