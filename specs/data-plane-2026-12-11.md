@@ -115,6 +115,16 @@ DP-D3 stays open); "Add this county" to a set is deferred — a set has no
 places list yet; `WorkingSetWorkspace`'s `/?set=` link still carries no
 `from=`.
 
+## Phase B shipped 2026-12-11
+
+One commit after phase A (B1 current set, Add to set, scratch; B2 lifecycle
+controls, Your work, /sets, nav). Deviations: Your work sits on /analysis and
+/sets, not /kb (one table, not three); a draft has Open · Publish · Delete
+(Archive is for published sets); the twin line uses real counts; prefs refuse
+an unreadable set with 409 so a 404 still means "no route in this build";
+panes write a scratch but do not restore one (a pane is opened on something).
+Needs `railway up`: profile routes, lifecycle routes, chat tools.
+
 ## Tracks for phase A (2026-12-11), by file ownership
 
 1. Server + chat: DP-A1 (server half), DP-A8, DP-B1, DP-B8 — libraryWorkingSets,
