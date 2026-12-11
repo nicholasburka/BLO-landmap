@@ -4,8 +4,8 @@
  *
  * Both of the spec's axes, in one row with a divider between them:
  *
- *   Datasets · Docs · Analysis │ Search · Chat · New
- *   ──── the three RESOURCES ──┼──── the three FUNCTIONS ────
+ *   Datasets · Docs · Sets · Analysis │ Search · Chat · New
+ *   ──────── the RESOURCES ──────────┼──── the three FUNCTIONS ────
  *
  * The three nouns are what the library HOLDS; the three verbs are what you DO
  * with it. P6-5 put the verbs in the sitewide header beside Map and About,
@@ -13,6 +13,12 @@
  * they are the library's own top level, which is what Nick named on
  * 2026-10-03. The divider is what keeps them from reading as six of the same
  * thing; the order (browse, then do) is the order a person arrives in.
+ *
+ * **Sets joined the nouns in DP-B6.** A working set is a thing the library
+ * HOLDS, not a tool — `/sets/:slug` has been a set's own page since P11-2
+ * while the only list of them was a section partway down Analysis, so a set
+ * lit a tab that was not about it. Analysis keeps the saved views and the
+ * place reports; `/sets` and `/sets/:slug` light Sets.
  *
  * It replaces the eight-item strip (Overview · Ask · Check a place · Library ·
  * Pages · Map layers · Compare · Ideas), every item of which either lives here
@@ -34,8 +40,10 @@ const route = useRoute()
 const RESOURCES = [
   { to: '/datasets', label: 'Datasets', icon: 'datasets', match: /^\/(datasets|layers)(\/|$)/ },
   { to: '/docs', label: 'Docs', icon: 'docs', match: /^\/(docs|wiki)(\/|$)/ },
-  // A working set's own page is reached from Analysis, so it keeps Analysis lit.
-  { to: '/analysis', label: 'Analysis', icon: 'analysis', match: /^\/(analysis|place|compare|views|sets)(\/|$)/ },
+  // DP-B6: a set is a resource of its own, and its own page lights it. It used
+  // to light Analysis, which is a page about tools.
+  { to: '/sets', label: 'Sets', icon: 'sets', match: /^\/sets(\/|$)/ },
+  { to: '/analysis', label: 'Analysis', icon: 'analysis', match: /^\/(analysis|place|compare|views)(\/|$)/ },
 ] as const
 
 /** What you do with it. Single pages, so each marks itself exactly. */
@@ -142,7 +150,8 @@ const functions = computed(() => itemsFor(FUNCTIONS))
   border-radius: 999px;
 }
 
-/* P5-60: six items no longer fit on a phone, so the strip earns its rules —
+/* P5-60: six items no longer fit on a phone (seven since DP-B6), so the strip
+   earns its rules —
    it is what
    keeps a long label from widening the whole page, and they cost nothing.
    These overrides live here rather than in the shared sheet because a scoped
@@ -155,8 +164,8 @@ const functions = computed(() => itemsFor(FUNCTIONS))
     margin-bottom: 12px;
   }
 
-  /* Six items scroll where three fitted; the divider keeps its own margins so
-     the two groups stay distinguishable mid-scroll. */
+  /* Seven items scroll where three fitted; the divider keeps its own margins
+     so the two groups stay distinguishable mid-scroll. */
   .kb-nav-divider {
     flex: 0 0 auto;
     margin: 0 6px;

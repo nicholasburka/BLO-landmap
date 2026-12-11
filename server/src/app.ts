@@ -31,6 +31,7 @@ import libraryActivityRouter from './routes/libraryActivity.js'
 import wikiRouter from './routes/wiki.js'
 import viewsRouter from './routes/views.js'
 import workingSetsRouter from './routes/workingSets.js'
+import profileRouter from './routes/profile.js'
 import apiTokensRouter from './routes/apiTokens.js'
 import mcpRouter from './routes/mcp.js'
 import oauthRouter from './routes/oauth.js'
@@ -221,6 +222,9 @@ export function createApp(): express.Express {
   app.use(viewsRouter)
   // P7-1: working sets — the compound data object a saved view presents.
   app.use(workingSetsRouter)
+  // DP-B4/DP-B5: a reader's own prefs (which set they are working in) and
+  // their one rolling scratch map per surface. Per user, never per URL.
+  app.use(profileRouter)
 
   // Personal API tokens (P5-50) — minted from the account page with the
   // cookie session; a token can never mint another token.

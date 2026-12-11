@@ -72,6 +72,8 @@ import type { MapLayerState } from '@/composables/useMapState'
 import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
+import CurrentSetBar, { type StartFromThisPage } from '@/components/CurrentSetBar.vue'
+import AddToSetControl from '@/components/AddToSetControl.vue'
 import { useCurrentView } from '@/composables/useCurrentView'
 import { useAuth } from '@/composables/useAuth'
 import {
@@ -931,6 +933,26 @@ const pageOrigin = computed<MapOrigin>(() => ({ path: route.fullPath, title: sch
  *  here so a host that is not cannot inherit the overlay by copying this.) */
 const { internalUser } = useAuth()
 
+/**
+ * DP-B5: "Start a set from this page" — this dataset, and the layer it draws
+ * when it has one.
+ *
+ * Both, deliberately: a held dataset that draws is a member AND a layer, and
+ * a set that held the dataset without its layer would open on a blank map
+ * (which is DP-A1's adoption rule, from the other side — the server would
+ * adopt it anyway, and saying so here keeps the request honest).
+ */
+const startSetFromDataset = computed<StartFromThisPage | null>(() => {
+  const loaded = schema.value
+  if (!loaded) return null
+  const layerId = loaded.layer?.id
+  return {
+    name: loaded.entry.title,
+    datasets: [slug.value],
+    ...(layerId ? { layers: [layerId] } : {}),
+  }
+})
+
 const map = useShowOnMap({
   layers: () => (schema.value?.layer ? [schema.value.layer.id] : []),
   /**
@@ -1439,6 +1461,17 @@ function openRowHref(row: DatasetRow): string | null {
 
 <template>
   <div class="dataset-view" :class="{ embedded: props.embedded }">
+    <!-- DP-B5: which set this reader is working in. Standalone only — this
+         component is also mounted inside `LibraryEntryView`'s Data tab,
+         which already carries the page's one bar, and two bars on one page
+         would be two answers to one question. -->
+    <CurrentSetBar
+      v-if="!props.embedded"
+      class="dataset-set-bar"
+      testid="dataset-current-set"
+      :start-from="startSetFromDataset"
+    />
+
     <header class="dataset-header">
       <RouterLink v-if="!props.embedded" :to="`/library/${slug}`" class="back-link">← Entry</RouterLink>
 
@@ -1473,6 +1506,17 @@ function openRowHref(row: DatasetRow): string | null {
           >
             Show on map →
           </RouterLink>
+          <!-- DP-B5: into the set, from the dataset's own header. Standalone
+               only: embedded, the entry page's header is already the one
+               place this dataset is offered, and the row drawer below
+               carries the control for a reader who is deep in the table. -->
+          <AddToSetControl
+            v-if="!props.embedded"
+            class="dataset-add-to-set"
+            :datasets="[slug]"
+            :dataset-names="[schema.entry.title]"
+            testid="dataset-add-to-set"
+          />
         </div>
 
         <!-- P5-41: a plain-English question about THIS dataset. -->
@@ -1908,6 +1952,17 @@ function openRowHref(row: DatasetRow): string | null {
         >
           Open row
         </RouterLink>
+        <!-- DP-B5: the row drawer's own Add, for THIS ROW'S DATASET — which
+             is this page's dataset, because a dataset page is one table. A
+             reader who has drilled into a record is the most likely person
+             in the product to want it kept, and the page header is scrolled
+             away by the time they get here. -->
+        <AddToSetControl
+          class="drawer-add-to-set"
+          :datasets="[slug]"
+          :dataset-names="[schema.entry.title]"
+          testid="row-drawer-add-to-set"
+        />
       </div>
       <dl class="drawer-fields">
         <template v-for="c in contextColumns" :key="c.id">
@@ -1937,6 +1992,17 @@ function openRowHref(row: DatasetRow): string | null {
 .context-td {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* DP-B5: the bar is the page's first row, and brings no box of its own. */
+.dataset-set-bar {
+  margin: 0 0 8px;
+}
+
+/* Both Adds wrap with the controls they sit beside rather than stretching. */
+.dataset-add-to-set,
+.drawer-add-to-set {
+  flex: 0 0 auto;
 }
 
 .dataset-view {

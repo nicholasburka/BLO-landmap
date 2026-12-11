@@ -182,7 +182,24 @@ export interface WorkingSetFields {
   framing?: SetFraming | null
 }
 
-export async function createWorkingSet(input: { name: string } & WorkingSetFields): Promise<{ slug: string; name: string }> {
+/**
+ * What a creation answers with (DP-B1).
+ *
+ * `status` is `'draft'`: a set made from the browser is private until
+ * somebody publishes it. The share key rides along when the server minted
+ * one, so a reader can hand the draft to a colleague without publishing it.
+ */
+export interface CreatedWorkingSet {
+  slug: string
+  name: string
+  status?: WorkingSetStatus
+  shareKey?: string
+  shareHref?: string
+}
+
+export async function createWorkingSet(
+  input: { name: string; whatItAnswers?: string } & WorkingSetFields,
+): Promise<CreatedWorkingSet> {
   const res = await internalFetch('/api/working-sets', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -192,7 +209,7 @@ export async function createWorkingSet(input: { name: string } & WorkingSetField
   // A set is a catalog row: the landing, the browsers and ⌘K are stale until
   // they refetch (P5-89).
   invalidateCatalogCache()
-  return (await res.json()) as { slug: string; name: string }
+  return (await res.json()) as CreatedWorkingSet
 }
 
 /**
@@ -1237,4 +1254,556 @@ export function compositeTermLine(scale: CompositeScale, name = ''): string {
   const which = scale.direction === 'lower_better' ? 'lower is better' : 'higher is better'
   const span = `${Number(scale.min.toFixed(3)).toLocaleString()} to ${Number(scale.max.toFixed(3)).toLocaleString()}`
   return `${name || scale.layer} ×${scale.weight}, ${which}, over ${span}`
+}
+
+// ===========================================================================
+// DP-B2 / DP-B3 — the lifecycle, client half
+//
+// One block, at the end of the file on purpose: the routes below went in with
+// DP-B1 and this is everything the UI needs to drive them, so it can be read
+// (and merged) as one thing.
+//
+// Two rules hold across all of it:
+//
+//  - **Every lifecycle field is optional.** A server that has not grown them
+//    answers with the rows it always did, and a missing `status` must read as
+//    "published" rather than as "draft" — the list has returned published sets
+//    since P7-1, and guessing "draft" would hide the team's work behind a
+//    privacy label it never asked for.
+//  - **A refusal is a sentence.** The routes answer with one (`sendLifecycleError`
+//    in `server/src/routes/workingSets.ts`); these calls pass it through
+//    untouched rather than replacing it with "something went wrong". The one
+//    refusal that is NOT an error is the duplicate: it is an answer with a
+//    link in it, so `publishWorkingSet` returns it instead of throwing.
+// ===========================================================================
+
+/** Where a set stands (DP-B1). A draft is one person's; the other two are
+ *  the team's. */
+export type WorkingSetStatus = 'draft' | 'published' | 'archived'
+
+export const WORKING_SET_STATUSES: readonly WorkingSetStatus[] = ['draft', 'published', 'archived']
+
+/**
+ * The lifecycle half of a set's row, as DP-B1's routes send it.
+ *
+ * Kept apart from `WorkingSetSummary` so that everything which only ever
+ * reads a name and a member list — the finder's chips, the progress line, the
+ * CSV — needs to know none of it, and so this whole concern is one hunk in
+ * one place.
+ *
+ * **Every field is optional, and that is load-bearing.** A cached answer from
+ * before the lifecycle shipped carries no `status`, and a reader that took a
+ * missing field for `'draft'` would put a draft pill on every set the team
+ * has published. `statusOf` is the one reader of it.
+ *
+ * `shareKey` reaches a draft's owner and nobody else: a reader who arrived ON
+ * the link already has it, so echoing it to everybody would buy nothing and
+ * widen where it is written down. It is dropped on publish and a new one
+ * minted on unpublish, so a link handed out before publication does not come
+ * back to life.
+ */
+export interface WorkingSetStanding {
+  status?: WorkingSetStatus
+  /** Who it belongs to, by name — the same string as `savedBy`. */
+  owner?: string
+  /** …and by id, which is what the server decides "yours" on. */
+  ownerId?: number | null
+  /** The second line publishing requires. Absent until somebody has said it,
+   *  which is every draft. */
+  whatItAnswers?: string
+  datasetCount?: number
+  layerCount?: number
+  shareKey?: string
+  shareHref?: string
+}
+
+/** A list row with its standing. */
+export type WorkingSetRow = WorkingSetSummary & WorkingSetStanding
+/** The detail route's answer with its standing, and a draft's share link. */
+export type WorkingSetDetailRow = WorkingSetDetail & WorkingSetStanding
+
+/**
+ * Where a set stands, read TOLERANTLY.
+ *
+ * `'published'` for a row that does not say, because that is what every set
+ * was before the lifecycle shipped. ONE rule, spelled out once: every reader
+ * in the codebase comes through here.
+ */
+export function statusOf(row: WorkingSetStanding): WorkingSetStatus {
+  return row.status && WORKING_SET_STATUSES.includes(row.status) ? row.status : 'published'
+}
+
+/**
+ * Every set the caller may see, with its standing: the published ones, plus
+ * their own drafts.
+ *
+ * `status` asks for one kind. **Archived is the only one that has to be asked
+ * for** — the default list leaves it out by the catalog's own archived
+ * filter, the same one that has hidden superseded datasets since P5-35 —
+ * which is why Your work fetches it behind its toggle rather than filtering a
+ * list it already has.
+ */
+export async function fetchWorkingSetRows(status?: WorkingSetStatus): Promise<WorkingSetRow[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : ''
+  const res = await internalFetch(`/api/working-sets${query}`)
+  if (!res.ok) throw new Error(await errorMessage(res, `Failed to load working sets (${res.status})`))
+  const body = (await res.json()) as { sets?: WorkingSetRow[] }
+  return Array.isArray(body.sets) ? body.sets : []
+}
+
+/**
+ * Make this the set you are working in (DP-B5).
+ *
+ * `'unavailable'` rather than a throw when this build's server has no prefs
+ * route: nothing the reader did failed and nothing is broken, so the caller
+ * says so in one quiet line instead of raising an error about a preference.
+ * `clearCurrentSet` is the other half, with the same contract.
+ */
+export async function setCurrentSet(slug: string): Promise<'saved' | 'unavailable'> {
+  const res = await internalFetch('/api/profile/prefs', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentSet: slug }),
+  })
+  if (res.ok) return 'saved'
+  if (res.status === 404 || res.status === 405 || res.status === 501) return 'unavailable'
+  throw new Error(await errorMessage(res, `Could not make this your current set (${res.status})`))
+}
+
+/**
+ * The pill beside a set's NAME. '' for a published set.
+ *
+ * Distinct from `statusLabel` below on purpose: this one labels a name
+ * wherever one appears — the current-set bar, a finder card, a layer row —
+ * and a pill on everything says nothing, because published is the resting
+ * state of the library. `statusLabel` fills a column under that heading,
+ * where a blank would read as "we do not know".
+ */
+export function statusPill(row: WorkingSetStanding): string {
+  const status = statusOf(row)
+  return status === 'published' ? '' : status === 'draft' ? 'Draft' : 'Archived'
+}
+
+/**
+ * The word on the pill: `Draft` · `Published` · `Archived`.
+ *
+ * All three are named, including the resting one. A pill that went blank for
+ * a published set would read as "we do not know" in a column headed Status
+ * and in the standing line of a set's own page, which are the two places
+ * this is used.
+ */
+export function statusLabel(row: WorkingSetStanding): string {
+  const status = statusOf(row)
+  return status === 'draft' ? 'Draft' : status === 'archived' ? 'Archived' : 'Published'
+}
+
+/**
+ * Who it belongs to and when it last moved: "maria · edited 3d ago".
+ *
+ * Each half is dropped when it is not known, rather than printed as a
+ * placeholder — a set whose owner was never recorded says "edited 3d ago" and
+ * not "unknown · edited 3d ago".
+ */
+export function ownerLine(row: WorkingSetRow | WorkingSetDetailRow, now = Date.now()): string {
+  const who = row.owner || row.savedBy || ''
+  const when = relativeTime(row.updatedAt || row.savedAt, now)
+  return [who, when ? `edited ${when}` : ''].filter(Boolean).join(' · ')
+}
+
+/**
+ * What a set holds, indexes included: "6 datasets · 7 layers · 1 index".
+ *
+ * `holdsLine` counts the two member lists and is what a one-line row wanted
+ * before P7-5; a derived column is a thing the set holds too, and on Your work
+ * it is the difference between a set somebody has worked in and one they
+ * started. Reads the server's counts when they are there and the arrays when
+ * they are not, so both shapes of row say the same thing.
+ */
+export function holdsWithIndexes(row: Pick<WorkingSetSummary, 'datasets' | 'layers' | 'derivedCount'>): string {
+  const datasets = row.datasets.length
+  const layers = row.layers.length
+  const parts: string[] = []
+  if (datasets) parts.push(`${datasets} ${datasets === 1 ? 'dataset' : 'datasets'}`)
+  if (layers) parts.push(`${layers} ${layers === 1 ? 'layer' : 'layers'}`)
+  if (row.derivedCount) parts.push(`${row.derivedCount} ${row.derivedCount === 1 ? 'index' : 'indexes'}`)
+  return parts.length ? parts.join(' · ') : 'Empty'
+}
+
+/** Whether this person may publish, unpublish, archive or restore this set.
+ *  The server decides for real; this is what decides whether a control that
+ *  would be refused is drawn at all. */
+export function mayManageSet(
+  row: WorkingSetRow | WorkingSetDetailRow,
+  user: { username: string; role: string } | null | undefined,
+): boolean {
+  if (!user) return false
+  if (user.role === 'admin') return true
+  return (row.owner || row.savedBy) === user.username
+}
+
+/** Deleting a draft is the owner's alone — an admin may unpublish or archive
+ *  somebody's set, and may not throw away their unfinished work. */
+export function mayDeleteDraft(
+  row: WorkingSetRow | WorkingSetDetailRow,
+  user: { username: string; role: string } | null | undefined,
+): boolean {
+  return !!user && statusOf(row) === 'draft' && (row.owner || row.savedBy) === user.username
+}
+
+/** The two lines publishing requires, and the one answer that is not an error. */
+export interface PublishLines {
+  purpose: string
+  whatItAnswers: string
+  force?: boolean
+}
+
+/** A published set, or the set that already holds exactly these members. */
+export type PublishOutcome =
+  | { published: WorkingSetRow; twin?: undefined }
+  | { published?: undefined; twin: { slug: string; title: string } }
+
+/**
+ * Publish a draft to the library.
+ *
+ * The duplicate is **returned, not thrown**: it is the one refusal that comes
+ * with a link in it, and a reader's two answers are "open that one" and
+ * "publish anyway" — neither of which an error string can offer. Everything
+ * else (a missing line, somebody else's set, a set that is not a draft) throws
+ * the server's own sentence.
+ */
+export async function publishWorkingSet(slug: string, lines: PublishLines): Promise<PublishOutcome> {
+  const res = await internalFetch(`/api/working-sets/${encodeURIComponent(slug)}/publish`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      purpose: lines.purpose,
+      whatItAnswers: lines.whatItAnswers,
+      ...(lines.force ? { force: true } : {}),
+    }),
+  })
+  if (res.status === 409) {
+    const body = (await res.json().catch(() => ({}))) as { workingSet?: string; title?: string; error?: string }
+    if (typeof body.workingSet === 'string' && body.workingSet) {
+      return { twin: { slug: body.workingSet, title: body.title || body.workingSet } }
+    }
+    throw new Error(body.error || `That set could not be published (${res.status})`)
+  }
+  if (!res.ok) throw new Error(await errorMessage(res, `That set could not be published (${res.status})`))
+  invalidateCatalogCache()
+  return { published: (await res.json()) as WorkingSetRow }
+}
+
+/** The one shape the four flip-a-status routes share. */
+async function lifecycleCall(slug: string, verb: string, fallback: string): Promise<WorkingSetRow> {
+  const res = await internalFetch(`/api/working-sets/${encodeURIComponent(slug)}/${verb}`, { method: 'POST' })
+  if (!res.ok) throw new Error(await errorMessage(res, `${fallback} (${res.status})`))
+  invalidateCatalogCache()
+  return (await res.json()) as WorkingSetRow
+}
+
+/** Back to a draft. A NEW share key comes with it — the old one went when the
+ *  set was published, and reviving it would revive a link handed out before. */
+export function unpublishWorkingSet(slug: string): Promise<WorkingSetRow> {
+  return lifecycleCall(slug, 'unpublish', 'That set could not be unpublished')
+}
+
+/** Out of the lists, in place. Every link to it keeps working. */
+export function archiveWorkingSet(slug: string): Promise<WorkingSetRow> {
+  return lifecycleCall(slug, 'archive', 'That set could not be archived')
+}
+
+export function restoreWorkingSet(slug: string): Promise<WorkingSetRow> {
+  return lifecycleCall(slug, 'restore', 'That set could not be restored')
+}
+
+/** What a delete leaves behind: the way back, and how long it is there for. */
+export interface DeletedDraft {
+  slug: string
+  name: string
+  undo: string
+  undoDays: number
+}
+
+/** Delete a DRAFT. A published set answers 409 saying to archive it instead,
+ *  which is why no published row offers this. */
+export async function deleteWorkingSetDraft(slug: string): Promise<DeletedDraft> {
+  const res = await internalFetch(`/api/working-sets/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(await errorMessage(res, `That draft could not be deleted (${res.status})`))
+  invalidateCatalogCache()
+  const body = (await res.json()) as Partial<DeletedDraft>
+  return {
+    slug: body.slug || slug,
+    name: body.name || slug,
+    undo: body.undo || `/api/working-sets/${encodeURIComponent(slug)}/undelete`,
+    undoDays: typeof body.undoDays === 'number' ? body.undoDays : 1,
+  }
+}
+
+/** Put a deleted draft back, inside its window. */
+export function undeleteWorkingSetDraft(slug: string): Promise<WorkingSetRow> {
+  return lifecycleCall(slug, 'undelete', 'That draft could not be brought back')
+}
+
+/** What a fork says it is. The parent is recorded by NAME, in the purpose: the
+ *  create route reads a fixed set of fields and silently ignores the rest, so a
+ *  `parent` key would be a field nobody stores and nobody could read back. */
+export function forkPurpose(name: string): string {
+  return `Forked from ${name}`
+}
+
+/**
+ * Copy a published set as a new draft of your own.
+ *
+ * The same datasets, the same layers and the same anchor — not the derived
+ * columns, which are measurements of a moment and would arrive stale and
+ * unexplained. It is a draft because everything made here is (DP-B1).
+ */
+export async function forkWorkingSet(row: WorkingSetRow): Promise<{ slug: string; name: string }> {
+  return createWorkingSet({
+    name: `${row.name} (fork)`,
+    purpose: forkPurpose(row.name),
+    datasets: [...row.datasets],
+    layers: [...row.layers],
+    sites: row.sites,
+  })
+}
+
+/** What Share puts on the clipboard, and the sentence that says who can use it.
+ *  A draft with no share key in hand offers nothing rather than a link that
+ *  would not open — the key reaches its owner on the detail route alone. */
+export function shareTargetOf(row: WorkingSetRow | WorkingSetDetailRow): { path: string; note: string } | null {
+  if (statusOf(row) === 'draft') {
+    // Only the DETAIL route carries one, and only for its owner: a list row
+    // has no share link and must offer no Share, rather than a link that
+    // would not open.
+    const shareHref = row.shareHref
+    if (!shareHref) return null
+    return { path: shareHref, note: 'Anyone with this link can open it; it is not in the library.' }
+  }
+  return { path: setWorkspaceHref(row.slug), note: 'Anyone on the team can open it.' }
+}
+
+/** An absolute link for the clipboard: a path alone is no use in a message. */
+export function absoluteLink(path: string): string {
+  try {
+    return new URL(path, window.location.origin).toString()
+  } catch {
+    return path
+  }
+}
+
+// --- DP-B5: the current set, and what goes into it --------------------------
+
+/**
+ * The sets a picker offers: published, plus the caller's own drafts — which
+ * is exactly what `GET /api/working-sets` returns, so this is only the ORDER.
+ *
+ * Own drafts first, newest edit first inside each half. A reader choosing
+ * "the set I am working in" is nine times in ten reaching for the thing they
+ * were last in, and that is a draft.
+ *
+ * `statusOf` is the lifecycle block's, deliberately: "a row that does not say
+ * is published" is one rule and it is spelled out once.
+ */
+export function pickableSets(sets: readonly WorkingSetRow[]): WorkingSetRow[] {
+  const byRecency = (a: WorkingSetRow, b: WorkingSetRow) =>
+    (b.updatedAt || b.savedAt || '').localeCompare(a.updatedAt || a.savedAt || '')
+  const isDraft = (row: WorkingSetRow) => statusOf(row) === 'draft'
+  const drafts = sets.filter(isDraft).sort(byRecency)
+  const rest = sets.filter(row => !isDraft(row)).sort(byRecency)
+  return [...drafts, ...rest]
+}
+
+/**
+ * The dataset a layer id belongs to, or null.
+ *
+ * Three cases in one function because the Add control meets all three and
+ * must not guess:
+ *
+ *  - `internal-drinking-water` → `drinking-water`, the held dataset itself.
+ *  - `internal-hospitals~count` → `hospitals`. A `~measure` (a roll-up, or
+ *    one column of a county table) is not a dataset: it is a reading OF one,
+ *    so adding it adds the measure id as a layer AND its parent dataset if
+ *    the set lacks it — "the set holds the dataset, the view draws some of
+ *    its measures" is the §F line this keeps true.
+ *  - `pct_Black` → null. A public registry layer belongs to no library
+ *    dataset, so there is nothing to add beside the layer.
+ *
+ * `MEASURE_SEPARATOR` and the `internal-` prefix are both duplicated from
+ * their own modules on purpose: importing `rollupMeasures` and
+ * `internalLayers` here would pull the authenticated layer loader into every
+ * chunk that asks this question, and `indexableLayersOf` above already
+ * spells both out for the same reason.
+ */
+export function datasetSlugForLayer(layerId: string): string | null {
+  if (!layerId.startsWith('internal-')) return null
+  const cut = layerId.indexOf('~')
+  const parent = cut === -1 ? layerId : layerId.slice(0, cut)
+  const slug = parent.slice('internal-'.length)
+  return slug || null
+}
+
+/**
+ * Add to a list of members without reordering or duplicating it.
+ *
+ * The order a set names its datasets in is meaningful — the anchor is first
+ * (`withAnchor`, server side) — so an addition goes on the END and a thing
+ * already there is left exactly where it is. Returns null when the list
+ * would not change, which is what lets a caller say "Already in Memphis
+ * redevelopment" instead of sending a PUT that does nothing.
+ */
+export function mergeMembers(existing: readonly string[], adding: readonly string[]): string[] | null {
+  const have = new Set(existing)
+  const next = [...existing]
+  for (const id of adding) {
+    const trimmed = id.trim()
+    if (!trimmed || have.has(trimmed)) continue
+    have.add(trimmed)
+    next.push(trimmed)
+  }
+  return next.length === existing.length ? null : next
+}
+
+/**
+ * The one line an Add says back, in the place the control was (DP-B5).
+ *
+ * Two facts and no more: what went in, and — when the server reported it —
+ * that a layer came with it. The second half is why the line exists at all:
+ * adoption (DP-A1) means adding a dataset can put something on the map, and
+ * a reader who is not told that concludes the map is drawing something they
+ * did not ask for.
+ */
+export function addToSetLine(input: {
+  /** Names of what went in. */
+  added: readonly string[]
+  /** Names that were already there. */
+  already?: readonly string[]
+  setName: string
+  /** DP-A1's `adoptedLayers`. Null when the server said nothing, which is
+   *  NOT the same as "it adopted none" — see `reportedLayers`. */
+  adopted?: readonly string[] | null
+}): string {
+  const { added, setName } = input
+  if (added.length === 0) {
+    return input.already?.length ? `Already in ${setName}` : `Nothing to add to ${setName}`
+  }
+  const what =
+    added.length === 1
+      ? added[0]
+      : added.length === 2
+        ? `${added[0]} and ${added[1]}`
+        : `${added.length} to ${setName}`
+  const adopted = input.adopted?.length ?? 0
+  if (adopted === 0) return `Added ${what}`
+  return `Added ${what} · ${adopted === 1 ? 'its layer is' : 'their layers are'} on the map`
+}
+
+// --- DP-B4/DP-B5: the profile's own two documents ---------------------------
+
+/** The settings that belong to a reader rather than to a URL. */
+export interface ProfilePrefs {
+  /** The set "Add to set" adds to, or null for "not working in a set". */
+  currentSet: string | null
+}
+
+export const NO_PREFS: ProfilePrefs = { currentSet: null }
+
+/**
+ * This reader's prefs.
+ *
+ * **Never throws.** A logged-out reader 401s here and a browser with no API
+ * configured cannot ask at all, and in both cases the honest answer is "no
+ * preference" — the bar renders its no-set state and the page is otherwise
+ * untouched. A failed preference read must never be a failed page.
+ */
+export async function fetchProfilePrefs(): Promise<ProfilePrefs> {
+  try {
+    const res = await internalFetch('/api/profile/prefs')
+    if (!res.ok) return { ...NO_PREFS }
+    const body = (await res.json()) as { prefs?: ProfilePrefs }
+    const slug = body.prefs?.currentSet
+    return { currentSet: typeof slug === 'string' && slug ? slug : null }
+  } catch {
+    return { ...NO_PREFS }
+  }
+}
+
+/**
+ * Stop working in a set — the other half of `setCurrentSet`, with the same
+ * contract: `'unavailable'` rather than a throw when this build's server has
+ * no prefs route, because nothing the reader did failed.
+ *
+ * Choosing one is `setCurrentSet` above; there is deliberately no second
+ * writer here. The ROUTE takes `currentSet: null` for this, and never a 404
+ * for a set it cannot find — see `server/src/routes/profile.ts` on why that
+ * one refusal is a 409.
+ */
+export async function clearCurrentSet(): Promise<'saved' | 'unavailable'> {
+  const res = await internalFetch('/api/profile/prefs', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentSet: null }),
+  })
+  if (res.ok) return 'saved'
+  if (res.status === 404 || res.status === 405 || res.status === 501) return 'unavailable'
+  throw new Error(await errorMessage(res, `Could not clear your current set (${res.status})`))
+}
+
+/** The two surfaces that keep a scratch (DP-B4). */
+export type ScratchSurface = 'map' | 'pane'
+
+/** One surface's scratch map. The state is a `SetFraming` — the same shape a
+ *  set's framing is, which is what makes "Save as draft" a pass-through. */
+export interface ScratchDoc {
+  surface: ScratchSurface
+  state: SetFraming
+  updatedAt: string
+}
+
+/** This reader's scratch for one surface, or null. Never throws, for the
+ *  same reason `fetchProfilePrefs` does not: a map that cannot restore a
+ *  scratch is a map, and that is a perfectly good outcome. */
+export async function fetchScratch(surface: ScratchSurface): Promise<ScratchDoc | null> {
+  try {
+    const res = await internalFetch(`/api/profile/scratch/${surface}`)
+    if (!res.ok) return null
+    const body = (await res.json()) as { scratch?: ScratchDoc | null }
+    const scratch = body.scratch
+    if (!scratch || !scratch.state || !Array.isArray(scratch.state.layers)) return null
+    return { surface, state: scratch.state, updatedAt: scratch.updatedAt ?? '' }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Overwrite this reader's scratch for one surface.
+ *
+ * Returns whether it landed rather than throwing: this is called from a
+ * debounce behind every change to a map, and a reader panning a map must
+ * never see an error about an autosave. The one caller that needs to know is
+ * the one clearing it after a draft was made, and `false` tells it.
+ */
+export async function saveScratch(surface: ScratchSurface, state: SetFraming): Promise<boolean> {
+  try {
+    const res = await internalFetch(`/api/profile/scratch/${surface}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state }),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/** Forget one surface's scratch — what "Save as draft" does once the draft
+ *  exists. Silent for the same reason the write is. */
+export async function clearScratch(surface: ScratchSurface): Promise<boolean> {
+  try {
+    const res = await internalFetch(`/api/profile/scratch/${surface}`, { method: 'DELETE' })
+    return res.ok
+  } catch {
+    return false
+  }
 }

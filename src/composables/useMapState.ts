@@ -69,6 +69,10 @@ import {
 import { defaultRollupOf, rollupsOf, type RollupLike } from '@/lib/rollupMeasures'
 import type { EntityRef } from '@/lib/entityRail'
 import type { QueryStateInput, RankedCountyInfo } from '@/lib/mapTools'
+// Type only — DP-B4's framing builders below answer "this map, as the thing a
+// set carries and a scratch stores". Erased at build time.
+import type { SetFraming } from '@/lib/workingSets'
+import type { MapFocus } from '@/lib/mapDeepLinks'
 
 /** The scoring engine's own return shape, so the facade below does not
  *  re-declare types that belong to it. */
@@ -1400,3 +1404,94 @@ export function useMapState(init: MapStateInit = {}) {
 
 export type MapState = ReturnType<typeof useMapState>
 
+
+// --- DP-B4: a map, as a framing --------------------------------------------
+
+/**
+ * Everything DRAWN on this map, in the order a reader would read it off the
+ * screen: the scored county layers, the drawn overlays, then the
+ * contamination site layers that are on.
+ *
+ * Deliberately NOT `query.scoring.value`: that computed excludes the
+ * precomputed BLO index, because the index is not part of a WEIGHTED FORMULA
+ * — it is drawn straight from its own column. But it is still drawn, and
+ * "everything drawn" is what a saved framing and a scratch are both about.
+ */
+export function scoredLayerIdsOf(layers: MapLayerState): string[] {
+  const ids = [
+    ...layers.demographic.value,
+    ...layers.economic.value,
+    ...layers.housing.value,
+    ...layers.equity.value,
+    ...layers.transportation.value,
+    ...layers.internal.value,
+  ]
+  if (layers.contaminationChoropleth.value) ids.push('contamination')
+  return ids
+}
+
+/** The contamination site overlays that are on — drawn, never scored. */
+export function siteLayerIdsOf(layers: MapLayerState): string[] {
+  return layers.definitions.contamination.filter(l => l.visible).map(l => l.id)
+}
+
+/** Everything drawn: scored, then the point/line/state overlays, then the
+ *  site layers. The list a set would hold if this map became one. */
+export function drawnLayerIdsOf(layers: MapLayerState): string[] {
+  return [...scoredLayerIdsOf(layers), ...layers.points.value, ...siteLayerIdsOf(layers)]
+}
+
+/**
+ * A drawn layer's own name: the library's manifest first (county, then
+ * point/line/state), then the contamination site's own name, then the public
+ * registry. The order `PaneLens` reads a name in.
+ */
+export function layerNameOf(layers: MapLayerState, id: string): string {
+  return (
+    layers.internalDefinitions.value.find(d => d.id === id)?.name ??
+    layers.pointDefinitions.value.find(d => d.id === id)?.name ??
+    layers.definitions.contamination.find(d => d.id === id)?.name ??
+    LAYER_REGISTRY[id]?.name ??
+    id
+  )
+}
+
+/**
+ * This map, as the framing a set carries and a scratch stores (DP-B4).
+ *
+ * ONE builder, because there are now three callers and they must not
+ * disagree about what "this map" means: `SaveAsSetControl` (Save as working
+ * set), `useScratch` (the 2-second autosave), and the current-set bar's
+ * "Start a set from this page". It was inline in the first of those until
+ * the second arrived.
+ *
+ * `framing.layers` can be empty and that is legitimate — MW-4's bare start
+ * means a map can be showing only points with nothing scored, which is
+ * exactly what `parseFraming` was relaxed for, server-side.
+ */
+export function framingOf(
+  layers: MapLayerState,
+  query: MapQueryState,
+  focus: MapFocus | null = null,
+): SetFraming {
+  const scoring = new Map(query.scoring.value.map(l => [l.layerId, l]))
+  const pointIds = [...layers.points.value]
+  return {
+    layers: scoredLayerIdsOf(layers).map(layerId => {
+      // The index carries no weight of its own, since it never entered the
+      // formula: a nominal 5 and its registry direction, the same fallback
+      // the scoring engine gives any layer nobody has weighed.
+      const live = scoring.get(layerId)
+      const weight = live?.weight ?? 5
+      const direction = live?.direction ?? LAYER_REGISTRY[layerId]?.direction
+      return { layerId, weight, ...(direction ? { direction } : {}) }
+    }),
+    filters: query.filters.value.map(f => ({ ...f })),
+    limit: query.limit.value,
+    regionStates: [...query.regionStates.value],
+    pointLayers: pointIds.map(id => ({ id, name: layerNameOf(layers, id) })),
+    siteLayers: siteLayerIdsOf(layers),
+    viewport: layers.viewport.value,
+    focus,
+  }
+}

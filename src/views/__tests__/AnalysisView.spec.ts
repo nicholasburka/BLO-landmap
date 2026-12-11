@@ -24,9 +24,14 @@ vi.mock('@/lib/placeReport', async importOriginal => ({
 // copy are the real code.
 // P7-5: `runProximity` is faked too. The arithmetic it feeds (`proximityLine`,
 // `measurableLayersOf`) is the real code, which is what the copy is judged on.
+// DP-B3: the page's first section is `YourWork`, which reads the same route
+// through `fetchWorkingSetRows` (the status-aware one, so it can ask for the
+// archived sets behind its toggle). Faked here so this page's tests are about
+// this page and not about a second component's requests.
 vi.mock('@/lib/workingSets', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/workingSets')>()),
   fetchWorkingSets: vi.fn(),
+  fetchWorkingSetRows: vi.fn(),
   promoteViewToWorkingSet: vi.fn(),
   runProximity: vi.fn(),
   runComposite: vi.fn(),
@@ -46,12 +51,14 @@ import { fetchViews, type SavedViewSummary } from '@/lib/views'
 import { fetchPlaceReports, type PlaceReportRow } from '@/lib/placeReport'
 import { fetchCatalog, type CatalogEntry } from '@/lib/libraryCatalog'
 import {
+  fetchWorkingSetRows,
   fetchWorkingSets,
   promoteViewToWorkingSet,
   runComposite,
   runProximity,
   type CompositeRun,
   type ProximityRun,
+  type WorkingSetRow,
   type WorkingSetSummary,
 } from '@/lib/workingSets'
 import AnalysisView from '../AnalysisView.vue'
@@ -61,6 +68,7 @@ import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
 const mockedViews = vi.mocked(fetchViews)
 const mockedReports = vi.mocked(fetchPlaceReports)
 const mockedSets = vi.mocked(fetchWorkingSets)
+const mockedOwnRows = vi.mocked(fetchWorkingSetRows)
 const mockedCatalog = vi.mocked(fetchCatalog)
 const mockedPromote = vi.mocked(promoteViewToWorkingSet)
 const mockedProximity = vi.mocked(runProximity)
@@ -182,6 +190,7 @@ beforeEach(() => {
   mockedViews.mockResolvedValue(VIEWS)
   mockedReports.mockResolvedValue(REPORTS)
   mockedSets.mockResolvedValue(SETS)
+  mockedOwnRows.mockResolvedValue([])
   mockedCatalog.mockResolvedValue(CATALOG)
 })
 
@@ -487,6 +496,40 @@ describe('working sets (P7-1)', () => {
     expect(w.findAll('[data-testid="tool-card"]')).toHaveLength(3)
     expect(rowTitles(w).length).toBeGreaterThan(0)
     expect(w.find('[data-testid="sets-empty"]').exists()).toBe(true)
+  })
+})
+
+describe('your work, and the team’s (DP-B3)', () => {
+  it('puts Your work above the team’s list', async () => {
+    const w = await mountIt()
+    const yours = w.get('[data-testid="your-work"]')
+    const theirs = w.get('[data-testid="working-sets"]')
+    expect(yours.element.compareDocumentPosition(theirs.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('calls the team’s list what it is, and says who owns each one', async () => {
+    const w = await mountIt()
+    expect(w.get('[data-testid="working-sets"] .section-head').text()).toBe('Published sets')
+    expect(w.get('[data-testid="set-who"]').text()).toContain('maria')
+    expect(w.get('[data-testid="set-who"]').text()).toContain('edited')
+  })
+
+  it('leaves a DRAFT to Your work — a draft in the team’s list would read as the team’s', async () => {
+    const draft: WorkingSetRow = { ...SETS[0], slug: 'half-an-idea', name: 'Half an idea', status: 'draft' }
+    const published: WorkingSetRow = { ...SETS[0], status: 'published' }
+    mockedSets.mockResolvedValue([draft, published])
+    const w = await mountIt({ open: false })
+    expect(w.findAll('[data-testid="set-title"]').map(t => t.text())).not.toContain('Half an idea')
+  })
+
+  it('reads a set that does not say as published — the list has sent published sets since P7-1', async () => {
+    const w = await mountIt({ open: false })
+    expect(w.findAll('[data-testid="set-title"]').map(t => t.text())).toContain('Memphis redevelopment')
+  })
+
+  it('says New working set makes a draft, before anybody presses it', async () => {
+    const w = await mountIt()
+    expect(w.get('[data-testid="sets-new-why"]').text()).toContain('saved as a draft only you can see')
   })
 })
 

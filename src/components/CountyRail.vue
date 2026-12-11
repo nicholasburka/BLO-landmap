@@ -119,6 +119,27 @@
               <span v-if="stat.delta === 'good' || stat.delta === 'bad'" class="rail-stat-pip" aria-hidden="true"></span>
               {{ stat.value }}
             </span>
+            <!-- DP-B5: a stat IS a measure of a dataset, so the rail is one
+                 of the places a reader meets a thing worth keeping. The
+                 button reads "Add to set" because the row already prints
+                 which measure it is; the full sentence is its accessible
+                 name, so a screen reader moving down the rail does not hear
+                 "Add to set" eight times.
+
+                 `requireSet`: nothing until a set is chosen — the rail is
+                 eight rows deep over a map, and eight pickers is a column of
+                 noise over the numbers somebody came to read. -->
+            <AddToSetControl
+              class="rail-stat-add"
+              require-set
+              density="compact"
+              :layers="[stat.layerId]"
+              :layer-names="[stat.name]"
+              label="Add to set"
+              in-label="In set ✓"
+              :aria-label="`Add ${stat.name} to the set you are working in`"
+              :testid="`rail-stat-add-${stat.layerId}`"
+            />
           </div>
           <p
             v-if="stat.tooltip && expandedStatId === stat.layerId"
@@ -479,6 +500,7 @@ import { computed, ref, watch, nextTick } from 'vue'
 // DP-A9.4: imported rather than relied on as a global, like `CountyModal`
 // does — a spec mounts this rail without the router plugin.
 import { RouterLink } from 'vue-router'
+import AddToSetControl from '@/components/AddToSetControl.vue'
 const scoreScale = computed(() => props.scoreScale ?? 5)
 const scoreLabel = computed(() =>
   props.scoreLabel ?? (props.scoreScale === 100 ? 'Match score' : 'BLO Livability Index'),
@@ -936,6 +958,14 @@ function formatRank(n: number): string {
 .rail-score-rank:hover .rail-score-rank-arrow {
   transform: translateX(2px);
   opacity: 1;
+}
+
+/* DP-B5: the Add sits after the value, on the same line when there is room
+   and wrapping under it when there is not — the rail is a narrow panel over
+   a map and the number is what the row is for. */
+.rail-stat-add {
+  flex: 0 0 auto;
+  margin-left: 0.4rem;
 }
 
 .rail-stats {

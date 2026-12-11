@@ -672,6 +672,31 @@ GET    /api/working-sets[?status=…]         # published + your own drafts
   Nothing else expires: a draft is kept as long as the person who saved it
   keeps it (Nick, 2026-12-11).
 
+### Migrating what already exists (DP-B7)
+
+**Everything that existed before the lifecycle is PUBLISHED.** The five
+working sets and the two saved views in the library were made by routes that
+had no notion of a draft, so they carry `status: 'published'` and sit in the
+catalog exactly as they always did. Nothing was moved, nothing was
+re-permissioned, and **nothing is deleted** — there is no migration script to
+run and no backfill to schedule.
+
+What each owner does, once, from **Your work** (the first section of
+`/analysis`, and of `/sets`):
+
+- **Publish** — nothing to do. It is already published; the two lines
+  (`purpose`, `whatItAnswers`) were never required of it, and the set page's
+  **Unpublish** → **Publish to the library** is the way to write them if the
+  owner wants the set to say what it answers.
+- **Archive** — for a set that is finished with. It leaves every list, every
+  link to it keeps working, and **Restore** brings it back. This is the only
+  answer to "we are done with this": a published set is never deleted (the
+  `DELETE` route answers 409 saying so).
+
+Only drafts can be deleted, so none of the five can be lost by anybody
+pressing anything. A draft made from here on is kept until its own owner
+archives or deletes it — no expiry and no combing (Nick, 2026-12-11).
+
 **The share link.** A draft carries a random 32-hex `shareKey`, minted when
 it is created and returned to its owner (`shareKey`, `shareHref`) by the
 create route, the detail route and `unpublish`. Anybody who has it can read

@@ -4,6 +4,22 @@
     data-testid="pane-lens"
     aria-label="What this map is showing"
   >
+    <!-- DP-B5: which set this reader is working in, so an Add on a layer row
+         below names it. The first row of the pane's own panel, which is what
+         every one of the six pane hosts mounts in `MapPane`'s overlay slot —
+         so the bar reaches all of them without editing six views, and it
+         sits where the reader already reads "what this map is showing".
+
+         No `startFrom` and no `scratchLayers`: `SaveAsSetControl` at the
+         bottom of this panel is already the pane's "turn this into a set",
+         with a name field, and two controls for one decision is the thing
+         DW-5 took out of this file. The scratch is still WRITTEN (below) —
+         what a pane does not need is a second button for saving it.
+
+         DP-A9.11's rule: the bar renders nothing at all while `/api/me` is
+         unanswered, so there is no flash of "Not working in a set". -->
+    <CurrentSetBar class="pane-lens-set" testid="pane-current-set" />
+
     <!-- DW-5: the public map's own header, fed from this pane's state. The
          pane had its own headline, which is how it came to say something
          different from the Lens about the same map; what it keeps is WHAT it
@@ -124,7 +140,12 @@
     <!-- MW-5: the pane leads toward saving and continuing this as a working
          set, never toward the public map — see SaveAsSetControl's own
          docblock for what gets saved. -->
-    <SaveAsSetControl :layers="layers" :query="query" :focus="focus" />
+    <SaveAsSetControl
+      :layers="layers"
+      :query="query"
+      :focus="focus"
+      @draft-made="scratch.clear()"
+    />
   </aside>
 </template>
 
@@ -158,6 +179,7 @@
  * list of names in a component would be stale the day a dataset is added.
  */
 import { computed, ref } from 'vue'
+import CurrentSetBar from '@/components/CurrentSetBar.vue'
 import LensHeader from '@/components/LensHeader.vue'
 import LensLegend from '@/components/LensLegend.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
@@ -165,6 +187,7 @@ import CountyFilterChip from '@/components/CountyFilterChip.vue'
 import SaveAsSetControl from '@/components/SaveAsSetControl.vue'
 import type { MapLayerState, MapQueryState } from '@/composables/useMapState'
 import type { MapFocus } from '@/lib/mapDeepLinks'
+import { useScratch } from '@/composables/useScratch'
 import { scoringChipsOf } from '@/lib/lensHeader'
 import { rowDatesOf } from '@/lib/layerRow'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
@@ -189,6 +212,31 @@ const props = withDefaults(
   }>(),
   { focus: null },
 )
+
+/**
+ * DP-B4: this pane's scratch — one auto-saved document per profile for the
+ * `pane` surface, overwritten in place.
+ *
+ * Written, never restored here. A pane is always opened ON something — a
+ * dataset's "Show on map", a record, a county — and `useShowOnMap` pushes
+ * that selection in; replacing it with yesterday's scratch would be the
+ * pane ignoring the press that opened it. The URL-wins rule has the same
+ * shape and the public map is where it bites, so that is where the restore
+ * lives (`Map.vue`).
+ *
+ * `enabled` is the session check alone: this component only exists inside a
+ * pane a logged-in reader opened, and the pane's own state is applied before
+ * it mounts.
+ *
+ * Cleared when `SaveAsSetControl` below makes a draft: the work has become
+ * something, and a scratch left behind would shadow it.
+ */
+const scratch = useScratch({
+  surface: 'pane',
+  layers: props.layers,
+  query: props.query,
+  focus: () => props.focus ?? null,
+})
 
 /** The precomputed index — the one layer that is a switch rather than a row,
  *  because it is what the public map means by "no query". */
@@ -332,6 +380,13 @@ const publicIds = [
   width: 100%;
   padding: 8px 10px;
   font-feature-settings: "tnum";
+}
+
+/* DP-B5: the bar is one slim line above the headline, and brings no box of
+   its own — a border here would draw a second frame inside the panel. */
+.pane-lens-set {
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--blo-cream-divider, #e0d9ca);
 }
 
 /* DW-5: `LensHeader` brings its own type — the display face at 14px, which

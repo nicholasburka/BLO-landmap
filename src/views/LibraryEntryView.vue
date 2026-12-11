@@ -82,6 +82,8 @@ import EntityRail from '@/components/EntityRail.vue'
 import { type EntityRailLayer, type EntityRef } from '@/lib/entityRail'
 import type { ToolContext } from '@/lib/mapTools'
 import { useShowOnMap } from '@/composables/useShowOnMap'
+import CurrentSetBar, { type StartFromThisPage } from '@/components/CurrentSetBar.vue'
+import AddToSetControl from '@/components/AddToSetControl.vue'
 import { isManifestFile, isViewable, loadDocumentText, primaryViewableFile } from '@/lib/documentView'
 import { completeFirstRunStep } from '@/lib/firstRun'
 import { getPublicLayer } from '@/lib/publicLayers'
@@ -93,6 +95,16 @@ const router = useRouter()
 // panel is told who is looking rather than guessing from the route.
 const { internalUser } = useAuth()
 const isAdmin = computed(() => internalUser.value?.role === 'admin')
+
+/**
+ * DP-B5: "Start a set from this page" — this entry, as a set's first member.
+ *
+ * Null until the entry has loaded: a set started from a page that does not
+ * yet know what it is about would be a set with a loading spinner for a name.
+ */
+const startSetFromEntry = computed<StartFromThisPage | null>(() =>
+  entry.value ? { name: entry.value.title, datasets: [entry.value.slug] } : null,
+)
 const entry = ref<CatalogEntry | null>(null)
 const loading = ref(true)
 const error = ref('')
@@ -1235,6 +1247,16 @@ async function reloadEntry(): Promise<void> {
 
 <template>
   <div class="entry-view">
+    <!-- DP-B5: which set this reader is working in, above everything — the
+         page's tabs and its wide/narrow class belong to the panel below, and
+         the bar is about the whole surface. Nothing at all when logged out
+         or before `/api/me` has answered. -->
+    <CurrentSetBar
+      class="entry-set-bar"
+      testid="entry-current-set"
+      :start-from="startSetFromEntry"
+    />
+
     <!-- DW-5: the Data panel is kept mounted once it has been opened, so the
          width can no longer be read off which panels EXIST (`:has()`) — it is
          read off which tab is active, which is what it always meant. -->
@@ -1275,6 +1297,16 @@ async function reloadEntry(): Promise<void> {
           >
             Edit
           </button>
+          <!-- DP-B5: into the set, from the header of the thing itself. A
+               Write control beside Read and Edit, and the one place on this
+               page that names the whole entry — the Data tab's own header
+               and its row drawer carry their own, for the table. -->
+          <AddToSetControl
+            class="entry-add-to-set"
+            :datasets="[entry.slug]"
+            :dataset-names="[entry.title]"
+            testid="entry-add-to-set"
+          />
         </div>
         <div class="meta-row">
           <!-- P6-24: the type chip and the publisher the browser row showed,
@@ -2048,6 +2080,17 @@ async function reloadEntry(): Promise<void> {
 </template>
 
 <style scoped>
+/* DP-B5: the bar is the page's first row. No box of its own — the panel
+   below has one, and a second frame above it would read as a banner. */
+.entry-set-bar {
+  margin: 0 0 8px;
+}
+
+/* The Add sits with Read and Edit on the title row, and wraps with them. */
+.entry-add-to-set {
+  flex: 0 0 auto;
+}
+
 .entry-view {
   flex-grow: 1;
   /* A flex item of <main>: without this its minimum width is the widest

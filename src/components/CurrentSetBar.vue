@@ -1,0 +1,434 @@
+<template>
+  <!-- Nothing at all for a reader with no session, and nothing while the two
+       reads are still in flight: "Not working in a set" that flips to
+       "Working in Infrastructure access" a beat later is DP-A9.11's "Log in"
+       flash with different words. -->
+  <div
+    v-if="internalUser && ready"
+    class="current-set-bar"
+    :data-testid="testid"
+    role="group"
+    aria-label="The set you are working in"
+  >
+    <!-- STATE 3 (first, because it is the narrowest): no set, but this
+         surface has a map with something on it. The scratch IS the context,
+         so the bar names it rather than pretending there is none. -->
+    <p v-if="showScratch" class="csb-line" :data-testid="`${testid}-scratch`">
+      <span class="csb-label">Scratch</span>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <span class="csb-holds" :data-testid="`${testid}-count`">{{ scratchHolds }}</span>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <button
+        type="button"
+        class="blo-act blo-act--write"
+        :data-testid="`${testid}-save-draft`"
+        :disabled="busy"
+        @click="saveAsDraft"
+      >{{ busy ? 'Saving…' : 'Save as draft' }}</button>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <button
+        type="button"
+        class="blo-act"
+        :data-testid="`${testid}-pick`"
+        :aria-expanded="pickerOpen"
+        @click="togglePicker"
+      >Work in a set ▾</button>
+    </p>
+
+    <!-- STATE 1: working in a set. Go (Open set), Show (Change), and the way
+         out (Done) — P9-13's grammar, in that order. -->
+    <p v-else-if="current" class="csb-line" :data-testid="`${testid}-working`">
+      <!-- The trailing space is load-bearing: Vue's whitespace condensing
+           drops the newline between these two elements, and "Working
+           inInfrastructure access" is what a copy-paste and a screen reader
+           would otherwise get. A text node that is not whitespace-only
+           keeps its spaces. -->
+      <span class="csb-label">Working in </span>
+      <strong class="csb-name" :data-testid="`${testid}-name`">{{ current.name }}</strong>
+      <!-- The pill goes after a separator rather than against the name, so a
+           PUBLISHED set (which has no pill) reads as the exact line the
+           design specifies and a draft reads as that line plus one word. -->
+      <template v-if="pill">
+        <span class="csb-sep" aria-hidden="true"> · </span>
+        <span class="csb-pill" :data-testid="`${testid}-pill`">{{ pill }}</span>
+      </template>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <span class="csb-holds" :data-testid="`${testid}-holds`">{{ holds }}</span>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <RouterLink class="blo-type-action" :data-testid="`${testid}-open`" :to="setWorkspaceHref(current.slug)">
+        Open set
+      </RouterLink>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <button
+        type="button"
+        class="blo-act"
+        :data-testid="`${testid}-change`"
+        :aria-expanded="pickerOpen"
+        @click="togglePicker"
+      >Change</button>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <button
+        type="button"
+        class="blo-act"
+        :data-testid="`${testid}-done`"
+        :disabled="busy"
+        @click="done"
+      >Done</button>
+    </p>
+
+    <!-- STATE 2: no set and nothing to start one from. -->
+    <p v-else class="csb-line" :data-testid="`${testid}-none`">
+      <span class="csb-label">Not working in a set</span>
+      <span class="csb-sep" aria-hidden="true"> · </span>
+      <button
+        type="button"
+        class="blo-act"
+        :data-testid="`${testid}-pick`"
+        :aria-expanded="pickerOpen"
+        @click="togglePicker"
+      >Choose a set ▾</button>
+      <!-- Only where there IS something to start from: a dataset page, a map
+           with layers on. A button that would make an empty set is a button
+           that teaches a reader the feature does nothing. -->
+      <template v-if="startFrom">
+        <span class="csb-sep" aria-hidden="true"> · </span>
+        <button
+          type="button"
+          class="blo-act blo-act--write"
+          :data-testid="`${testid}-start`"
+          :disabled="busy"
+          @click="start"
+        >{{ busy ? 'Starting…' : 'Start a set from this page' }}</button>
+      </template>
+    </p>
+
+    <!-- The picker. One per surface, shared by every Add control on it — see
+         `useCurrentSet`'s `openPicker`. Published sets and the reader's own
+         drafts, which is exactly what the list route returns. -->
+    <div v-if="pickerOpen" class="csb-picker" :data-testid="`${testid}-picker`">
+      <p v-if="options.length === 0" class="csb-empty blo-type-meta" :data-testid="`${testid}-picker-empty`">
+        You have no sets yet.
+      </p>
+      <ul v-else class="csb-options">
+        <li v-for="row in options" :key="row.slug">
+          <button
+            type="button"
+            class="csb-option"
+            data-testid="current-set-option"
+            :aria-current="row.slug === currentSlug ? 'true' : undefined"
+            @click="pick(row.slug)"
+          >
+            <span class="csb-option-name">{{ row.name }}</span>
+            <span v-if="statusPill(row)" class="csb-pill">{{ statusPill(row) }}</span>
+            <span class="blo-type-meta">{{ holdsLine(row) }}</span>
+          </button>
+        </li>
+      </ul>
+      <!-- A picker with nothing in it still has to lead somewhere, and
+           "start one" is the answer on every surface that has something to
+           start from. -->
+      <button
+        v-if="startFrom"
+        type="button"
+        class="blo-act blo-act--write csb-picker-start"
+        :data-testid="`${testid}-picker-start`"
+        :disabled="busy"
+        @click="start"
+      >Start a set from this page</button>
+    </div>
+
+    <!-- One line, where the control was. Every refusal here is somebody's
+         press that did not take, so it is said out loud rather than logged. -->
+    <p v-if="note" class="csb-note blo-type-meta" role="status" :data-testid="`${testid}-note`">{{ note }}</p>
+    <p v-if="error" class="csb-error blo-type-meta" role="alert" :data-testid="`${testid}-error`">{{ error }}</p>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * One slim line saying which set you are working in (DP-B5).
+ *
+ * Three states and no more:
+ *
+ *  - **Working in a set** — the name, what it holds, and Go/Show/Write:
+ *    *Open set · Change · Done*.
+ *  - **Not working in a set** — *Choose a set ▾*, plus *Start a set from this
+ *    page* where there is something to start from.
+ *  - **Scratch** (DP-B4) — on a map surface with layers on and no set
+ *    chosen: *Scratch · 3 layers · Save as draft · Work in a set ▾*.
+ *
+ * ## Where it sits
+ *
+ *  - the finder, the entry page and the dataset page: the first row of the
+ *    page, above the title.
+ *  - every PANE: the first row of `PaneLens`, which is what each of the six
+ *    pane hosts mounts in `MapPane`'s overlay slot — so the bar reaches all
+ *    of them without editing six views, and it sits where the reader already
+ *    reads "what this map is showing".
+ *  - the public map: under the Lens HEADER, not in the Layers tab. The
+ *    header slot is rendered whichever tab is active; the Layers tab is one
+ *    of three, so a bar in there would be invisible two thirds of the time —
+ *    and "which set am I working in" is a question about the whole surface,
+ *    which is exactly what the header answers.
+ *
+ * ## Why it renders nothing when logged out
+ *
+ * It ships in the public map's chunk, and the public map has no sets. The
+ * `v-if` is on the session, so the logged-out panel gains not so much as a
+ * wrapper element.
+ */
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { useAuth } from '@/composables/useAuth'
+import { useCurrentSet } from '@/composables/useCurrentSet'
+import { holdsLine, setWorkspaceHref, statusPill, type SetFraming } from '@/lib/workingSets'
+import { friendlyError } from '@/lib/errors'
+
+/** What "Start a set from this page" would make. */
+export interface StartFromThisPage {
+  /** The name to prefill — what this page is about, in the reader's words. */
+  name: string
+  datasets?: string[]
+  layers?: string[]
+  framing?: SetFraming | null
+  purpose?: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    /**
+     * What a set started here would hold. Null (the default) on a surface
+     * with nothing to start from — a finder with nothing selected — and the
+     * control is simply absent there.
+     */
+    startFrom?: StartFromThisPage | null
+    /**
+     * DP-B4: how many layers this surface's map is drawing.
+     *
+     * Non-zero turns on the scratch state, and only when no set is chosen: a
+     * reader who IS in a set is told about the set, because that is the
+     * context their next Add will land in. The scratch keeps being written
+     * either way — see `useScratch`.
+     */
+    scratchLayers?: number
+    testid?: string
+  }>(),
+  { startFrom: null, scratchLayers: 0, testid: 'current-set-bar' },
+)
+
+const emit = defineEmits<{
+  /** A draft was made from this surface — the host clears its scratch and
+   *  may say where the draft went. */
+  (e: 'draft-made', slug: string): void
+}>()
+
+const { internalUser } = useAuth()
+const {
+  current,
+  currentSlug,
+  options,
+  ready,
+  pickerOpen,
+  openPicker,
+  closePicker,
+  load,
+  choose,
+  clear,
+  startFromThis,
+} = useCurrentSet()
+
+const busy = ref(false)
+const note = ref('')
+const error = ref('')
+
+onMounted(() => {
+  void load()
+})
+
+const holds = computed(() => (current.value ? holdsLine(current.value) : ''))
+const pill = computed(() => (current.value ? statusPill(current.value) : ''))
+
+/** The scratch state: a map with something on it and no set chosen. */
+const showScratch = computed(() => !current.value && props.scratchLayers > 0)
+const scratchHolds = computed(
+  () => `${props.scratchLayers} ${props.scratchLayers === 1 ? 'layer' : 'layers'}`,
+)
+
+function togglePicker(): void {
+  error.value = ''
+  if (pickerOpen.value) closePicker()
+  else openPicker()
+}
+
+async function pick(slug: string): Promise<void> {
+  error.value = ''
+  busy.value = true
+  try {
+    const ok = await choose(slug)
+    closePicker()
+    // Not an error to show as one: nothing the reader did failed, and the
+    // honest thing is to say the choice will not be remembered.
+    note.value = ok ? '' : 'Your current set could not be remembered on this deployment.'
+  } catch (err) {
+    error.value = friendlyError(err, 'That set could not be chosen.')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function done(): Promise<void> {
+  error.value = ''
+  busy.value = true
+  try {
+    await clear()
+    note.value = ''
+  } catch (err) {
+    error.value = friendlyError(err, 'That could not be changed.')
+  } finally {
+    busy.value = false
+  }
+}
+
+/** Start a draft from what is on this page, and work in it. */
+async function start(): Promise<void> {
+  const from = props.startFrom
+  if (!from || busy.value) return
+  error.value = ''
+  busy.value = true
+  try {
+    const draft = await startFromThis(from)
+    closePicker()
+    note.value = `Started ${draft.name} as a draft`
+    emit('draft-made', draft.slug)
+  } catch (err) {
+    error.value = friendlyError(err, 'That set could not be started.')
+  } finally {
+    busy.value = false
+  }
+}
+
+/** "Save as draft" from the scratch state — the same creation path, so a
+ *  scratch and a "Start a set from this page" produce the same kind of
+ *  object, and the host is told so it can forget the scratch. */
+const saveAsDraft = start
+</script>
+
+<style scoped>
+/* One slim line. It is page chrome on three surfaces and panel chrome on
+   two, so it brings its own rule and no box: a border here would draw a
+   second frame inside the Lens and inside the pane's overlay. */
+.current-set-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--blo-text-meta);
+  color: var(--blo-ink-soft, #5c564e);
+}
+
+/* The separator is a text node with its own spaces (" · ") rather than a bare
+   "·" leaning on `gap`: Vue's whitespace condensing drops the newlines
+   between these elements, so a bare glyph would make the line read
+   "Scratch·3 layers·Save as draft" to anything that takes the text — a
+   screen reader, a copy-paste, a test. The gap is then only the slack
+   between a word and a button. */
+.csb-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem;
+  margin: 0;
+}
+
+.csb-label {
+  color: var(--blo-stone, #6b6560);
+}
+
+.csb-name {
+  color: var(--blo-ink, #111);
+  overflow-wrap: anywhere;
+}
+
+.csb-holds {
+  font-feature-settings: "tnum";
+}
+
+.csb-sep {
+  color: var(--blo-cream-divider, #e0d9ca);
+}
+
+.csb-pill {
+  padding: 0 5px;
+  font-size: var(--blo-text-eyebrow);
+  line-height: 1.6;
+  color: var(--blo-ink-soft, #5c564e);
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* The picker drops under the line rather than over it: the bar is the first
+   row of a page on three surfaces, and an absolutely positioned panel there
+   would cover the page's own title. */
+.csb-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--blo-cream, #f7f4ee);
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 6px;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.csb-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  width: 100%;
+}
+
+.csb-option {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: var(--blo-text-meta);
+  text-align: left;
+  color: var(--blo-ink, #111);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.csb-option:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.csb-option[aria-current="true"] .csb-option-name {
+  font-weight: 600;
+}
+
+.csb-option-name {
+  overflow-wrap: anywhere;
+}
+
+.csb-empty {
+  margin: 0;
+}
+
+.csb-note {
+  margin: 0;
+}
+
+.csb-error {
+  margin: 0;
+  color: var(--blo-orange-deep, #e65100);
+}
+</style>

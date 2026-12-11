@@ -90,6 +90,7 @@ import {
   type DerivedColumn,
   type WorkingSetColumns,
   type WorkingSetDetail,
+  type WorkingSetDetailRow,
   renameWorkingSetColumn,
   removeWorkingSetColumn,
   updateWorkingSet,
@@ -102,6 +103,9 @@ import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 import { stubCountyDataFetch, type CountyDataFetchStub } from '@/testing/countyData'
 import { resetCountyDataCache } from '@/composables/useMapData'
 import { resetBodyScrollLock } from '@/lib/scrollLock'
+// DP-B2: not mocked — the lifecycle controls decide what to draw from who is
+// asking, and `internalUser` is a writable module ref, so each case sets it.
+import { useAuth } from '@/composables/useAuth'
 
 const mockedSchema = vi.mocked(fetchDatasetSchema)
 const mockedRows = vi.mocked(fetchDatasetRows)
@@ -2218,6 +2222,65 @@ describe('the county table, alive (DP-A4)', () => {
 
     expect(router.currentRoute.value.query.tab).toBeUndefined()
     expect(select().value).toBe('internal-hospitals')
+    w.unmount()
+  })
+})
+
+/**
+ * DP-B2: a set's standing, and what can be done to it, in the header.
+ *
+ * In the HEADER rather than on a tab, because standing is not a property of
+ * either interface — a reader on the Counties tab is as entitled to know this
+ * is a draft nobody else can see.
+ */
+describe('the lifecycle controls on the set page (DP-B2)', () => {
+  const auth = useAuth()
+
+  afterEach(() => {
+    auth.internalUser.value = null
+  })
+
+  it('carries the pill, the owner and the draft’s own verbs', async () => {
+    auth.internalUser.value = { username: 'maria', role: 'internal' }
+    const draft: WorkingSetDetailRow = {
+      ...detail(),
+      status: 'draft',
+      owner: 'maria',
+      shareKey: 'a'.repeat(32),
+      shareHref: `/sets/memphis-redevelopment?share=${'a'.repeat(32)}`,
+    }
+    mockedSet.mockResolvedValue(draft)
+    const w = await mountAt(mapView())
+    expect(w.get('[data-testid="set-status-pill"]').text()).toBe('Draft')
+    expect(w.get('[data-testid="set-owner-line"]').text()).toContain('maria')
+    expect(w.get('[data-testid="set-publish"]').text()).toBe('Publish to the library')
+    expect(w.find('[data-testid="set-share"]').exists()).toBe(true)
+    expect(w.get('[data-testid="set-work-here"]').text()).toBe('Work in this set')
+    // Open belongs in a list, not on the page you are already standing on.
+    expect(w.find('[data-testid="set-open"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('is in the header, so it is there on every tab', async () => {
+    auth.internalUser.value = { username: 'maria', role: 'internal' }
+    const published: WorkingSetDetailRow = { ...detail(), status: 'published', owner: 'maria' }
+    mockedSet.mockResolvedValue(published)
+    const w = await mountAt(mapView())
+    expect(w.find('.workspace-head [data-testid="set-lifecycle"]').exists()).toBe(true)
+    await switchTo(w, 'counties')
+    expect(w.get('[data-testid="set-status-pill"]').text()).toBe('Published')
+    expect(w.find('[data-testid="set-archive"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('shows a logged-out reader the standing and no way to change it', async () => {
+    auth.internalUser.value = null
+    const published: WorkingSetDetailRow = { ...detail(), status: 'published', owner: 'maria' }
+    mockedSet.mockResolvedValue(published)
+    const w = await mountAt(mapView())
+    expect(w.get('[data-testid="set-status-pill"]').text()).toBe('Published')
+    expect(w.find('[data-testid="set-archive"]').exists()).toBe(false)
+    expect(w.find('[data-testid="set-unpublish"]').exists()).toBe(false)
     w.unmount()
   })
 })

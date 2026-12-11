@@ -108,6 +108,9 @@ import {
   type WorkingSetSummary,
 } from '@/lib/workingSets'
 import NeedsALookNote from '@/components/browse/NeedsALookNote.vue'
+import CurrentSetBar, { type StartFromThisPage } from '@/components/CurrentSetBar.vue'
+import AddToSetControl from '@/components/AddToSetControl.vue'
+import { useCurrentSet } from '@/composables/useCurrentSet'
 import {
   layerAboutHref,
   layerOrganization,
@@ -649,6 +652,90 @@ const elsewhere = computed(() => {
 const { internalUser } = useAuth()
 const isAdmin = computed(() => internalUser.value?.role === 'admin')
 
+// --- DP-B5 / DP-B6: into the set you are working in ------------------------
+
+const { current, refresh: refreshSets } = useCurrentSet()
+
+/**
+ * What one card would put into a set.
+ *
+ * Two shapes, because this list has two kinds of row: a held dataset or an
+ * indexed source is a CATALOG SLUG, and a public map layer has no manifest
+ * at all (`row.entry` is null) and is a LAYER ID — carried in the row key as
+ * `layer:<id>`, which is the only place this page has it. Both are things a
+ * set can hold, so both are offered rather than the second being quietly
+ * unaddable.
+ */
+function setTargetOf(row: DatasetRow): { datasets: string[]; layers: string[]; names: string[] } {
+  if (row.entry) return { datasets: [row.entry.slug], layers: [], names: [row.title] }
+  if (row.key.startsWith('layer:')) {
+    return { datasets: [], layers: [row.key.slice('layer:'.length)], names: [row.title] }
+  }
+  return { datasets: [], layers: [], names: [] }
+}
+
+/** Ticked cards, by row key. A `Set` of keys rather than of rows: a filter
+ *  keystroke rebuilds every row object, and a selection that was holding the
+ *  old ones would quietly empty. */
+const picked = ref(new Set<string>())
+
+function togglePick(row: DatasetRow): void {
+  const next = new Set(picked.value)
+  if (next.has(row.key)) next.delete(row.key)
+  else next.add(row.key)
+  picked.value = next
+}
+
+/** The ticked rows, resolved against the rows that are actually on the page.
+ *  A card that has been filtered away is not added: the count the bar shows
+ *  and the things it adds have to be the same set (P6-23's rule). */
+const pickedRows = computed(() => {
+  const want = picked.value
+  return groups.value.flatMap(group => group.rows.filter((row: DatasetRow) => want.has(row.key)))
+})
+
+const pickedTargets = computed(() => {
+  const datasets: string[] = []
+  const datasetNames: string[] = []
+  const layers: string[] = []
+  const layerNames: string[] = []
+  for (const row of pickedRows.value) {
+    const target = setTargetOf(row)
+    datasets.push(...target.datasets)
+    layers.push(...target.layers)
+    if (target.datasets.length) datasetNames.push(...target.names)
+    if (target.layers.length) layerNames.push(...target.names)
+  }
+  return { datasets, datasetNames, layers, layerNames }
+})
+
+/** The ticked cards have gone in, so the ticks have done their job. The
+ *  picker's own list is refreshed (its counts just changed); the catalog is
+ *  NOT reloaded, for the reason the per-card control's comment gives. */
+function onPickedAdded(): void {
+  picked.value = new Set()
+  void refreshSets()
+}
+
+/**
+ * "Start a set from this page", from the finder.
+ *
+ * Only when something is TICKED: a set started from an unfiltered list of
+ * everything would be a set of everything, and a set started from nothing
+ * would be empty. What is ticked is the one thing on this page a reader has
+ * actually chosen.
+ */
+const startSetFromPicks = computed<StartFromThisPage | null>(() => {
+  const rows = pickedRows.value
+  if (rows.length === 0) return null
+  const names = rows.map(row => row.title)
+  return {
+    name: names.length <= 2 ? names.join(' · ') : `${names[0]} and ${names.length - 1} more`,
+    datasets: pickedTargets.value.datasets,
+    layers: pickedTargets.value.layers,
+  }
+})
+
 /** P6-33/P6-34: the field detail and its actions belong on the list that
  *  queue opens, and nowhere else — a browse list is not a place to be asked
  *  to decide things. */
@@ -898,6 +985,16 @@ onMounted(async () => {
 <template>
   <div class="datasets-view">
     <div ref="panelEl" class="datasets-panel">
+      <!-- DP-B5: which set this reader is working in, above the title, so
+           every "Add to …" below names it and the picker that any of them
+           can open has one home on this page. Renders nothing at all when
+           logged out, or before `/api/me` has answered. -->
+      <CurrentSetBar
+        class="datasets-set-bar"
+        testid="datasets-current-set"
+        :start-from="startSetFromPicks"
+      />
+
       <header class="datasets-header">
         <h1>Datasets</h1>
         <p class="lede">
@@ -1113,8 +1210,83 @@ onMounted(async () => {
                inside a link navigates instead of acting. `showNeedsALook` is
                admin-only (DP-A9), so "not set — Add" never reaches a member. -->
           <NeedsALookNote v-if="showNeedsALook && row.entry" :entry="row.entry" :queue-key="attention" @changed="load" />
+
+          <!-- DP-B5 / DP-B6: one card's own two controls, outside the link
+               for the same reason `NeedsALookNote` is.
+
+               The CHECKBOX is the multi-select half: ticking several and
+               pressing one "Add 5 to Infrastructure access" is the gesture a
+               reader building a set actually makes, and doing it a card at a
+               time was the thing DP-B6 names. It only appears for a reader
+               who is working in a set — a tick box that leads nowhere is a
+               question with no answer.
+
+               The ADD names the set, because "Add" alone on a page of forty
+               cards does not say where anything is going. -->
+          <span v-if="internalUser" class="row-set-actions" data-testid="row-set-actions">
+            <label v-if="current" class="row-pick">
+              <input
+                type="checkbox"
+                data-testid="row-pick"
+                :checked="picked.has(row.key)"
+                :aria-label="`Select ${row.title}`"
+                @change="togglePick(row)"
+              />
+            </label>
+            <!-- No `@added` handler on purpose. Reloading the catalog here
+                 would rebuild the list through its skeleton state, which
+                 REMOUNTS this card and throws away the one line that just
+                 said "Added Drinking water · its layer is on the map".
+                 Nothing needs reloading for the control to be right either:
+                 `useCurrentSet` has already replaced the set's row with the
+                 server's answer, which is what "In this set ✓" reads. The
+                 working-set FACET chips are a filter over the catalog read
+                 and are right again on the next load — a stale filter chip
+                 is a far better trade than a vanished confirmation. -->
+            <AddToSetControl
+              require-set
+              density="compact"
+              :datasets="setTargetOf(row).datasets"
+              :dataset-names="setTargetOf(row).names"
+              :layers="setTargetOf(row).layers"
+              :layer-names="setTargetOf(row).names"
+              :testid="`row-add-to-set-${row.key}`"
+            />
+          </span>
         </template>
       </GroupedList>
+
+      <!-- DP-B6: one press for everything ticked. Sticky to the bottom of
+           the viewport because the ticking happens while scrolling a long
+           list, and a control at the end of forty cards is a control nobody
+           finds. `role="status"` on the count: the number is the whole of
+           what the bar says, and it changes under the reader's hands. -->
+      <div
+        v-if="picked.size > 0 && current"
+        class="picked-bar"
+        data-testid="picked-bar"
+      >
+        <span role="status" data-testid="picked-count">
+          {{ picked.size }} selected
+        </span>
+        <AddToSetControl
+          require-set
+          :datasets="pickedTargets.datasets"
+          :dataset-names="pickedTargets.datasetNames"
+          :layers="pickedTargets.layers"
+          :layer-names="pickedTargets.layerNames"
+          :label="`Add ${picked.size} to ${current.name}`"
+          :in-label="`All ${picked.size} are in ${current.name} ✓`"
+          testid="picked-add"
+          @added="onPickedAdded"
+        />
+        <button
+          type="button"
+          class="blo-act"
+          data-testid="picked-clear"
+          @click="picked.clear()"
+        >Clear</button>
+      </div>
     </div>
   </div>
 </template>
@@ -1401,6 +1573,49 @@ onMounted(async () => {
    The page must not set its own width from a long dataset title, the search
    box must not zoom iOS on focus, and card meta stays at 14 px with the
    badges alone at 13 px. */
+/* DP-B5: the bar is the page's first row, above the title, and brings no box
+   — the panel it sits in already has one. */
+.datasets-set-bar {
+  margin-bottom: 10px;
+}
+
+/* DP-B5/B6: a card's own controls, on the line under it. `baseline` so the
+   checkbox and the Add read as one row rather than as two heights. */
+.row-set-actions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 2px 0 6px;
+}
+
+.row-pick {
+  display: inline-flex;
+  align-items: center;
+  /* A tick box in a list of forty wants a target bigger than the box. */
+  padding: 4px;
+  margin: -4px;
+  cursor: pointer;
+}
+
+/* DP-B6: sticky to the bottom of the viewport, because the ticking happens
+   while scrolling and a control at the end of forty cards is one nobody
+   finds. z-index 20: over the list, under the header's own overlays. */
+.picked-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: var(--blo-text-meta);
+  background: var(--blo-cream, #f7f4ee);
+  border-top: 1px solid var(--blo-cream-divider, #e0d9ca);
+}
+
 @media (max-width: 640px) {
   .more-filters {
     margin-left: 0;

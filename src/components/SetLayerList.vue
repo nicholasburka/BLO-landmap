@@ -28,6 +28,7 @@
           <LayerRow
             v-if="group.row.known"
             density="compact"
+            :can-add="!readonly"
             :layer="group.row.layer"
             :checked="group.row.on"
             :fixed="readonly || !!group.row.fixed"
@@ -61,6 +62,7 @@
             <LayerRow
               v-if="measure.known"
               density="compact"
+              :can-add="!readonly"
               :layer="measure.layer"
               :checked="measure.on"
               :fixed="readonly || !!measure.fixed"
@@ -79,6 +81,7 @@
           <LayerRow
             v-if="row.known"
             density="compact"
+            :can-add="!readonly"
             :layer="row.layer"
             :checked="row.on"
             :fixed="readonly || !!row.fixed"
@@ -101,6 +104,7 @@
         <LayerRow
           v-if="row.known"
           density="compact"
+          :can-add="!readonly"
           :layer="row.layer"
           :checked="row.on"
           :fixed="readonly || !!row.fixed"

@@ -180,6 +180,16 @@ const router = createRouter({
       meta: { requiresInternal: true }
     },
     {
+      // DP-B6: the index of sets, reachable from the library's own strip.
+      // `/sets/:slug` has been a set's page since P11-2 and `/sets` was a
+      // 404 — the object the whole data plane is built on had no list, only
+      // a section partway down a page about tools.
+      path: '/sets',
+      name: 'sets',
+      component: () => import('../views/SetsView.vue'),
+      meta: { requiresInternal: true }
+    },
+    {
       // P11-2: a working set's own page. The workspace lives here now; it
       // used to be reachable only through a view that presented a set, which
       // left a set with no view unopenable.

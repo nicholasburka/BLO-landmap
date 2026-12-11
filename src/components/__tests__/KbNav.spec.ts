@@ -44,10 +44,12 @@ describe('KbNav — the library strip (P6-13, was P6-5)', () => {
     // a place and Compare are tool cards on Analysis, Pages and Map layers are
     // filters inside Docs and Datasets, Ideas is a chip.
     const w = await mountNav('/datasets')
-    expect(labels(w)).toEqual(['Datasets', 'Docs', 'Analysis', 'Search', 'Chat', 'New'])
+    // DP-B6: Sets is a noun — a working set is a thing the library holds.
+    expect(labels(w)).toEqual(['Datasets', 'Docs', 'Sets', 'Analysis', 'Search', 'Chat', 'New'])
     expect(w.findAll('[data-testid="kb-nav"] a').map(a => a.attributes('href'))).toEqual([
       '/datasets',
       '/docs',
+      '/sets',
       '/analysis',
       '/search',
       '/chat',
@@ -87,6 +89,9 @@ describe('KbNav — the library strip (P6-13, was P6-5)', () => {
       ['/place?address=55+Trinity+Ave+SW', 'Analysis'],
       ['/compare', 'Analysis'],
       ['/views/georgia-shortlist', 'Analysis'],
+      // DP-B6: a set's own page lights Sets, not the tools page it used to.
+      ['/sets', 'Sets'],
+      ['/sets/memphis-redevelopment', 'Sets'],
     ] as const) {
       const w = await mountNav(path)
       expect(current(w), path).toBe(tab)
@@ -109,9 +114,10 @@ describe('KbNav — the library strip (P6-13, was P6-5)', () => {
     const w = await mountNav()
     const badge = w.get('[data-testid="shortlist-badge"]')
     expect(badge.text()).toBe('3')
-    // On the Analysis tab, and on no other item — the three verbs carry none.
+    // On the Analysis tab, and on no other item — the three verbs carry none,
+    // and nor does Sets, which DP-B6 put in front of it.
     const texts = w.findAll('[data-testid="kb-nav"] a').map(a => a.text())
-    expect(texts[2]).toContain('3')
+    expect(texts.find(t => t.includes('Analysis'))).toContain('3')
     expect(texts.filter(t => t.includes('3'))).toHaveLength(1)
     w.unmount()
   })
@@ -140,7 +146,7 @@ describe('KbNav on a phone (P5-60)', () => {
     expect(ruleFor(phone, '.kb-nav-link')).toContain('white-space: nowrap')
   })
 
-  it('keeps the divider from collapsing while the six items scroll', async () => {
+  it('keeps the divider from collapsing while the seven items scroll', async () => {
     const phone = mediaBlock(readStyles('src/components/KbNav.vue'), 640)
     expect(ruleFor(phone, '.kb-nav-divider')).toContain('flex: 0 0 auto')
   })
@@ -152,6 +158,7 @@ describe('KbNav icons (P6-30, from the handdrawn mockup)', () => {
     expect(w.findAll('[data-testid="kb-nav"] a svg').map(s => s.attributes('data-icon'))).toEqual([
       'datasets',
       'docs',
+      'sets',
       'analysis',
       'search',
       'chat',
@@ -172,7 +179,7 @@ describe('KbNav icons (P6-30, from the handdrawn mockup)', () => {
 
   it('leaves the labels exactly as they were — an icon is not a rename', async () => {
     const w = await mountNav('/datasets')
-    expect(labels(w)).toEqual(['Datasets', 'Docs', 'Analysis', 'Search', 'Chat', 'New'])
+    expect(labels(w)).toEqual(['Datasets', 'Docs', 'Sets', 'Analysis', 'Search', 'Chat', 'New'])
     w.unmount()
   })
 

@@ -612,7 +612,9 @@ describe('the library strip, drawn once by the shell', () => {
   it('carries both axes on every library page, and marks the item you are under', async () => {
     userRef.value = { username: 'phd', role: 'internal' }
     const w = await mountApp('/kb')
-    expect(stripLinks(w)).toEqual(['Datasets', 'Docs', 'Analysis', 'Search', 'Chat', 'New'])
+    // DP-B6: Sets joined the nouns — a working set is a thing the library
+    // holds, and its own page used to light the tools tab instead.
+    expect(stripLinks(w)).toEqual(['Datasets', 'Docs', 'Sets', 'Analysis', 'Search', 'Chat', 'New'])
     for (const [path, lit] of [
       ['/datasets', 'Datasets'],
       ['/docs', 'Docs'],
@@ -621,13 +623,14 @@ describe('the library strip, drawn once by the shell', () => {
       ['/search', 'Search'],
       ['/chat', 'Chat'],
       ['/new', 'New'],
-      ['/sets/redevelopment-dashboard', 'Analysis'],
+      ['/sets', 'Sets'],
+      ['/sets/redevelopment-dashboard', 'Sets'],
       ['/chat-context', 'Chat'],
       ['/library/organizations', undefined],
     ] as const) {
       await router.push(path)
       await flushPromises()
-      expect(stripLinks(w), path).toHaveLength(6)
+      expect(stripLinks(w), path).toHaveLength(7)
       expect(current(w), path).toBe(lit)
     }
     w.unmount()
@@ -649,6 +652,23 @@ describe('the library strip, drawn once by the shell', () => {
     const w = await mountApp('/datasets')
     expect(w.find('[data-testid="kb-strip"]').exists()).toBe(false)
     w.unmount()
+  })
+
+  /** DP-B6: "Sets for logged-in users" needs no gate of its own — the strip
+   *  that carries it is already one, and `/sets` is a guarded route. */
+  it('offers Sets to a logged-in reader and to nobody else', async () => {
+    userRef.value = { username: 'phd', role: 'internal' }
+    const inside = await mountApp('/sets')
+    expect(stripLinks(inside)).toContain('Sets')
+    expect(
+      inside.findAll('[data-testid="kb-strip"] [data-testid="kb-nav"] a').map(a => a.attributes('href')),
+    ).toContain('/sets')
+    inside.unmount()
+
+    userRef.value = null
+    const out = await mountApp('/sets')
+    expect(out.find('[data-testid="kb-strip"]').exists()).toBe(false)
+    out.unmount()
   })
 })
 

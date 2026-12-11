@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /**
- * The six glyphs beside the library strip's items (P6-30).
+ * The glyphs beside the library strip's items (P6-30; a seventh in DP-B6).
  *
  * Drawn from Nick's handdrawn mockup (`BLO-library-redesign-mockup.jpg`),
  * which puts an icon beside each item: a grid for Datasets, a page of text for
  * Docs, a bar chart for Analysis, a magnifier for Search, a speech bubble for
- * Chat, and an upward mark for New.
+ * Chat, and an upward mark for New. DP-B6 adds Sets, and its glyph is stacked
+ * sheets — a set is several datasets held as one thing, which is the one fact
+ * about it a glyph can carry.
  *
- * Inline SVG rather than an icon font or a sprite: six 16px glyphs are smaller
+ * Inline SVG rather than an icon font or a sprite: seven 16px glyphs are smaller
  * as markup than any dependency that would draw them, they inherit `color`
  * through `currentColor` so an active tab's icon lights with its label for
  * free, and there is no extra request on a page the whole knowledge base
@@ -17,7 +19,7 @@
  * carries its own word, so announcing the glyph too would say everything
  * twice.
  */
-defineProps<{ name: 'datasets' | 'docs' | 'analysis' | 'search' | 'chat' | 'new' }>()
+defineProps<{ name: 'datasets' | 'docs' | 'analysis' | 'sets' | 'search' | 'chat' | 'new' }>()
 </script>
 
 <template>
@@ -52,6 +54,12 @@ defineProps<{ name: 'datasets' | 'docs' | 'analysis' | 'search' | 'chat' | 'new'
     <template v-else-if="name === 'analysis'">
       <path d="M2.5 13.5h11" />
       <path d="M4.5 13.5v-4M8 13.5v-7M11.5 13.5v-2.5" />
+    </template>
+
+    <!-- Sets: stacked sheets — several things held as one. -->
+    <template v-else-if="name === 'sets'">
+      <rect x="2" y="5.5" width="9" height="8" rx="1.2" />
+      <path d="M4.5 3.5h7a1 1 0 0 1 1 1v7" />
     </template>
 
     <!-- Search: a magnifier. -->

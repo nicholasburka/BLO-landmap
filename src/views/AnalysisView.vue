@@ -47,6 +47,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import ExploreMapPane from '@/components/ExploreMapPane.vue'
+import YourWork from '@/components/YourWork.vue'
 import { recentAnalyses, type Analysis } from '@/lib/analyses'
 import { fetchPlaceReports, type PlaceReportRow } from '@/lib/placeReport'
 import { fetchViews, type SavedViewSummary } from '@/lib/views'
@@ -71,9 +72,14 @@ import {
   workingSetHref,
   workingSetPlaceHref,
   workingSetProgress,
+  // DP-B3: a draft belongs in Your work and not in the team's list, and the
+  // team's list says who owns each set and when it last moved.
+  ownerLine,
+  statusOf,
   type CompositeRun,
   type CompositeTerm,
   type ProximityRun,
+  type WorkingSetRow,
   type WorkingSetSummary,
 } from '@/lib/workingSets'
 import { friendlyError } from '@/lib/errors'
@@ -147,7 +153,9 @@ const exploring = ref(false)
 
 const views = ref<SavedViewSummary[]>([])
 const reports = ref<PlaceReportRow[]>([])
-const sets = ref<WorkingSetSummary[]>([])
+/** DP-B3: the rows carry their standing now, so this list can leave the
+ *  caller's own drafts to Your work above it. */
+const sets = ref<WorkingSetRow[]>([])
 const entries = ref<CatalogEntry[]>([])
 const loading = ref(true)
 
@@ -168,13 +176,27 @@ const promoted = ref('')
  */
 const adHocViews = computed(() => views.value.filter(view => !view.workingSet))
 
-/** Each set with the sentence that says how far its sourcing has got. */
+/**
+ * Each PUBLISHED set with the sentence that says how far its sourcing has got
+ * (DP-B3).
+ *
+ * Drafts are left out because they are one person's and that person has a
+ * section of their own above this one — a draft in both lists would be the
+ * same row twice, and a draft in this one would read as the team's.
+ *
+ * A row with no `status` at all is a published set: the list route has
+ * returned published sets since P7-1, and reading a missing field as "draft"
+ * would hide the team's library behind a label it never asked for.
+ */
 const setRows = computed(() =>
-  sets.value.map(set => ({
-    set,
-    holds: holdsLine(set),
-    exceptions: exceptionParts(workingSetProgress(set, entries.value)).join(' · '),
-  })),
+  sets.value
+    .filter(set => statusOf(set) !== 'draft')
+    .map(set => ({
+      set,
+      holds: holdsLine(set),
+      who: ownerLine(set),
+      exceptions: exceptionParts(workingSetProgress(set, entries.value)).join(' · '),
+    })),
 )
 
 /**
@@ -438,16 +460,22 @@ function whoAndWhen(analysis: Analysis): string {
           library.</p>
       </header>
 
-      <!-- P11-7: the SETS lead.
+      <!-- DP-B3: YOUR work first. Everything made here starts as a draft and
+           a draft has no catalog row, so before this section there was no
+           list anywhere that could show a person their own unfinished work.
+           It is first because it is theirs. -->
+      <YourWork @changed="load" />
+
+      <!-- P11-7: then the team's SETS.
            This page opened with six tool cards and put the sets below them —
            but five of the six need a set and said so in their own copy
            ("Inside a working set — open one below"). The page led with things
            you could not use yet, on an object you had not chosen. -->
       <section class="sets" data-testid="working-sets">
-        <h2 class="blo-type-section section-head">Working sets</h2>
+        <h2 class="blo-type-section section-head">Published sets</h2>
         <p class="blo-type-body blo-type-body--measure section-lede">
-          A named set of datasets and the sites they bear on. A place report run inside one asks that set's sources and
-          no others.
+          A named set of datasets and the sites they bear on, published for the team. A place report run inside one
+          asks that set's sources and no others.
         </p>
 
         <!-- P11-7: P9-14 made these three their own cards so a reader would
@@ -459,9 +487,9 @@ function whoAndWhen(analysis: Analysis): string {
           address in its data.
         </p>
 
-        <p v-if="loading" class="state-note" data-testid="sets-loading">Looking for working sets…</p>
+        <p v-if="loading" class="state-note" data-testid="sets-loading">Looking for published sets…</p>
         <p v-else-if="setRows.length === 0" class="state-note empty" data-testid="sets-empty">
-          No working sets yet. Save a view you keep coming back to, then make a working set from it.
+          No published sets yet. Save a view you keep coming back to, then make a working set from it.
         </p>
         <ul v-else class="set-list">
           <li v-for="row in setRows" :key="row.set.slug" class="set-row" :class="{ open: isOpen(row.set.slug) }" data-testid="set-row">
@@ -482,6 +510,10 @@ function whoAndWhen(analysis: Analysis): string {
                 {{ row.set.name }}
               </RouterLink>
               <span class="badge kind-set" data-testid="set-progress">{{ row.holds }}</span>
+              <!-- DP-B3: whose set this is and when it last moved. On the
+                   collapsed line because "is anybody still working on this?"
+                   is part of scanning a team's list, not a detail. -->
+              <span v-if="row.who" class="blo-type-meta set-who" data-testid="set-who">{{ row.who }}</span>
             </div>
             <div v-if="isOpen(row.set.slug)" :id="`set-details-${row.set.slug}`" class="set-details" data-testid="set-details">
             <p v-if="row.exceptions" class="blo-type-meta set-exceptions" data-testid="set-exceptions">{{ row.exceptions }}</p>
@@ -779,7 +811,8 @@ function whoAndWhen(analysis: Analysis): string {
           >
             {{ exploring ? 'Close the map' : 'New working set' }}
           </button>
-          <span class="blo-type-meta sets-new-why">Draw any of our layers together, and keep the combination.</span>
+          <span class="blo-type-meta sets-new-why" data-testid="sets-new-why">Draw any of our layers together, and keep
+            the combination. It is saved as a draft only you can see, until you publish it.</span>
         </p>
         <ExploreMapPane v-if="exploring" @close="exploring = false" />
       </section>
@@ -877,8 +910,20 @@ function whoAndWhen(analysis: Analysis): string {
 
 /* --- Working sets (P7-1) -------------------------------------------------- */
 
+/* DP-B3: Your work sits above the team's list with the same gap between the
+   two that every other pair of sections on this page has. */
+.your-work {
+  margin-bottom: 28px;
+}
+
 .sets {
   margin-bottom: 28px;
+}
+
+/* Whose set, and when it last moved. Quiet: it is context on a line a reader
+   is scanning for a name. */
+.set-who {
+  color: var(--blo-stone);
 }
 
 .section-lede {

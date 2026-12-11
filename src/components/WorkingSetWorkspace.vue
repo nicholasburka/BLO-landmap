@@ -44,6 +44,7 @@ import MapPane from '@/components/MapPane.vue'
 import type { MapFocus } from '@/lib/mapDeepLinks'
 import SetCountyTable, { type SetColumnControls } from '@/components/SetCountyTable.vue'
 import SetDatasetList from '@/components/SetDatasetList.vue'
+import SetLifecycleControls from '@/components/SetLifecycleControls.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
 import IndexCompareCard from '@/components/IndexCompareCard.vue'
 import LayerAnalysisCard from '@/components/LayerAnalysisCard.vue'
@@ -78,7 +79,10 @@ import {
   type CompositeTerm,
   type DerivedColumn,
   type WeightTerm,
-  type WorkingSetDetail,
+  // DP-B2: the detail carries its standing, and — for its owner — a draft's
+  // share link. `WorkingSetDetail` on its own is the set's members; this is
+  // that plus what can be DONE to it.
+  type WorkingSetDetailRow,
   holdsLine,
 } from '@/lib/workingSets'
 import type { ScoringQueryLayer } from '@/types/mapTypes'
@@ -95,7 +99,7 @@ const router = useRouter()
  *  same pause `PageEditor` leaves before autosaving page text. */
 const AUTOSAVE_MS = 500
 
-const set = ref<WorkingSetDetail | null>(null)
+const set = ref<WorkingSetDetailRow | null>(null)
 const columns = ref<DerivedColumn[]>([])
 /** Columns the set names that could not be opened — said out loud rather than
  *  folded away, because it is a thing to go and fix (P6-23). */
@@ -1305,6 +1309,13 @@ onMounted(async () => {
           <RouterLink :to="workingSetHref(set.slug)" data-testid="workspace-set-link">Its library entry</RouterLink>
         </p>
         <p v-if="set.purpose" class="blo-type-body blo-type-body--measure set-purpose" data-testid="workspace-purpose">{{ set.purpose }}</p>
+        <!-- DP-B2: what this set IS in the library, and what can be done to
+             it. In the header because a set's standing is not a property of
+             either interface — a reader on the Counties tab is as entitled to
+             know it is a draft nobody else can see. A change re-reads the set
+             (`reloadSet`), which is what keeps the pill, the share link and
+             the layer list from disagreeing after a publish. -->
+        <SetLifecycleControls :set="set" @changed="reloadSet" @deleted="reloadSet" />
         <!-- P7-6: in the HEADER, which is outside both interface panes, so a
              reader on the data interface is told too. Inside the explorer a
              derived column is indistinguishable from a county-context one, and

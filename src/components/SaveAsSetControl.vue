@@ -1,12 +1,12 @@
 <template>
   <div class="save-as-set">
     <p v-if="made" class="save-as-set-done blo-type-meta" data-testid="save-as-set-done">
-      Saved ·
+      Saved as a draft · working in it now ·
       <RouterLink :to="setWorkspaceHref(made.slug)">Open {{ made.name }}</RouterLink>
     </p>
 
     <form v-else-if="formOpen" class="save-as-set-form" data-testid="save-as-set-form" @submit.prevent="save">
-      <label class="save-as-set-label" for="save-as-set-name-input">Name this working set</label>
+      <label class="save-as-set-label" for="save-as-set-name-input">Name this draft</label>
       <input
         id="save-as-set-name-input"
         v-model="name"
@@ -42,7 +42,7 @@
       data-testid="save-as-set"
       :disabled="!hasDrawn"
       @click="reveal"
-    >Save as working set</button>
+    >Save as draft</button>
   </div>
 </template>
 
@@ -66,14 +66,32 @@
  * MW-4's bare start means a pane can be legitimately showing only points
  * with nothing scored, and the server's framing validator was relaxed
  * (`parseFraming`, MW-5) specifically so that round-trips instead of 400ing.
+ *
+ * DP-B4/DP-B5 change three things and no more:
+ *
+ *  - **It says DRAFT**, because that is what `POST /api/working-sets` has
+ *    made since DP-B1. The words were the only part still describing the
+ *    old behaviour, and "Save as working set" over a control that makes a
+ *    private draft is the kind of lie a reader only finds out about when
+ *    they go looking for it in the team's library.
+ *  - **The reader is working in it afterwards.** Through
+ *    `useCurrentSet.startFromThis`, so the one creation path in the app also
+ *    sets the preference — a reader who just named a set is in it, and
+ *    making them then choose it from a picker is asking a question they have
+ *    already answered.
+ *  - **It reads the map through `framingOf`**, which is where the three
+ *    callers of "this map, as a framing" now agree: this control, the
+ *    scratch autosave, and the bar's "Start a set from this page". Four
+ *    local computeds doing it by hand were the version that could drift.
  */
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { MapLayerState, MapQueryState } from '@/composables/useMapState'
+import { drawnLayerIdsOf, framingOf, layerNameOf } from '@/composables/useMapState'
 import type { MapFocus } from '@/lib/mapDeepLinks'
-import { createWorkingSet, setWorkspaceHref, type SetFraming } from '@/lib/workingSets'
+import { setWorkspaceHref } from '@/lib/workingSets'
+import { useCurrentSet } from '@/composables/useCurrentSet'
 import { friendlyError } from '@/lib/errors'
-import { LAYER_REGISTRY } from '@/config/layerRegistry'
 
 const props = withDefaults(
   defineProps<{
@@ -89,6 +107,14 @@ const props = withDefaults(
   { focus: null },
 )
 
+const emit = defineEmits<{
+  /** DP-B4: a draft was made from this map, so a host keeping a scratch of
+   *  it can forget the scratch — the work has become something. */
+  (e: 'draft-made', slug: string): void
+}>()
+
+const { startFromThis } = useCurrentSet()
+
 const formOpen = ref(false)
 const name = ref('')
 const saving = ref(false)
@@ -96,71 +122,22 @@ const error = ref('')
 const made = ref<{ slug: string; name: string } | null>(null)
 
 /**
- * Every scored layer id — the five category selections plus the internal
- * ones, and `'contamination'` when its choropleth is on.
+ * Everything drawn, in the order a reader would read it off the map — from
+ * `useMapState`'s own reader, which is where "what is on this map" is now
+ * answered once.
  *
- * Deliberately NOT `query.scoring.value`: that computed (`allSelectedLayers`)
- * excludes the precomputed BLO index on purpose, because the index is not
- * part of a WEIGHTED FORMULA — it is drawn straight from its own column. But
- * it is still drawn, and "everything drawn" is the whole point of this
- * control, so it is read off the raw selections instead, the same way
- * `PaneLens`'s own headline does.
+ * `drawnLayerIdsOf` reads the raw selections and deliberately NOT
+ * `query.scoring.value`: that computed excludes the precomputed BLO index,
+ * because the index is not part of a WEIGHTED FORMULA — it is drawn straight
+ * from its own column. But it is still drawn, and "everything drawn" is the
+ * whole point of this control.
  */
-const scoredIds = computed(() => {
-  const ids = [
-    ...props.layers.demographic.value,
-    ...props.layers.economic.value,
-    ...props.layers.housing.value,
-    ...props.layers.equity.value,
-    ...props.layers.transportation.value,
-    ...props.layers.internal.value,
-  ]
-  if (props.layers.contaminationChoropleth.value) ids.push('contamination')
-  return ids
-})
-
-/** `query.scoring.value`, by id — the live weight and direction for every
- *  scored id EXCEPT the precomputed index, which that computed excludes. */
-const scoringById = computed(() => new Map(props.query.scoring.value.map(l => [l.layerId, l])))
-
-/** One `framing.layers` entry. The index carries no weight of its own, since
- *  it never entered the formula — a nominal 5 and its registry direction,
- *  the same fallback the scoring engine gives any layer nobody has weighed. */
-function scoredEntry(layerId: string): { layerId: string; weight: number; direction?: string } {
-  const live = scoringById.value.get(layerId)
-  const weight = live?.weight ?? 5
-  const direction = live?.direction ?? LAYER_REGISTRY[layerId]?.direction
-  return { layerId, weight, ...(direction ? { direction } : {}) }
-}
-
-/** Point, line and state overlays that are on. */
-const pointIds = computed(() => props.layers.points.value)
-/** Contamination site layers ("All Individual Sites" and friends) that are
- *  on — drawn, but never part of any score. */
-const siteIds = computed(() =>
-  props.layers.definitions.contamination.filter(l => l.visible).map(l => l.id),
-)
-
-/** Everything drawn, in the order a reader would read it off the map. */
-const drawnIds = computed(() => [...scoredIds.value, ...pointIds.value, ...siteIds.value])
+const drawnIds = computed(() => drawnLayerIdsOf(props.layers))
 const hasDrawn = computed(() => drawnIds.value.length > 0)
-
-/** A drawn layer's own name: the library's manifest first (county, then
- *  point/line/state), then the contamination site's own name, then the
- *  public registry — the same order `PaneLens` reads a name in. */
-function nameOf(id: string): string {
-  return (
-    props.layers.internalDefinitions.value.find(d => d.id === id)?.name ??
-    props.layers.pointDefinitions.value.find(d => d.id === id)?.name ??
-    props.layers.definitions.contamination.find(d => d.id === id)?.name ??
-    LAYER_REGISTRY[id]?.name ??
-    id
-  )
-}
 
 /** The name field's prefill: what is drawn, named — "Data centers
  *  (FracTracker)" for one layer, several joined for more than one. */
-const suggestedName = computed(() => drawnIds.value.map(nameOf).join(' · '))
+const suggestedName = computed(() => drawnIds.value.map(id => layerNameOf(props.layers, id)).join(' · '))
 
 const canSave = computed(() => !!name.value.trim() && !saving.value)
 
@@ -182,18 +159,20 @@ async function save(): Promise<void> {
   saving.value = true
   error.value = ''
   try {
-    const framing: SetFraming = {
-      layers: scoredIds.value.map(scoredEntry),
-      filters: props.query.filters.value.map(f => ({ ...f })),
-      limit: props.query.limit.value,
-      regionStates: [...props.query.regionStates.value],
-      pointLayers: pointIds.value.map(id => ({ id, name: nameOf(id) })),
-      siteLayers: [...siteIds.value],
-      viewport: props.layers.viewport.value,
-      focus: props.focus ?? null,
-    }
-    made.value = await createWorkingSet({ name: trimmed, layers: [...drawnIds.value], framing })
+    // DP-B5: the one creation path — it makes the draft, sets the preference
+    // and refreshes the picker's list, so a reader who just named a set is
+    // working in it rather than being asked to choose it.
+    const draft = await startFromThis({
+      name: trimmed,
+      layers: [...drawnIds.value],
+      framing: framingOf(props.layers, props.query, props.focus ?? null),
+    })
+    // The SERVER's name, not the typed one: a slug is derived from it and a
+    // name can be normalised, and the link under this line has to open the
+    // thing it names.
+    made.value = { slug: draft.slug, name: draft.name }
     formOpen.value = false
+    emit('draft-made', draft.slug)
   } catch (err) {
     error.value = friendlyError(err, 'That working set could not be saved.')
   } finally {

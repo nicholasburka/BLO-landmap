@@ -154,6 +154,20 @@
           @walk-through="startWalkthrough()"
           @what-is-this="reopenWelcome"
         />
+        <!-- DP-B5: which set this reader is working in, UNDER the headline.
+             The header slot is rendered whichever tab is active; the Layers
+             tab is one of three, so a bar in there would be invisible two
+             thirds of the time — and "which set am I working in" is a
+             question about the whole surface, which is what the header
+             answers. Renders nothing at all when logged out, so the public
+             panel gains not so much as a wrapper. -->
+        <CurrentSetBar
+          class="lens-current-set"
+          testid="map-current-set"
+          :start-from="startSetFromMap"
+          :scratch-layers="scratchLayerCount"
+          @draft-made="onDraftMade"
+        />
       </template>
       <template #legend>
         <LensLegend
@@ -279,6 +293,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch, computed, nextTick, type Ref } from "vue";
+import { layerNameOf } from "@/composables/useMapState";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import MapboxGeocoder from "@mapbox/mapbox-gl-geocoder";
@@ -321,6 +336,8 @@ import { parentIdOf } from "@/lib/rollupMeasures";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
 import { completeFirstRunStep } from "@/lib/firstRun";
 import Lens from "@/components/Lens.vue";
+import CurrentSetBar, { type StartFromThisPage } from "@/components/CurrentSetBar.vue";
+import { useScratch } from "@/composables/useScratch";
 import LensHeader from "@/components/LensHeader.vue";
 import { pointLayerNamesOf, scoringChipsOf } from "@/lib/lensHeader";
 import LensLegend from "@/components/LensLegend.vue";
@@ -2010,6 +2027,96 @@ watch(
   { deep: true },
 );
 
+// ============= DP-B4: the scratch map =============
+//
+// ONE auto-saved document per profile for this surface, overwritten in place.
+// Written two seconds after anything changes; restored on the next visit —
+// but only when the address bar says NOTHING about the map, because a reader
+// who opened a shared link is arriving at that link's map and replacing it
+// with their own half-finished one would be the product ignoring the thing
+// they clicked.
+//
+// `enabled` is the same guard the URL writer uses, for the same reason: a
+// map still applying a `?view=` must not save the half-applied state over
+// the reader's own.
+
+const scratch = useScratch({
+  surface: "map",
+  layers: state.layers,
+  query: state.query,
+  enabled: () => urlWritesArmed && restoring.value === 0,
+});
+
+/** Does this URL say anything about the map at all? Every key that can
+ *  restore one — the query state, a saved view, a set, a record, a frame. */
+const urlNamesAMap = (): boolean => {
+  const query = route.query as Record<string, unknown>;
+  const keys = [...MAP_QUERY_KEYS, "view", "set", "focus", "fit"] as const;
+  return keys.some(key => {
+    const value = query[key];
+    return typeof value === "string" ? !!value : Array.isArray(value) && value.length > 0;
+  });
+};
+
+/**
+ * Put this reader's scratch back, once, on a bare `/`.
+ *
+ * Through `applyMapState(readMapState(...))` — the same pair `?set=` goes
+ * through — because a stored framing may name a held county layer, a
+ * `~measure` roll-up or a drawn overlay, and only that routing knows which
+ * is which.
+ */
+let scratchRestored = false;
+const restoreScratch = async (): Promise<void> => {
+  if (scratchRestored || urlNamesAMap()) return;
+  scratchRestored = true;
+  const framing = await scratch.restore();
+  if (!framing || !map.value) return;
+  // A URL that arrived WHILE the scratch was being fetched still wins.
+  if (urlNamesAMap()) return;
+  if (internalManifestLoaded) await internalManifestLoaded;
+  await applyMapState(readMapState(framing as unknown as Record<string, unknown>));
+};
+
+/**
+ * How many layers the bar may call a SCRATCH.
+ *
+ * Zero until a document actually exists, which is the same thing as "the
+ * reader has changed something": the front page opens with the BLO index on,
+ * so a count read straight off the map would tell every first-time visitor
+ * they have a scratch of one layer that they never made. `exists` is only
+ * true after a write (or after one was found on the way in), so the bar's
+ * claim and the stored document cannot disagree.
+ */
+const scratchLayerCount = computed(() =>
+  scratch.exists.value ? scratch.drawn.value.length : 0,
+);
+
+/**
+ * What "Start a set from this page" would make from this map: everything
+ * drawn, with the weights, filters and frame it is drawn under.
+ *
+ * Null on the resting map, for the same reason: `/` with nothing done to it
+ * is not a page anybody wants a set of, and `isRestingMapState` is already
+ * the one place that question is answered (DP-A6 uses it to decide whether
+ * to write a URL at all).
+ */
+const startSetFromMap = computed<StartFromThisPage | null>(() => {
+  const ids = scratch.drawn.value;
+  if (ids.length === 0 || isRestingMapState.value) return null;
+  return {
+    name: ids.map(id => layerNameOf(state.layers, id)).join(" · "),
+    layers: [...ids],
+    framing: scratch.framing(),
+  };
+});
+
+/** A draft was made from the scratch: the scratch has become something, so
+ *  it is forgotten rather than left to shadow the draft. */
+const onDraftMade = (): void => {
+  void scratch.clear();
+};
+
 // ============= DP-A7: what a link could not restore =============
 
 /** Layer ids the current link named and this reader cannot be shown. */
@@ -2561,6 +2668,10 @@ const onCountiesReady = () => {
     pendingDeepLink.value = false;
     void trackRestore(() => applyMapDeepLink());
   }
+  // DP-B4: last, and only if nothing above claimed the map. The URL always
+  // wins, so this runs after every URL-driven restore has been queued and
+  // checks the address bar itself.
+  void trackRestore(() => restoreScratch());
   // DP-A6: from here the map may describe itself in the address bar — but
   // not before, and not while a restore above is still in flight
   // (`trackRestore` arms it when the last one finishes).
@@ -2585,6 +2696,13 @@ const onCountyClick = (geoId: string) => {
   width: 100%;
   height: 100%;
   min-height: 0;
+}
+
+/* DP-B5: the current-set bar sits under the Lens headline, separated by the
+   same hairline the panel uses elsewhere. One slim line and no box. */
+.lens-current-set {
+  padding-top: 4px;
+  border-top: 1px solid var(--blo-cream-divider, #e0d9ca);
 }
 
 /* Phase 4d: .bottom-left-panels removed — Lens owns this slot */

@@ -95,6 +95,30 @@
       <!-- Whatever this picker adds to a row: a load state, a measures
            disclosure, a count. -->
       <slot />
+
+      <!-- DP-B5: into the set, from the row where the layer is named.
+           Inside the component rather than through the slot, so the public
+           map's Lens and every pane's layer list get it from one definition
+           — the same argument this component exists for (DW-5).
+
+           `requireSet`: nothing at all until a set is chosen. Thirty rows
+           each offering "Add to a set ▾" would be thirty ways to open the
+           one picker the bar above already has.
+
+           A `~measure` or a roll-up adds the measure id AND its parent
+           dataset when the set lacks it; `useCurrentSet.addLayers` does
+           that, from the id alone. -->
+      <AddToSetControl
+        v-if="canAdd"
+        class="layer-row-add"
+        require-set
+        :density="density"
+        :layers="[layer.id]"
+        :layer-names="[layer.name]"
+        label="Add"
+        in-label="In set ✓"
+        :testid="`layer-row-add-${layer.id}`"
+      />
     </div>
 
     <div v-if="open" class="layer-row-detail" data-testid="layer-row-detail">
@@ -155,6 +179,7 @@ import type { ScoringFilter } from '@/types/mapTypes'
 import type { RowLayer } from '@/lib/layerRow'
 import { drawnViewLabel } from '@/lib/rollupMeasures'
 import LayerScoringControls from '@/components/LayerScoringControls.vue'
+import AddToSetControl from '@/components/AddToSetControl.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -191,8 +216,18 @@ const props = withDefaults(
      * selection, neither of which a row holds.
      */
     rollupView?: 'points' | 'county' | null
+    /**
+     * DP-B5: offer "Add" at all.
+     *
+     * On by default — and the control itself draws nothing without a session
+     * and a current set, so "on" costs a logged-out reader nothing. The host
+     * turns it OFF where adding is not a thing this list is for: a formula
+     * being previewed (`SetLayerList`'s `readonly`), where the rows are terms
+     * of an index rather than things to collect.
+     */
+    canAdd?: boolean
   }>(),
-  { disabled: false, fixed: false, showScoring: false, rollupView: null },
+  { disabled: false, fixed: false, showScoring: false, rollupView: null, canAdd: true },
 )
 
 defineEmits<{
@@ -354,6 +389,12 @@ const drawnLabel = computed(() => drawnViewLabel(props.layer.kind))
 
 .layer-row-view--on:hover {
   color: #fff;
+}
+
+/* DP-B5: the Add sits at the end of the row, after whatever the host put in
+   the slot — the row reads name, date, shape, then what you can do with it. */
+.layer-row-add {
+  margin-left: auto;
 }
 
 /* The disclosure's own contents, indented under the row they belong to. */
