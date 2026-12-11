@@ -68,6 +68,7 @@ const {
   isFollowUp,
   previousTurnChunks,
   excerptsForTurn,
+  setProposalSummary,
   FOLLOW_UP_MAX_WORDS,
 } = await import('./chatLoop.js')
 const { withFallback, resetModelConfig, FINISH_WHEN_CALLS_LEFT, FINISH_WHEN_ROUNDS_LEFT } = await import(
@@ -77,6 +78,7 @@ const { UNGROUNDED_ADDRESS_RESULT, addressKey } = await import('./askKb.js')
 const { MODEL_UNAVAILABLE: ASK_MODEL_UNAVAILABLE } = await import('../routes/libraryAsk.js')
 const { TOOL_DEFINITIONS } = await import('../prompt/toolDefinitions.js')
 const { McpToolError } = await import('./mcpTools.js')
+const { createWorkingSet } = await import('./libraryWorkingSets.js')
 const { wrapPageForModel } = await import('./webFetch.js')
 
 const {
@@ -2427,5 +2429,107 @@ describe('the prompt after the 2026-11-28 run (P16-27)', () => {
       expect(said).toMatch(/^Done — /)
       expect(said).not.toMatch(/zoom_to_county call/)
     }
+  })
+})
+
+/**
+ * DP-A8 — what the proposal card says about a set change.
+ *
+ * The live walkthrough: "add drinking water to the infrastructure set" put up
+ * a card reading *Change "energy" to hold 1 datasets*. Three things wrong in
+ * nine words — a slug where a name belongs, a replace where an add belongs,
+ * and "1 datasets" — and the card is a QUESTION, so a line that does not say
+ * what stays is a question nobody can answer.
+ */
+describe('the line a set proposal shows (DP-A8)', () => {
+  async function infrastructure(datasets: string[]) {
+    const made = await createWorkingSet({
+      name: 'Infrastructure access',
+      datasets,
+      layers: [],
+      savedBy: 'maria',
+      savedById: 1,
+      status: 'published',
+    })
+    if (made.error) throw new Error(made.error)
+    return made.slug
+  }
+
+  it('says "1 dataset", never "1 datasets"', () => {
+    expect(toolSummary('add_working_set_datasets', { workingSet: 'x', datasets: ['a'] })).toBe(
+      'Add 1 dataset to “x”',
+    )
+    expect(toolSummary('add_working_set_datasets', { workingSet: 'x', datasets: ['a', 'b'] })).toBe(
+      'Add 2 datasets to “x”',
+    )
+    expect(toolSummary('set_working_set_datasets', { workingSet: 'x', datasets: ['a'] })).toBe(
+      'Replace what “x” holds with 1 dataset',
+    )
+  })
+
+  it('names the dataset by its TITLE and the set by its name, and says what the set keeps', async () => {
+    const slug = await infrastructure(['orgs', 'water'])
+    // A slug is what the model passed and what the args table under the card
+    // already shows; the headline is for a reader.
+    expect(
+      await setProposalSummary('add_working_set_datasets', { workingSet: slug, datasets: ['organizations'] }),
+    ).toBe('Add “Organizations” to “Infrastructure access” · keeps 2')
+  })
+
+  it('says what a removal keeps', async () => {
+    const slug = await infrastructure(['organizations', 'orgs'])
+    expect(
+      await setProposalSummary('remove_working_set_datasets', { workingSet: slug, datasets: ['orgs'] }),
+    ).toBe('Remove “orgs” from “Infrastructure access” · keeps 1')
+  })
+
+  /** The one the walkthrough actually produced. A replace says it is a
+   *  replace, and says what the set held before — which is the number that
+   *  tells somebody six things are about to go. */
+  it('says what a replace replaces, and what was there', async () => {
+    const slug = await infrastructure(['organizations', 'orgs'])
+    expect(
+      await setProposalSummary('set_working_set_datasets', { workingSet: slug, datasets: ['organizations'] }),
+    ).toBe('Replace what “Infrastructure access” holds with 1 dataset (was 2)')
+  })
+
+  it('says a publish plainly', async () => {
+    const slug = await infrastructure(['orgs'])
+    expect(await setProposalSummary('publish_working_set', { workingSet: slug })).toBe(
+      'Publish “Infrastructure access” to the library',
+    )
+  })
+
+  /** A card asking somebody to confirm a change that will not happen is
+   *  worse than no card. */
+  it('says so when there is nothing to do', async () => {
+    const slug = await infrastructure(['orgs'])
+    expect(await setProposalSummary('add_working_set_datasets', { workingSet: slug, datasets: ['orgs'] })).toBe(
+      '“Infrastructure access” already holds that — nothing to add',
+    )
+    expect(
+      await setProposalSummary('remove_working_set_datasets', { workingSet: slug, datasets: ['nope'] }),
+    ).toBe('“Infrastructure access” does not hold that — nothing to remove')
+  })
+
+  it('counts rather than listing once there are more than two', async () => {
+    const slug = await infrastructure(['orgs'])
+    expect(
+      await setProposalSummary('add_working_set_datasets', {
+        workingSet: slug,
+        datasets: ['a', 'b', 'c'],
+      }),
+    ).toBe('Add 3 datasets to “Infrastructure access” · keeps 1')
+  })
+
+  it('leaves every other tool alone, and falls back when the set cannot be read', async () => {
+    expect(await setProposalSummary('create_note', { title: 'x' })).toBeNull()
+    expect(await setProposalSummary('add_working_set_datasets', { workingSet: 'no-such-set', datasets: ['a'] })).toBeNull()
+  })
+
+  it('says a create makes a DRAFT', () => {
+    expect(toolSummary('create_working_set', { name: 'Delta sketch', datasets: ['a', 'b'] })).toBe(
+      'Make the draft working set “Delta sketch” holding 2 datasets',
+    )
   })
 })

@@ -26,6 +26,9 @@
       "measure_proximity",
       "create_working_set",
       "set_working_set_datasets",
+      "add_working_set_datasets",
+      "remove_working_set_datasets",
+      "publish_working_set",
       "rename_column",
       "build_index",
       "remove_column"

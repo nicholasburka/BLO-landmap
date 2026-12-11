@@ -35,8 +35,49 @@ export const WORKING_SET_KIND = 'working-set'
  * catalog row. */
 export const WORKING_SETS_PREFIX = 'library/working-sets/'
 
+/**
+ * DP-B1: where a DRAFT set lives — `library/drafts/<savedById>/<slug>/`.
+ *
+ * Outside the catalog's walk on purpose. A draft is one person's unfinished
+ * work, and the whole point of the lifecycle is that it is not part of the
+ * team's library until somebody publishes it. Keeping it under a prefix the
+ * reindex does not visit means that is true by construction rather than by a
+ * filter somebody has to remember: there is no row to hide, no facet to
+ * exclude, no search to scope. `library/derived/` has been that shape since
+ * P5-46 and this copies it.
+ *
+ * The owner's id is a path SEGMENT, which is what makes "the actor's own
+ * drafts" one listing rather than a scan with a predicate.
+ */
+export const DRAFTS_PREFIX = 'library/drafts/'
+
+/** How long a deleted draft stays recoverable (DP-B1). Deleting is the
+ *  owner's own deliberate act, so the undo window is short — long enough to
+ *  take back a misclick, not an archive. */
+export const DRAFT_TRASH_DAYS = 1
+
 /** The category every set is filed under. */
 export const WORKING_SET_CATEGORY = 'working-sets'
+
+/**
+ * DP-B1: a set's standing.
+ *
+ * `draft` is one person's, under `DRAFTS_PREFIX`, with no catalog row.
+ * `published` is the team's, under `WORKING_SETS_PREFIX`, with a row.
+ * `archived` is a published set put away: the row stays (so every link to it
+ * keeps working) and the catalog's archived filter keeps it out of lists,
+ * exactly as it does for a dataset.
+ *
+ * Every set written before this ticket reads as `published` — see
+ * `readWorkingSet`. That is not a migration default, it is the truth about
+ * them: they were written into `library/working-sets/` with a catalog row.
+ */
+export const WORKING_SET_STATUSES = ['draft', 'published', 'archived'] as const
+export type WorkingSetStatus = (typeof WORKING_SET_STATUSES)[number]
+
+export function isWorkingSetStatus(value: unknown): value is WorkingSetStatus {
+  return typeof value === 'string' && (WORKING_SET_STATUSES as readonly string[]).includes(value)
+}
 
 /**
  * How many datasets a set may name.
@@ -67,6 +108,37 @@ export interface WorkingSetDoc {
   title: string
   /** What this set is for, in one line. '' when nobody said. */
   purpose: string
+  /**
+   * DP-B1: `draft` | `published` | `archived`. A document without one reads
+   * as `published` — see `WORKING_SET_STATUSES`.
+   */
+  status: WorkingSetStatus
+  /**
+   * DP-B1: the one line saying what questions this set can answer, required
+   * to PUBLISH and never to save.
+   *
+   * The same field a dataset carries (`whatItAnswers`, P7-7) and searched by
+   * the same catalog predicate, so a published set is findable by what it is
+   * for rather than only by its name. A draft may have none — that is the
+   * difference between working and publishing.
+   */
+  whatItAnswers?: string
+  /**
+   * DP-B1: the draft's share-link secret, and the ONLY way somebody who does
+   * not own a draft can read it.
+   *
+   * Random, stored on the draft, sent as `?share=<key>` or `X-Share-Key`.
+   * Deliberately not a grant table: a draft is pre-publication work, the
+   * thing a person wants is "let me show this to one colleague", and a
+   * capability URL is the whole of that. It is dropped on publish — a
+   * published set needs no secret — and a new one is minted if the set is
+   * unpublished again, so a link handed out before publication does not come
+   * back to life.
+   */
+  shareKey?: string
+  /** DP-B1: when the owner deleted this draft. Only ever set on a document
+   *  under the owner's `.trash/`, which is what `undelete` reads back. */
+  deletedAt?: string
   /** Catalog slugs — held datasets and indexed sources, in the order given. */
   datasets: string[]
   /** Map layer ids: the public registry's, and `internal-<slug>` for a held
@@ -142,6 +214,16 @@ export function readWorkingSet(meta: Record<string, unknown>, slug: string): Wor
   return {
     title: typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : slug,
     purpose: typeof meta.purpose === 'string' ? meta.purpose.trim().slice(0, WORKING_SET_PURPOSE_MAX) : '',
+    // DP-B1: absent reads as `published`, which is what every set written
+    // before the lifecycle existed actually is — it has a row in the catalog
+    // and lives under `library/working-sets/`. An unknown word reads the same
+    // way, by the tolerance rule this whole function follows.
+    status: isWorkingSetStatus(meta.status) ? meta.status : 'published',
+    ...(typeof meta.whatItAnswers === 'string' && meta.whatItAnswers.trim()
+      ? { whatItAnswers: meta.whatItAnswers.trim().slice(0, WORKING_SET_PURPOSE_MAX) }
+      : {}),
+    ...(typeof meta.shareKey === 'string' && meta.shareKey.trim() ? { shareKey: meta.shareKey.trim() } : {}),
+    ...(typeof meta.deletedAt === 'string' && meta.deletedAt ? { deletedAt: meta.deletedAt } : {}),
     datasets: withAnchor(strings(meta.datasets, WORKING_SET_DATASETS_MAX), sites),
     layers: strings(meta.layers, WORKING_SET_LAYERS_MAX),
     sites,
@@ -185,10 +267,17 @@ export function workingSetManifest(doc: WorkingSetDoc): Record<string, unknown> 
   return {
     title: doc.title,
     category: WORKING_SET_CATEGORY,
-    status: 'published',
+    // DP-B1: the set's own standing, not a constant. It was `'published'`
+    // literal before the lifecycle existed, which is why the catalog's
+    // archived filter — in place for datasets since P5-35 — could never hide
+    // a set: no set could ever say it was archived.
+    status: doc.status,
     tags: [],
     description: describeWorkingSet(doc),
     purpose: doc.purpose,
+    ...(doc.whatItAnswers ? { whatItAnswers: doc.whatItAnswers } : {}),
+    ...(doc.shareKey ? { shareKey: doc.shareKey } : {}),
+    ...(doc.deletedAt ? { deletedAt: doc.deletedAt } : {}),
     datasets: doc.datasets,
     layers: doc.layers,
     sites: doc.sites,
@@ -210,4 +299,47 @@ export function workingSetPrefix(slug: string): string {
 /** Where a set's manifest lives in the bucket. */
 export function workingSetKey(slug: string): string {
   return `${workingSetPrefix(slug)}meta.json`
+}
+
+// --- Drafts (DP-B1) -----------------------------------------------------------
+
+/** Every draft one person owns. The listing behind "your drafts". */
+export function draftOwnerPrefix(ownerId: number): string {
+  return `${DRAFTS_PREFIX}${ownerId}/`
+}
+
+/** One draft's directory — the same layout a published set has, so publishing
+ *  is a move and not a rewrite. */
+export function draftPrefix(ownerId: number, slug: string): string {
+  return `${draftOwnerPrefix(ownerId)}${slug}/`
+}
+
+export function draftKey(ownerId: number, slug: string): string {
+  return `${draftPrefix(ownerId, slug)}meta.json`
+}
+
+/** Where a deleted draft waits out its undo window. Under the owner's own
+ *  subtree, so it is still only ever one person's. */
+export function draftTrashPrefix(ownerId: number, slug: string): string {
+  return `${draftOwnerPrefix(ownerId)}.trash/${slug}/`
+}
+
+export function isDraftKey(key: string): boolean {
+  return key.startsWith(DRAFTS_PREFIX)
+}
+
+/**
+ * `library/drafts/<owner>/<slug>/…` → the pair, or null for anything else.
+ *
+ * The owner must be digits and the slug must be a slug, which is what makes
+ * a deleted draft — `library/drafts/<owner>/.trash/<slug>/…` — read as null
+ * rather than as a draft called `.trash`. A deleted draft is not a draft, and
+ * `undeleteDraft` is the one thing that reaches into that subtree.
+ */
+export function parseDraftKey(key: string): { ownerId: number; slug: string } | null {
+  if (!isDraftKey(key)) return null
+  const [owner, slug] = key.slice(DRAFTS_PREFIX.length).split('/')
+  if (!owner || !slug || !/^[0-9]+$/.test(owner)) return null
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug)) return null
+  return { ownerId: Number(owner), slug }
 }

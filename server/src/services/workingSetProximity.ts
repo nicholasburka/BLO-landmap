@@ -46,8 +46,13 @@ import {
   readInternalLayerValues,
 } from './internalLayers.js'
 import { GEOID_COLUMN_RE, LAT_COLUMN_RE, LNG_COLUMN_RE, findColumn } from './placeAdapters/shared.js'
-import { getWorkingSet, putDerivedColumns, type DerivedColumnWrite, type WorkingSet } from './libraryWorkingSets.js'
-import { workingSetPrefix } from './workingSetMeta.js'
+import {
+  getWorkingSet,
+  putDerivedColumns,
+  workingSetFileKey,
+  type DerivedColumnWrite,
+  type WorkingSet,
+} from './libraryWorkingSets.js'
 import { DERIVED_COLUMNS_MAX, readDerivedColumns } from './workingSetColumns.js'
 import {
   captureAnalysisInput,
@@ -359,9 +364,15 @@ interface StoredRows {
   method: string
 }
 
-async function readStoredRows(set: string, file: string): Promise<StoredRows | null> {
+async function readStoredRows(set: WorkingSet, file: string): Promise<StoredRows | null> {
   try {
-    const body = JSON.parse((await getFile(`${workingSetPrefix(set)}${file}`)).toString('utf8'))
+    // DP-B1: through the set's own prefix — a draft's files live under
+    // `library/drafts/<owner>/<slug>/`, and this used to assume
+    // `library/working-sets/`, so a proximity run on a draft wrote its rows
+    // where nothing read them back.
+    const key = workingSetFileKey(set, file)
+    if (!key) return null
+    const body = JSON.parse((await getFile(key)).toString('utf8'))
     if (!body || !Array.isArray(body.rows)) return null
     return { rows: body.rows, stats: body.stats, method: typeof body.method === 'string' ? body.method : '' }
   } catch {
@@ -407,7 +418,7 @@ export async function runWorkingSetProximity(input: ProximityInput): Promise<Pro
         // is not the interesting half, "because the sites table changed" is.
         staleBefore = freshness.note
       } else {
-        const rows = await readStoredRows(set.slug, stored.rowsFile)
+        const rows = await readStoredRows(set, stored.rowsFile)
         const columns = readDerivedColumns(set.derived).filter(c => stored.columns.includes(c.id))
         return {
           set: set.slug,
@@ -596,7 +607,7 @@ export async function listWorkingSetProximity(
     const analysis = analysisOf(doc)
     if (!analysis || seen.has(analysis.rowsFile)) continue
     seen.add(analysis.rowsFile)
-    const stored = await readStoredRows(slug, analysis.rowsFile)
+    const stored = await readStoredRows(set, analysis.rowsFile)
     out.push({ analysis, rows: stored?.rows ?? [], freshness: await checkAnalysisInputs(analysis.inputs) })
   }
   return out

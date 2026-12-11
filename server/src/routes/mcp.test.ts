@@ -290,6 +290,15 @@ describe('the MCP endpoint', () => {
         // neither deletes anything, and without them every analysis write
         // needed a set somebody had made by hand first.
         'create_working_set',
+        // DP-A8: add and remove beside the replace. The walkthrough's "add
+        // drinking water to the infrastructure set" came out of the replace
+        // as *Change "energy" to hold 1 datasets* — a replace, with the other
+        // six silently gone, because the replace was the only tool there was.
+        'add_working_set_datasets',
+        'remove_working_set_datasets',
+        // DP-B8: a set the chat makes is a DRAFT, and publishing it to the
+        // library is its own proposal with a purpose and what it answers.
+        'publish_working_set',
         'drop_link',
         'fetch_for_place',
         // P16-8: reads the words on a public page. Read-only, reaches the
@@ -307,6 +316,9 @@ describe('the MCP endpoint', () => {
         'list_place_slices',
         'list_topics',
         'list_views',
+        // DP-B8: "what sets do I have" — the only read that can answer it,
+        // because a DRAFT has no catalog row for search_library to match.
+        'list_working_sets',
         'measure_proximity',
         'place_report',
         'query_dataset',
@@ -330,7 +342,15 @@ describe('the MCP endpoint', () => {
     // (`CHAT_ONLY_WRITE_TOOLS`) — first-party, session-authed, and it shows
     // the person what it proposes. That divergence is the point, so this
     // assertion is about this endpoint and says so.
-    expect(names.some((n: string) => /delete|remove|purge/.test(n))).toBe(false)
+    // DP-A8: `remove_working_set_datasets` is the one `remove` on this
+    // endpoint, and the exception is about what the word means. It removes a
+    // dataset from a SET's member list; the dataset stays in the library,
+    // stays in every other set that names it, and its files are untouched.
+    // `set_working_set_datasets` could already drop a member — this one just
+    // does it without replacing the rest.
+    expect(
+      names.filter((n: string) => /delete|remove|purge|unpublish|archive/.test(n)),
+    ).toEqual(['remove_working_set_datasets'])
 
     const writeNames = new Set(WRITE_TOOL_NAMES)
     // P5-57: fetching a source for a place reaches the outside world and
@@ -1146,6 +1166,11 @@ describe('the write tools', () => {
     const perTool: Record<string, Record<string, unknown>> = {
       create_working_set: { layers: ['pct_Black'] },
       set_working_set_datasets: { datasets: ['organizations'] },
+      // DP-A8: both want a non-empty list of slugs.
+      add_working_set_datasets: { datasets: ['organizations'] },
+      remove_working_set_datasets: { datasets: ['organizations'] },
+      // DP-B8: both lines are required by the schema.
+      publish_working_set: { purpose: 'x', whatItAnswers: 'y' },
     }
     for (const name of WRITE_TOOL_NAMES) {
       const call = await callTool(token, name, {

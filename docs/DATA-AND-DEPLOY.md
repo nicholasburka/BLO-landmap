@@ -635,6 +635,54 @@ POST /api/views
 /views/redevelopment-dashboard-2
 ```
 
+### The lifecycle: a set is private until you publish it (DP-B1)
+
+`POST /api/working-sets` makes a **draft**. A draft lives at
+`library/drafts/<your user id>/<slug>/` — the same directory layout a
+published set has, so publishing is a file move and not a rewrite — and it
+has **no catalog row at all**. That absence is the privacy: there is no row
+for a search to match, a facet to count or a list to show, and the reindex
+walks past `library/drafts/` the way it has walked past `library/derived/`
+since P5-46. The library CLI ignores it on both sides, so `pull` never
+downloads one and `push --delete` never deletes one as a stray.
+
+```bash
+POST   /api/working-sets                    # → a draft, with a share link
+POST   /api/working-sets/<slug>/publish     # body: purpose, whatItAnswers (both required)
+POST   /api/working-sets/<slug>/unpublish   # owner or admin → back to a draft
+POST   /api/working-sets/<slug>/archive     # status flips in place; the link keeps working
+POST   /api/working-sets/<slug>/restore
+DELETE /api/working-sets/<slug>             # a DRAFT only, owner only
+POST   /api/working-sets/<slug>/undelete    # within a day
+GET    /api/working-sets[?status=…]         # published + your own drafts
+```
+
+- **Publishing requires both lines.** A save asks for neither; publishing says
+  "the team should use this", and a reader cannot judge that without knowing
+  what the set is for and what it answers. If another published set already
+  holds exactly the same datasets and layers, publish answers **409** naming
+  it — `force: true` is the second answer.
+- **A published set is never deleted.** `DELETE` on one is a 409 saying to
+  archive it. Archiving flips `status` in place: the row stays, every link to
+  it keeps working, `GET …/<slug>` still opens it, and the catalog's archived
+  filter — the same one that has hidden superseded datasets since P5-35 —
+  takes it out of the lists.
+- **Deleting a draft is undoable for a day.** The document moves to
+  `library/drafts/<user>/.trash/<slug>/`; `POST …/undelete` moves it back.
+  Nothing else expires: a draft is kept as long as the person who saved it
+  keeps it (Nick, 2026-12-11).
+
+**The share link.** A draft carries a random 32-hex `shareKey`, minted when
+it is created and returned to its owner (`shareKey`, `shareHref`) by the
+create route, the detail route and `unpublish`. Anybody who has it can read
+that draft — `?share=<key>` on the URL, or an `X-Share-Key` header — and
+nothing else: it is a capability for one document, compared in constant time,
+with no grant table behind it. It is **dropped on publish** (a published set
+needs no secret) and a **new one is minted on unpublish**, so a link handed
+out before publication does not come back to life. Without it, somebody
+else's draft reads as a 404 rather than a 403 — whether a colleague has a
+draft by that name is their business.
+
 `state` is required and must be an object; `results` must be an array. `type` is
 one of `map | table | compare`.
 

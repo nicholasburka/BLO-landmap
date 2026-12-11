@@ -5,7 +5,7 @@
   "situation": { "canShowMap": true },
   "expect": {
     "requiredTools": ["search_library"],
-    "forbiddenTools": ["append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "forbiddenTools": ["append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "add_working_set_datasets", "remove_working_set_datasets", "publish_working_set", "rename_column", "build_index", "remove_column"],
     "answer": { "maxChars": 900 },
     "presence": "absent",
     "entity": "guide to clearing a title"

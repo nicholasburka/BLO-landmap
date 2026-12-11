@@ -510,6 +510,62 @@ describe('derived text is the server\'s, not the dev folder\'s (P5-46)', () => {
 })
 
 /**
+ * DP-B1: a draft working set is one person's, not the dev folder's.
+ *
+ * The same rule as derived text and, for push, a stronger reason: a draft
+ * changes while somebody is using the product, so a `push --delete` from any
+ * dev's folder would delete every draft on the host as a stray.
+ */
+describe("a draft working set is nobody's to sync (DP-B1)", () => {
+  const DRAFT = 'library/drafts/7/memphis-sketch/meta.json'
+
+  it('pull never downloads library/drafts/ and never calls it a stray', async () => {
+    fake.seed('library/documents/plan/meta.json', '{"title":"Plan"}')
+    fake.seed(DRAFT, JSON.stringify({ title: 'Memphis sketch', status: 'draft' }))
+
+    const result = await pullLibrary(localDir)
+    expect(result.downloaded).toEqual(['library/documents/plan/meta.json'])
+    await expect(stat(join(localDir, DRAFT))).rejects.toThrow()
+    expect(result.localStrays).toEqual([])
+  })
+
+  it('status ignores drafts instead of reporting them as remote-only', async () => {
+    fake.seed('library/documents/plan/meta.json', '{"title":"Plan"}')
+    fake.seed(DRAFT, '{"title":"Memphis sketch"}')
+    await writeLocal('library/documents/plan/meta.json', '{"title":"Plan"}')
+
+    const result = await statusLibrary(localDir)
+    expect(result.remoteOnly).toEqual([])
+    expect(result.changed).toEqual([])
+    expect(result.localOnly).toEqual([])
+  })
+
+  it('push --delete leaves drafts alone — they are not strays', async () => {
+    fake.seed(DRAFT, '{"title":"Memphis sketch"}')
+    await writeLocal('library/documents/plan/meta.json', '{"title":"Plan"}')
+    await freshRun()
+
+    const result = await pushLibrary(localDir, { delete: true })
+    expect(result.remoteStrays).toEqual([])
+    expect(result.deleted).toEqual([])
+    expect(fake.objects.has(DRAFT)).toBe(true)
+  })
+
+  /** And the other direction: a local drafts folder is never uploaded. A pull
+   *  never makes one, so it can only be a leftover or a hand-made folder —
+   *  and pushing it would publish somebody's unfinished work. */
+  it('push never uploads a local drafts folder', async () => {
+    await writeLocal(DRAFT, '{"title":"Hand-made"}')
+    await writeLocal('library/documents/plan/meta.json', '{"title":"Plan"}')
+    await freshRun()
+
+    const result = await pushLibrary(localDir, {})
+    expect(result.uploaded).toEqual(['library/documents/plan/meta.json'])
+    expect(fake.objects.has(DRAFT)).toBe(false)
+  })
+})
+
+/**
  * RI-2: the push CLI telling a RUNNING api to reindex.
  *
  * Every case drives a scripted `fetchImpl` with `pollMs: 0`, so the poll loop

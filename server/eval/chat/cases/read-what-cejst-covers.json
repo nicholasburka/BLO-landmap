@@ -4,7 +4,7 @@
   "prompt": "what does the CEJST county burden dataset actually cover?",
   "situation": { "canShowMap": true },
   "expect": {
-    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "rename_column", "build_index", "remove_column"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "measure_proximity", "create_working_set", "set_working_set_datasets", "add_working_set_datasets", "remove_working_set_datasets", "publish_working_set", "rename_column", "build_index", "remove_column"],
     "answer": { "mustMatch": ["\\]\\(/"], "maxChars": 1000 }
   },
   "oracle": [

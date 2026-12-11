@@ -49,6 +49,8 @@ import type {
   ToolDefinition,
 } from './modelClient.js'
 import { writeAudit } from './libraryDb.js'
+import { getCatalogEntry } from './libraryCatalog.js'
+import { getWorkingSet } from './libraryWorkingSets.js'
 import type { InternalUser } from './internalSessions.js'
 import {
   appendMessage,
@@ -639,6 +641,22 @@ function count(result: unknown, key: string): string {
 }
 
 /**
+ * "1 dataset", "6 datasets" (DP-A8).
+ *
+ * The live walkthrough's card read *Change "energy" to hold 1 datasets*, and
+ * the plural was the smaller half of what was wrong with it. Every count a
+ * summary prints goes through here, so there is one place for the grammar to
+ * be right.
+ */
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`
+}
+
+function slugList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v.trim()) : []
+}
+
+/**
  * What the reader sees on a collapsed line. Written as "what was done" for a
  * read that already ran and as "what would be done" for a write waiting to be
  * confirmed, because that is what each one is at the moment it is shown.
@@ -706,14 +724,27 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
       return `Moved the map to ${quoted([args.county_name, args.state].filter(Boolean).join(', '))}`
     case 'show_county_details':
       return `Opened ${quoted((args.county_name as string) || (args.geoid as string))} on the map`
+    // DP-A8/DP-B8: the set tools, said as what they DO to the set. The card
+    // that renders these lines is a question — "the assistant wants to:" —
+    // so a line that does not say what leaves and what stays is a question
+    // nobody can answer. `setProposalSummary` below enriches each of them
+    // with the set's real name and its real counts before the card is shown;
+    // these are what the line says when the set cannot be read.
     case 'create_working_set':
-      return `Make the working set ${quoted(args.name)}${
-        Array.isArray(args.datasets) && args.datasets.length ? ` from ${args.datasets.length} datasets` : ''
+      return `Make the draft working set ${quoted(args.name)}${
+        slugList(args.datasets).length ? ` holding ${plural(slugList(args.datasets).length, 'dataset')}` : ''
       }`
+    case 'add_working_set_datasets':
+      return `Add ${plural(slugList(args.datasets).length, 'dataset')} to ${quoted(args.workingSet)}`
+    case 'remove_working_set_datasets':
+      return `Remove ${plural(slugList(args.datasets).length, 'dataset')} from ${quoted(args.workingSet)}`
     case 'set_working_set_datasets':
-      return `Change ${quoted(args.workingSet)} to hold ${
-        Array.isArray(args.datasets) ? args.datasets.length : 0
-      } datasets`
+      return `Replace what ${quoted(args.workingSet)} holds with ${plural(
+        slugList(args.datasets).length,
+        'dataset',
+      )}`
+    case 'publish_working_set':
+      return `Publish ${quoted(args.workingSet)} to the library`
 
     case 'set_query_state': {
       const layers = Array.isArray(args.layers) ? args.layers.length : 0
@@ -734,6 +765,101 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
     default:
       return `Used ${name}`
   }
+}
+
+/**
+ * The line a SET-MEMBERSHIP proposal is actually proposing (DP-A8).
+ *
+ * `toolSummary` is pure and sees only the arguments, which is right for every
+ * other tool and not enough for these four: the arguments of an add are the
+ * thing being added, and the question the card has to answer is *what happens
+ * to the rest*. The walkthrough's card said `Change "energy" to hold 1
+ * datasets` for "add drinking water to the infrastructure set" — a slug, a
+ * replace, and no word about the other six.
+ *
+ * So this reads the set and the named datasets' real titles and writes the
+ * diff: **"Add Drinking water quality to Infrastructure access · keeps 6"**.
+ * Two catalog reads on a proposal that a person is about to be asked about;
+ * nothing is read on a line that is only being logged.
+ *
+ * Returns null when there is nothing better to say than the arguments —
+ * no such set, a slug nobody holds — and the caller keeps `toolSummary`'s
+ * line. A summary is never a reason to fail a turn.
+ */
+export async function setProposalSummary(
+  tool: string,
+  args: Record<string, unknown>,
+): Promise<string | null> {
+  if (!SET_MEMBERSHIP_TOOLS.has(tool)) return null
+  const slug = typeof args.workingSet === 'string' ? args.workingSet.trim() : ''
+  if (!slug) return null
+  let set
+  try {
+    // `actor: null` — no reach into anybody's drafts. A summary line is not a
+    // read of the set's contents, and the tool itself will do the scoped read
+    // when it runs; a line that resolved a colleague's draft title would be
+    // the one place a name leaked out of a draft.
+    set = await getWorkingSet(slug, { actor: null })
+  } catch {
+    return null
+  }
+  if (!set) return null
+  const name = quoted(set.title)
+
+  if (tool === 'publish_working_set') return `Publish ${name} to the library`
+
+  const asked = slugList(args.datasets)
+  if (tool === 'set_working_set_datasets') {
+    return `Replace what ${name} holds with ${plural(asked.length, 'dataset')} (was ${set.datasets.length})`
+  }
+
+  const touched =
+    tool === 'add_working_set_datasets'
+      ? asked.filter(d => !set!.datasets.includes(d))
+      : asked.filter(d => set!.datasets.includes(d))
+  // Already true. Said as what it is, rather than as a change that will not
+  // happen — a card claiming "Add X · keeps 6" when X is already in there
+  // would be asking the person to confirm a no-op.
+  if (!touched.length) {
+    return tool === 'add_working_set_datasets'
+      ? `${name} already holds ${asked.length === 1 ? 'that' : 'those'} — nothing to add`
+      : `${name} does not hold ${asked.length === 1 ? 'that' : 'those'} — nothing to remove`
+  }
+  const keeps =
+    tool === 'add_working_set_datasets'
+      ? set.datasets.length
+      : set.datasets.filter(d => !touched.includes(d)).length
+  const named = await namesOf(touched)
+  return tool === 'add_working_set_datasets'
+    ? `Add ${named} to ${name} · keeps ${keeps}`
+    : `Remove ${named} from ${name} · keeps ${keeps}`
+}
+
+const SET_MEMBERSHIP_TOOLS = new Set([
+  'add_working_set_datasets',
+  'remove_working_set_datasets',
+  'set_working_set_datasets',
+  'publish_working_set',
+])
+
+/**
+ * Datasets by their real titles, up to two of them.
+ *
+ * A slug is what the model passed and what the args table under the card
+ * already shows; the headline is for a reader, so it says "Drinking water
+ * quality" and not "drinking-water-quality-2022". Past two it is a count,
+ * because a headline listing five titles is not a headline. A slug the
+ * library does not hold falls back to itself — the tool will refuse it in a
+ * moment, and a summary that quietly dropped it would hide why.
+ */
+async function namesOf(slugs: readonly string[]): Promise<string> {
+  if (slugs.length > 2) return plural(slugs.length, 'dataset')
+  const titles: string[] = []
+  for (const slug of slugs) {
+    const entry = await getCatalogEntry(slug).catch(() => null)
+    titles.push(quoted(entry?.title || slug))
+  }
+  return titles.join(' and ')
 }
 
 /**
@@ -1678,12 +1804,20 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
 
       if (tool.write) {
         // The model asked to change the library. It does not get to.
+        //
+        // DP-A8: the set-membership tools get their line from the SET as well
+        // as the arguments — "Add Drinking water quality to Infrastructure
+        // access · keeps 6" — because the card is a question and the question
+        // is what happens to the rest. Everything else keeps the pure line.
+        // The stored summary is the one the card, the collapsed tool line and
+        // the thread's replay all read, so enriching it here enriches all
+        // three and cannot leave them disagreeing.
         const action: ChatToolCall = {
           id: randomUUID(),
           tool: tool.name,
           kind: 'write',
           status: 'proposed',
-          summary: toolSummary(tool.name, args),
+          summary: (await setProposalSummary(tool.name, args).catch(() => null)) ?? toolSummary(tool.name, args),
           args,
         }
         toolCalls.push(action)

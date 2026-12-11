@@ -464,7 +464,7 @@ describe('the write tool table', () => {
     expect(schema('save_view').safeParse({ name: 'n', type: 'compare', state: {} }).success).toBe(false)
   })
 
-  it('is exactly the ten tools, all marked as writes, none of them deletes', () => {
+  it('is exactly the thirteen tools, all marked as writes, none of them deletes', () => {
     expect(MCP_WRITE_TOOLS.map(t => t.name).sort()).toEqual(
       // P7-5's `measure_proximity` was the sixth and the first write that is
       // an ANALYSIS rather than a filing — the spec's own reason for the
@@ -481,13 +481,22 @@ describe('the write tool table', () => {
       // nothing from the library either — it changes which of it the set
       // names. Without them "build a set and index it" died at step one,
       // because every analysis write takes a set that already exists.
+      // DP-A8's `add_working_set_datasets` and `remove_working_set_datasets`
+      // are the eleventh and twelfth, and DP-B8's `publish_working_set` the
+      // thirteenth. The three of them are the walkthrough's "add drinking
+      // water to the infrastructure set", which came out of the only tool
+      // there was as *Change "energy" to hold 1 datasets* — a replace, with
+      // the other six silently gone.
       [
+        'add_working_set_datasets',
         'append_to_page',
         'build_index',
         'create_note',
         'create_working_set',
         'drop_link',
         'measure_proximity',
+        'publish_working_set',
+        'remove_working_set_datasets',
         'rename_column',
         'save_view',
         'set_working_set_datasets',
@@ -497,12 +506,27 @@ describe('the write tool table', () => {
     for (const t of MCP_WRITE_TOOLS) {
       expect(t.write, t.name).toBe(true)
       expect(t.description.length, t.name).toBeGreaterThan(40)
-      expect(t.name, 'no delete tool exists').not.toMatch(/delete|remove|purge/)
+      expect(t.name, 'no delete tool exists').not.toMatch(/delete|purge|unpublish|archive/)
+      // `remove_working_set_datasets` is the ONE `remove` allowed here, and
+      // the exception is about what the word means rather than the word. It
+      // removes a dataset from a SET's member list; the dataset stays in the
+      // library, stays in every other set that names it, and its files are
+      // untouched. `set_working_set_datasets` could already drop a member —
+      // this one just does it without replacing the rest. The guarantee
+      // `docs/MCP.md` makes is that MCP never deletes library CONTENT, and
+      // `remove_column`, which does, is still chat-only below.
+      if (t.name !== 'remove_working_set_datasets') {
+        expect(t.name, 'no delete tool exists').not.toMatch(/remove/)
+      }
     }
     // Only a whole-page replace is idempotent; the rest add a thing per call.
     // Replacing a list with the same list leaves the same set, so
-    // `set_working_set_datasets` joins the whole-page replace.
+    // `set_working_set_datasets` joins the whole-page replace — and so do
+    // DP-A8's add and remove, which is the whole point of them: "add drinking
+    // water" said twice means the same thing both times.
     expect(MCP_WRITE_TOOLS.filter(t => t.idempotent).map(t => t.name).sort()).toEqual([
+      'add_working_set_datasets',
+      'remove_working_set_datasets',
       'set_working_set_datasets',
       'update_page',
     ])
@@ -854,6 +878,177 @@ describe('a working set adopts a dataset’s layer (CH-3)', () => {
     expect(tool('create_working_set').description).toMatch(/adoptedLayers/)
     expect(tool('create_working_set').description).toMatch(/LEAVE "layers" OUT/)
     expect(tool('set_working_set_datasets').description).toMatch(/removedLayers/)
+  })
+})
+
+/**
+ * DP-A8 — add and remove, beside the replace.
+ *
+ * The live walkthrough: "add drinking water to the infrastructure set" came
+ * out as a REPLACE, because the replace was the only tool there was — the set
+ * went from seven datasets to one and the card said *Change "energy" to hold
+ * 1 datasets*. These two are the tools that sentence should have used.
+ */
+describe('adding and removing a working set’s datasets (DP-A8)', () => {
+  async function infrastructure() {
+    const made: any = await run('create_working_set', {
+      name: 'Infrastructure access',
+      datasets: ['organizations', 'orgs'],
+      layers: [],
+    })
+    return made.slug as string
+  }
+
+  it('adds, keeping everything the set already held', async () => {
+    const slug = await infrastructure()
+    const res: any = await run('add_working_set_datasets', {
+      workingSet: slug,
+      datasets: ['heirs-property-research'],
+    })
+    expect(res.added).toEqual(['heirs-property-research'])
+    expect(res.removed).toEqual([])
+    expect(res.datasets).toEqual(['organizations', 'orgs', 'heirs-property-research'])
+    // `keeps` is the number the proposal card reads: what survives the change.
+    expect(res.keeps).toBe(2)
+    expect(res.was).toBe(2)
+    expect(res.now).toBe(3)
+  })
+
+  it('removes, keeping everything else', async () => {
+    const slug = await infrastructure()
+    const res: any = await run('remove_working_set_datasets', { workingSet: slug, datasets: ['orgs'] })
+    expect(res.removed).toEqual(['orgs'])
+    expect(res.added).toEqual([])
+    expect(res.datasets).toEqual(['organizations'])
+    expect(res.keeps).toBe(1)
+  })
+
+  /** "Add drinking water" is a thing a person says twice. A tool that
+   *  appended a duplicate, or refused, would make the second asking worse
+   *  than the first. */
+  it('is idempotent both ways', async () => {
+    const slug = await infrastructure()
+    const added: any = await run('add_working_set_datasets', { workingSet: slug, datasets: ['orgs'] })
+    expect(added.added).toEqual([])
+    expect(added.datasets).toEqual(['organizations', 'orgs'])
+    const removed: any = await run('remove_working_set_datasets', {
+      workingSet: slug,
+      datasets: ['heirs-property-research'],
+    })
+    expect(removed.removed).toEqual([])
+    expect(removed.datasets).toEqual(['organizations', 'orgs'])
+  })
+
+  it('is a 404 by name for a set that is not there', async () => {
+    await expect(run('add_working_set_datasets', { workingSet: 'nope', datasets: ['orgs'] })).rejects.toThrow(
+      /No working set/,
+    )
+    await expect(run('remove_working_set_datasets', { workingSet: 'nope', datasets: ['orgs'] })).rejects.toThrow(
+      /No working set/,
+    )
+  })
+
+  it('leaves the derived columns alone', async () => {
+    const slug = await infrastructure()
+    const before = await getWorkingSet(slug)
+    await run('add_working_set_datasets', { workingSet: slug, datasets: ['heirs-property-research'] })
+    expect((await getWorkingSet(slug))?.derived).toEqual(before?.derived)
+  })
+
+  it('records what moved on the audit row', async () => {
+    const slug = await infrastructure()
+    await run('add_working_set_datasets', { workingSet: slug, datasets: ['heirs-property-research'] })
+    expect((await auditRows('workingset.datasets.add')).at(-1)?.detail.added).toEqual([
+      'heirs-property-research',
+    ])
+    await run('remove_working_set_datasets', { workingSet: slug, datasets: ['orgs'] })
+    expect((await auditRows('workingset.datasets.remove')).at(-1)?.detail.removed).toEqual(['orgs'])
+  })
+
+  it('needs at least one slug, before the handler is reached', () => {
+    expect(schema('add_working_set_datasets').safeParse({ workingSet: 'a', datasets: [] }).success).toBe(false)
+    expect(schema('remove_working_set_datasets').safeParse({ workingSet: 'a', datasets: [] }).success).toBe(false)
+    expect(schema('add_working_set_datasets').safeParse({ workingSet: 'a', datasets: ['b'] }).success).toBe(true)
+  })
+
+  /** The description is the model's only instruction, and the walkthrough's
+   *  mistake was a model reaching for a replace to do an add. */
+  it('says REPLACES in the replace tool’s description, and points at these two', () => {
+    const replace = tool('set_working_set_datasets').description
+    expect(replace).toMatch(/^REPLACES/)
+    expect(replace).toContain('add_working_set_datasets')
+    expect(replace).toContain('remove_working_set_datasets')
+    expect(tool('add_working_set_datasets').description).toMatch(/keeping everything it already holds/)
+    expect(tool('remove_working_set_datasets').description).toMatch(/Nothing is deleted from the library/)
+  })
+})
+
+/**
+ * DP-B8 — the chat makes drafts, and publishing is its own proposal.
+ *
+ * An assistant that could publish into the team's library on its own would be
+ * the one write on this surface nobody asked for.
+ */
+describe('the chat makes drafts and publishes them (DP-B8)', () => {
+  it('creates a DRAFT and says so in the result the model reads', async () => {
+    const made: any = await run('create_working_set', { name: 'Delta sketch', datasets: ['orgs'] })
+    expect(made.status).toBe('draft')
+    expect(made.note).toMatch(/DRAFT/)
+    expect(await getCatalogEntry(made.slug)).toBeNull()
+    expect((await getWorkingSet(made.slug))?.status).toBe('draft')
+  })
+
+  it('says so in the description too', () => {
+    expect(tool('create_working_set').description).toMatch(/DRAFT/)
+    expect(tool('create_working_set').description).toContain('publish_working_set')
+  })
+
+  it('publishes with a purpose and what it answers, and refuses without either', async () => {
+    const made: any = await run('create_working_set', { name: 'Delta sketch', datasets: ['orgs'] })
+    await expect(
+      run('publish_working_set', { workingSet: made.slug, purpose: 'x', whatItAnswers: '' }),
+    ).rejects.toThrow(/what questions this set answers/)
+    const done: any = await run('publish_working_set', {
+      workingSet: made.slug,
+      purpose: 'Where the Delta’s organizations are',
+      whatItAnswers: 'Which counties have an organization working in them',
+    })
+    expect(done.status).toBe('published')
+    expect((await getCatalogEntry(made.slug))?.status).toBe('published')
+    expect((await auditRows('workingset.publish')).at(-1)?.target).toBe(made.slug)
+  })
+
+  it('refuses a duplicate by naming the set that already holds it', async () => {
+    const first: any = await run('create_working_set', { name: 'First', datasets: ['orgs'], layers: [] })
+    await run('publish_working_set', { workingSet: first.slug, purpose: 'a', whatItAnswers: 'b' })
+    const twin: any = await run('create_working_set', { name: 'Second', datasets: ['orgs'], layers: [] })
+    await expect(
+      run('publish_working_set', { workingSet: twin.slug, purpose: 'a', whatItAnswers: 'b' }),
+    ).rejects.toThrow(/First.*already holds/)
+    const forced: any = await run('publish_working_set', {
+      workingSet: twin.slug,
+      purpose: 'a',
+      whatItAnswers: 'b',
+      force: true,
+    })
+    expect(forced.status).toBe('published')
+  })
+
+  it('cannot see or publish somebody else’s draft', async () => {
+    const made: any = await run('create_working_set', { name: 'Delta sketch', datasets: ['orgs'] })
+    const sam = { user: { id: 2, username: 'sam', role: 'internal' as const }, via: 'ChatGPT' }
+    await expect(run('add_working_set_datasets', { workingSet: made.slug, datasets: ['organizations'] }, sam))
+      .rejects.toThrow(/No working set/)
+    await expect(
+      run('publish_working_set', { workingSet: made.slug, purpose: 'a', whatItAnswers: 'b' }, sam),
+    ).rejects.toThrow(/No working set/)
+  })
+
+  it('requires both lines before the handler is reached', () => {
+    const publish = schema('publish_working_set')
+    expect(publish.safeParse({ workingSet: 'a', purpose: 'x', whatItAnswers: 'y' }).success).toBe(true)
+    expect(publish.safeParse({ workingSet: 'a', purpose: 'x' }).success).toBe(false)
+    expect(publish.safeParse({ workingSet: 'a', whatItAnswers: 'y' }).success).toBe(false)
   })
 })
 

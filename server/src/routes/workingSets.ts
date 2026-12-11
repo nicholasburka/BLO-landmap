@@ -4,25 +4,36 @@ import { isLibraryEnabled, writeAudit } from '../services/libraryDb.js'
 import { getFile, isBucketEnabled } from '../services/libraryBucket.js'
 import { getCatalogEntry, getSavedView, searchCatalog, setViewWorkingSet } from '../services/libraryCatalog.js'
 import {
+  archiveWorkingSet,
   createWorkingSet,
+  deleteDraft,
   getWorkingSet,
   listWorkingSets,
+  publishWorkingSet,
+  restoreWorkingSet,
+  undeleteDraft,
+  unpublishWorkingSet,
   updateWorkingSet,
+  workingSetFileKey,
   workingSetMembers,
+  type LifecycleError,
   type WorkingSet,
+  type WorkingSetViewer,
   renameDerivedColumn,
   removeDerivedColumn,
 } from '../services/libraryWorkingSets.js'
 import {
+  DRAFT_TRASH_DAYS,
   MEMBER_KINDS,
   WORKING_SET_DATASETS_MAX,
   WORKING_SET_LAYERS_MAX,
   WORKING_SET_PURPOSE_MAX,
+  WORKING_SET_STATUSES,
   describeWorkingSet,
+  isWorkingSetStatus,
 } from '../services/workingSetMeta.js'
 import { parseFraming } from '../services/mapState.js'
 import {
-  derivedColumnKey,
   readDerivedColumns,
   readDerivedValues,
   analysisKeyOf,
@@ -94,6 +105,100 @@ async function knownLayerIds(asked: string[]): Promise<Set<string>> {
 function stringList(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null
   return value.every(v => typeof v === 'string') ? (value as string[]) : null
+}
+
+/** Who is asking. Every route here is behind `requireInternalUser`, so there
+ *  is always one; the shape is what scopes the drafts. */
+function actorOf(res: any): WorkingSetViewer {
+  const user = res.locals.internalUser
+  return { id: user?.id ?? null, role: user?.role }
+}
+
+/**
+ * The draft share key this request carries, if any (DP-B1).
+ *
+ * `?share=<key>` or `X-Share-Key: <key>`. Two spellings because the two uses
+ * are different: a link somebody pastes into Slack carries the query, and a
+ * page that already has the key fetching its own data carries the header
+ * rather than putting a secret in every URL in its history.
+ */
+function shareOf(req: any): string | null {
+  const q = req.query?.share
+  if (typeof q === 'string' && q.trim()) return q.trim()
+  const header = req.get?.('X-Share-Key')
+  return typeof header === 'string' && header.trim() ? header.trim() : null
+}
+
+/** How a request reads one set: published and archived for everyone,
+ *  the actor's own drafts, anyone's draft against its share key. */
+function readScope(req: any, res: any): { actor: WorkingSetViewer; share: string | null } {
+  return { actor: actorOf(res), share: shareOf(req) }
+}
+
+/**
+ * Resolve the set this request may act ON, or answer 404 and return null.
+ *
+ * The WRITE routes need this as much as the reads do: the analysis services
+ * (`runWorkingSetProximity`, `runWorkingSetComposite`) and `updateWorkingSet`
+ * resolve a set by slug with no notion of who asked — correctly, because they
+ * are server-internal — so the scope check belongs here, once, in front of
+ * them. A draft that is not the caller's reads as missing rather than
+ * forbidden: whether somebody has a draft by that name is their business.
+ */
+async function scopedSet(req: any, res: any, slug: string): Promise<WorkingSet | null> {
+  const set = await getWorkingSet(slug, readScope(req, res))
+  if (!set) {
+    notFoundSet(res, slug)
+    return null
+  }
+  return set
+}
+
+/**
+ * One sentence per lifecycle refusal, with the status it deserves (DP-B1).
+ *
+ * Every one of them is a thing the person can act on — write a purpose, open
+ * the set that already holds this, archive instead of deleting — so each is a
+ * sentence rather than a code, in one table so the eight routes cannot drift.
+ */
+function sendLifecycleError(res: any, slug: string, result: LifecycleError): void {
+  switch (result.error) {
+    case 'not-found':
+      return notFoundSet(res, slug)
+    case 'forbidden':
+      res.status(403).json({ error: 'That is not yours to change.' })
+      return
+    case 'not-draft':
+      res.status(409).json({ error: `“${slug}” is not a draft.` })
+      return
+    case 'not-published':
+      res.status(409).json({ error: `“${slug}” is a draft — there is nothing published to change.` })
+      return
+    case 'not-archived':
+      res.status(409).json({ error: `“${slug}” is not archived.` })
+      return
+    case 'no-purpose':
+      res.status(400).json({ error: 'Say what this set is for before publishing it.' })
+      return
+    case 'no-what-it-answers':
+      res.status(400).json({ error: 'Say what questions this set answers before publishing it.' })
+      return
+    case 'duplicate':
+      // Named, not hidden: identical members almost always means somebody
+      // rebuilt a set that already exists, and the useful answer is the link
+      // to it. `force: true` is the other answer.
+      res.status(409).json({
+        error: `“${result.title}” already holds exactly these datasets and layers. Open it, or publish anyway with force.`,
+        workingSet: result.slug,
+        title: result.title,
+      })
+      return
+    case 'expired':
+      res.status(410).json({
+        error: `A deleted draft can be brought back for ${DRAFT_TRASH_DAYS === 1 ? 'a day' : `${DRAFT_TRASH_DAYS} days`}. This one is past that.`,
+      })
+      return
+  }
 }
 
 interface ParsedFields {
@@ -190,10 +295,20 @@ function setRow(set: WorkingSet, views: { slug: string; name: string; type: stri
     slug: set.slug,
     name: set.title,
     purpose: set.purpose,
+    ...(set.whatItAnswers ? { whatItAnswers: set.whatItAnswers } : {}),
     description: describeWorkingSet(set),
+    /** DP-B1: `draft` | `published` | `archived`. Every row carries it, so a
+     *  list never has to infer standing from which call it came from. */
+    status: set.status,
+    /** Who it belongs to, by name and by id — a draft is one person's, and
+     *  the UI's "yours" / "the team's" split reads this. */
+    owner: set.savedBy,
+    ownerId: set.savedById,
     datasets: set.datasets,
     layers: set.layers,
     sites: set.sites,
+    datasetCount: set.datasets.length,
+    layerCount: set.layers.length,
     /** P7-5's columns, counted rather than sent: a list row has no use for the
      *  values and a proximity column over 190,000 rows must never ride in one. */
     derivedCount: Array.isArray(set.derived) ? set.derived.length : 0,
@@ -226,10 +341,32 @@ function unavailable(res: any): boolean {
   return true
 }
 
-router.get('/api/working-sets', async (_req, res) => {
+/**
+ * Every set the caller may see: the PUBLISHED ones, plus their own drafts
+ * (DP-B1).
+ *
+ * Archived sets are out, by the catalog's own archived filter — the same one
+ * that has hidden superseded datasets since P5-35. `?status=draft`,
+ * `?status=published` or `?status=archived` asks for one kind; archived is
+ * the only one that has to be asked for.
+ *
+ * Nothing here expires or combs. A draft is kept exactly as long as the
+ * person who saved it keeps it, and `updatedAt` is what a dashboard sorts by
+ * (Nick, 2026-12-11) — an unopened draft is somebody's work, not litter.
+ */
+router.get('/api/working-sets', async (req, res) => {
   if (unavailable(res)) return
   try {
-    const [sets, views] = await Promise.all([listWorkingSets(), viewsBySet()])
+    const raw = typeof req.query.status === 'string' ? req.query.status.trim() : ''
+    if (raw && !isWorkingSetStatus(raw)) {
+      res.status(400).json({ error: `status is one of ${WORKING_SET_STATUSES.join(', ')}.` })
+      return
+    }
+    const asked = isWorkingSetStatus(raw) ? raw : undefined
+    const [sets, views] = await Promise.all([
+      listWorkingSets({ actor: actorOf(res), ...(asked ? { status: asked } : {}) }),
+      viewsBySet(),
+    ])
     res.json({ sets: sets.map(set => setRow(set, views.get(set.slug) ?? [])) })
   } catch (err: any) {
     console.error('[working-sets] list failed:', err?.message || err)
@@ -248,17 +385,26 @@ router.get('/api/working-sets', async (_req, res) => {
 router.get('/api/working-sets/:slug', async (req, res) => {
   if (unavailable(res)) return
   try {
-    const set = await getWorkingSet(req.params.slug)
+    const set = await getWorkingSet(req.params.slug, readScope(req, res))
     if (!set) {
       res.status(404).json({ error: 'not found' })
       return
     }
     const [{ entries, missing }, views] = await Promise.all([workingSetMembers(set), viewsBySet()])
+    const actor = actorOf(res)
+    const mine = actor.role === 'admin' || (set.savedById !== null && set.savedById === actor.id)
     res.json({
       ...setRow(set, views.get(set.slug) ?? []),
       // P11-1: the detail carries the framing; the LIST does not, for the
       // reason `derivedCount` is a count — /analysis draws no maps.
       ...(set.framing ? { framing: set.framing } : {}),
+      // DP-B1: the share link, to whoever may hand it out. Only on a draft
+      // (a published set needs no secret) and only to its owner or an admin —
+      // a reader who arrived ON the link already has it, so echoing it to
+      // everyone would buy nothing and widen where it is written down.
+      ...(set.status === 'draft' && mine && set.shareKey
+        ? { shareKey: set.shareKey, shareHref: `/sets/${encodeURIComponent(set.slug)}?share=${set.shareKey}` }
+        : {}),
       members: entries.map(e => ({
         slug: e.slug,
         kind: e.kind,
@@ -310,7 +456,7 @@ router.get('/api/working-sets/:slug', async (req, res) => {
 router.get('/api/working-sets/:slug/columns', async (req, res) => {
   if (unavailable(res)) return
   try {
-    const set = await getWorkingSet(req.params.slug)
+    const set = await getWorkingSet(req.params.slug, readScope(req, res))
     if (!set) {
       res.status(404).json({ error: 'not found' })
       return
@@ -336,7 +482,9 @@ router.get('/api/working-sets/:slug/columns', async (req, res) => {
     for (const doc of readDerivedColumns(set.derived)) {
       const freshness = await freshnessFor(doc.analysis)
       if (doc.file) {
-        const key = doc.file ? derivedColumnKey(set.slug, doc.file) : null
+        // DP-B1: through the set's own prefix, so a draft's column file is
+        // read from where it was written.
+        const key = doc.file ? workingSetFileKey(set, doc.file) : null
         if (!key) {
           unreadable.push(doc.id)
           columns.push(resolveDerivedColumn(doc, {}, '', freshness, set.slug))
@@ -383,6 +531,9 @@ router.get('/api/working-sets/:slug/columns', async (req, res) => {
 router.post('/api/working-sets/:slug/proximity', async (req, res) => {
   if (unavailable(res)) return
   try {
+    // DP-B1: scope before the service, which resolves a set by slug with no
+    // notion of who asked. A draft that is not the caller's reads as missing.
+    if (!(await scopedSet(req, res, req.params.slug))) return
     const body = (req.body ?? {}) as Record<string, unknown>
     const user = res.locals.internalUser
     const run = await runWorkingSetProximity({
@@ -443,7 +594,7 @@ router.post('/api/working-sets/:slug/proximity', async (req, res) => {
 router.get('/api/working-sets/:slug/proximity', async (req, res) => {
   if (unavailable(res)) return
   try {
-    const set = await getWorkingSet(req.params.slug)
+    const set = await getWorkingSet(req.params.slug, readScope(req, res))
     if (!set) {
       res.status(404).json({ error: 'not found' })
       return
@@ -475,6 +626,9 @@ router.get('/api/working-sets/:slug/proximity', async (req, res) => {
 router.post('/api/working-sets/:slug/composite', async (req, res) => {
   if (unavailable(res)) return
   try {
+    // DP-B1: scope before the service, which resolves a set by slug with no
+    // notion of who asked. A draft that is not the caller's reads as missing.
+    if (!(await scopedSet(req, res, req.params.slug))) return
     const body = (req.body ?? {}) as Record<string, unknown>
     const user = res.locals.internalUser
     const run = await runWorkingSetComposite({
@@ -533,7 +687,7 @@ router.post('/api/working-sets/:slug/composite', async (req, res) => {
 router.get('/api/working-sets/:slug/composite', async (req, res) => {
   if (unavailable(res)) return
   try {
-    const set = await getWorkingSet(req.params.slug)
+    const set = await getWorkingSet(req.params.slug, readScope(req, res))
     if (!set) {
       res.status(404).json({ error: 'not found' })
       return
@@ -562,6 +716,9 @@ router.get('/api/working-sets/:slug/composite', async (req, res) => {
 router.patch('/api/working-sets/:slug/columns/:id', async (req, res) => {
   if (unavailable(res)) return
   try {
+    // DP-B1: scope before the service, which resolves a set by slug with no
+    // notion of who asked. A draft that is not the caller's reads as missing.
+    if (!(await scopedSet(req, res, req.params.slug))) return
     const body = (req.body ?? {}) as Record<string, unknown>
     const label = typeof body.label === 'string' ? body.label.trim() : ''
     if (!label) {
@@ -596,6 +753,9 @@ router.patch('/api/working-sets/:slug/columns/:id', async (req, res) => {
 router.delete('/api/working-sets/:slug/columns/:id', async (req, res) => {
   if (unavailable(res)) return
   try {
+    // DP-B1: scope before the service, which resolves a set by slug with no
+    // notion of who asked. A draft that is not the caller's reads as missing.
+    if (!(await scopedSet(req, res, req.params.slug))) return
     const updated = await removeDerivedColumn(req.params.slug, req.params.id)
     if (!updated) return notFoundSet(res, req.params.slug)
     if ('error' in updated) {
@@ -639,6 +799,7 @@ router.post('/api/working-sets', async (req, res) => {
     const made = await createWorkingSet({
       name,
       ...fields,
+      ...(typeof body.whatItAnswers === 'string' ? { whatItAnswers: body.whatItAnswers } : {}),
       savedBy: user?.username ?? 'unknown',
       savedById: user?.id ?? null,
     })
@@ -646,14 +807,34 @@ router.post('/api/working-sets', async (req, res) => {
       res.status(400).json({ error: 'The name needs at least one letter or number.' })
       return
     }
+    if (made.error === 'no-owner') {
+      res.status(400).json({ error: 'A draft is saved under the person who made it, and this request has no account.' })
+      return
+    }
     void writeAudit({
       userId: user?.id ?? null,
       actor: user?.username ?? 'unknown',
       action: 'workingset.create',
       target: made.slug,
-      detail: { name: made.name, datasets: fields.datasets?.length ?? 0, layers: fields.layers?.length ?? 0 },
+      detail: {
+        name: made.name,
+        status: made.status,
+        datasets: fields.datasets?.length ?? 0,
+        layers: fields.layers?.length ?? 0,
+      },
     })
-    res.status(201).json({ slug: made.slug, name: made.name })
+    // DP-B1: a DRAFT, and the response says so. Private by default is the
+    // whole of phase B — before it every save landed in the team's library,
+    // so a set built while poking at the map was indistinguishable from one
+    // somebody stands behind.
+    res.status(201).json({
+      slug: made.slug,
+      name: made.name,
+      status: made.status,
+      ...(made.shareKey
+        ? { shareKey: made.shareKey, shareHref: `/sets/${encodeURIComponent(made.slug)}?share=${made.shareKey}` }
+        : {}),
+    })
   } catch (err: any) {
     console.error('[working-sets] create failed:', err?.message || err)
     res.status(500).json({ error: 'Internal server error' })
@@ -671,6 +852,9 @@ router.post('/api/working-sets', async (req, res) => {
 router.put('/api/working-sets/:slug', async (req, res) => {
   if (unavailable(res)) return
   try {
+    // DP-B1: scope before the service, which resolves a set by slug with no
+    // notion of who asked. A draft that is not the caller's reads as missing.
+    if (!(await scopedSet(req, res, req.params.slug))) return
     const body = (req.body ?? {}) as Record<string, unknown>
     const name = body.name === undefined ? undefined : typeof body.name === 'string' ? body.name.trim() : ''
     if (name !== undefined && !name) {
@@ -697,10 +881,25 @@ router.put('/api/working-sets/:slug', async (req, res) => {
       actor: user?.username ?? 'unknown',
       action: 'workingset.update',
       target: updated.slug,
-      detail: { datasets: updated.datasets.length, layers: updated.layers.length, sites: updated.sites },
+      detail: {
+        datasets: updated.datasets.length,
+        layers: updated.layers.length,
+        sites: updated.sites,
+        // DP-A1: what the layer list did about it. A log that cannot say a
+        // layer was adopted cannot answer "why does this set draw that".
+        ...(updated.adoptedLayers.length ? { adoptedLayers: updated.adoptedLayers } : {}),
+        ...(updated.removedLayers.length ? { removedLayers: updated.removedLayers } : {}),
+      },
     })
     const views = await viewsBySet()
-    res.json(setRow(updated, views.get(updated.slug) ?? []))
+    res.json({
+      ...setRow(updated, views.get(updated.slug) ?? []),
+      /** DP-A1: the layers the set took on because their dataset was just
+       *  added, and the ones it let go because their dataset left. The page's
+       *  own Add/Remove reads these to say what else changed. */
+      adoptedLayers: updated.adoptedLayers,
+      removedLayers: updated.removedLayers,
+    })
   } catch (err: any) {
     console.error('[working-sets] update failed:', err?.message || err)
     res.status(500).json({ error: 'Internal server error' })
@@ -778,6 +977,10 @@ router.post('/api/working-sets/from-view/:slug', async (req, res) => {
       res.status(400).json({ error: 'The name needs at least one letter or number.' })
       return
     }
+    if (made.error === 'no-owner') {
+      res.status(400).json({ error: 'A draft is saved under the person who made it, and this request has no account.' })
+      return
+    }
     const pointed = await setViewWorkingSet(viewSlug, made.slug)
     if (pointed.error) {
       res.status(404).json({ error: 'There is no saved view with that name.' })
@@ -793,6 +996,10 @@ router.post('/api/working-sets/from-view/:slug', async (req, res) => {
     res.status(201).json({
       slug: made.slug,
       name: made.name,
+      // DP-B1: a promote makes a DRAFT like every other create. A set
+      // auto-built from a view's layer list is the starting point this route's
+      // note has always said it is — which is exactly what a draft is for.
+      status: made.status,
       fromView: viewSlug,
       // What it took, named: a promoted set is a starting point and the caller
       // has to be able to say so rather than implying the set is complete.
@@ -800,6 +1007,223 @@ router.post('/api/working-sets/from-view/:slug', async (req, res) => {
     })
   } catch (err: any) {
     console.error('[working-sets] promote failed:', err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// --- The lifecycle (DP-B1) -----------------------------------------------------
+
+/**
+ * Publish a draft to the library.
+ *
+ * The two required fields are the point of the route. A save asks for neither
+ * — a draft is allowed to be half an idea — and publishing says "the team
+ * should use this", which is a claim nobody can check without knowing what it
+ * is FOR and what it ANSWERS. Both are refused by name while the person is
+ * still looking at the form.
+ *
+ * The duplicate check is a 409 naming the set that already holds exactly
+ * these datasets and layers, with `force: true` as the second answer. Five
+ * sets and two views exist in dev because nothing ever asked.
+ */
+router.post('/api/working-sets/:slug/publish', async (req, res) => {
+  if (unavailable(res)) return
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    for (const field of ['purpose', 'whatItAnswers'] as const) {
+      const value = body[field]
+      if (value !== undefined && typeof value !== 'string') {
+        res.status(400).json({ error: `${field} has to be a line of text.` })
+        return
+      }
+      if (typeof value === 'string' && value.length > WORKING_SET_PURPOSE_MAX) {
+        res.status(400).json({ error: `${field}: at most ${WORKING_SET_PURPOSE_MAX} characters.` })
+        return
+      }
+    }
+    const user = res.locals.internalUser
+    const done = await publishWorkingSet(req.params.slug, {
+      ...(typeof body.purpose === 'string' ? { purpose: body.purpose } : {}),
+      ...(typeof body.whatItAnswers === 'string' ? { whatItAnswers: body.whatItAnswers } : {}),
+      force: body.force === true,
+      actor: actorOf(res),
+    })
+    if (done.error) return sendLifecycleError(res, req.params.slug, done)
+    void writeAudit({
+      userId: user?.id ?? null,
+      actor: user?.username ?? 'unknown',
+      action: 'workingset.publish',
+      target: done.set.slug,
+      detail: {
+        datasets: done.set.datasets.length,
+        layers: done.set.layers.length,
+        ...(body.force === true ? { forced: true } : {}),
+      },
+    })
+    const views = await viewsBySet()
+    res.json(setRow(done.set, views.get(done.set.slug) ?? []))
+  } catch (err: any) {
+    console.error('[working-sets] publish failed:', err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Take a published set back to a draft — the owner's, or an admin's.
+ *
+ * The catalog row goes and the files move back under the owner, so an
+ * unpublished set is out of every list, every facet and every search exactly
+ * as a draft is. A NEW share key is minted: the old one was dropped when the
+ * set was published, and reviving it would revive a link somebody was handed
+ * before.
+ */
+router.post('/api/working-sets/:slug/unpublish', async (req, res) => {
+  if (unavailable(res)) return
+  try {
+    const user = res.locals.internalUser
+    const done = await unpublishWorkingSet(req.params.slug, actorOf(res))
+    if (done.error) return sendLifecycleError(res, req.params.slug, done)
+    void writeAudit({
+      userId: user?.id ?? null,
+      actor: user?.username ?? 'unknown',
+      action: 'workingset.unpublish',
+      target: done.set.slug,
+      detail: { datasets: done.set.datasets.length },
+    })
+    res.json({
+      ...setRow(done.set, []),
+      ...(done.set.shareKey
+        ? {
+            shareKey: done.set.shareKey,
+            shareHref: `/sets/${encodeURIComponent(done.set.slug)}?share=${done.set.shareKey}`,
+          }
+        : {}),
+    })
+  } catch (err: any) {
+    console.error('[working-sets] unpublish failed:', err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Archive and restore — a flip of `status`, in place.
+ *
+ * No move and no deletion: an archived set keeps its slug, its row and every
+ * link to it, and `GET /api/working-sets/:slug` still opens it. What changes
+ * is that the catalog's archived filter takes it out of the lists, which is
+ * the same mechanism a superseded dataset has used since P5-35. This is the
+ * answer to "this set is finished with" — and the only answer, because a
+ * published set is never deleted.
+ */
+router.post('/api/working-sets/:slug/archive', async (req, res) => {
+  if (unavailable(res)) return
+  try {
+    const user = res.locals.internalUser
+    const done = await archiveWorkingSet(req.params.slug, actorOf(res))
+    if (done.error) return sendLifecycleError(res, req.params.slug, done)
+    void writeAudit({
+      userId: user?.id ?? null,
+      actor: user?.username ?? 'unknown',
+      action: 'workingset.archive',
+      target: done.set.slug,
+      detail: {},
+    })
+    res.json(setRow(done.set, []))
+  } catch (err: any) {
+    console.error('[working-sets] archive failed:', err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/api/working-sets/:slug/restore', async (req, res) => {
+  if (unavailable(res)) return
+  try {
+    const user = res.locals.internalUser
+    const done = await restoreWorkingSet(req.params.slug, actorOf(res))
+    if (done.error) return sendLifecycleError(res, req.params.slug, done)
+    void writeAudit({
+      userId: user?.id ?? null,
+      actor: user?.username ?? 'unknown',
+      action: 'workingset.restore',
+      target: done.set.slug,
+      detail: {},
+    })
+    const views = await viewsBySet()
+    res.json(setRow(done.set, views.get(done.set.slug) ?? []))
+  } catch (err: any) {
+    console.error('[working-sets] restore failed:', err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Delete a DRAFT. A published set is never deleted — 409, "archive it".
+ *
+ * The owner's own, and only the owner's: an admin can unpublish or archive
+ * somebody's set, because those are decisions about the team's library, and
+ * cannot throw away their unfinished work.
+ *
+ * Nothing is destroyed for a day — the document waits under the owner's own
+ * `.trash/` and `POST …/undelete` brings it back. DP-A2's rule, applied to
+ * the set itself: nothing destructive on a single click.
+ */
+router.delete('/api/working-sets/:slug', async (req, res) => {
+  if (unavailable(res)) return
+  try {
+    const user = res.locals.internalUser
+    const done = await deleteDraft(req.params.slug, actorOf(res))
+    if (done.error === 'not-draft') {
+      res.status(409).json({
+        error: `“${req.params.slug}” is published. A published set is never deleted — archive it instead.`,
+      })
+      return
+    }
+    if (done.error) return sendLifecycleError(res, req.params.slug, done)
+    void writeAudit({
+      userId: user?.id ?? null,
+      actor: user?.username ?? 'unknown',
+      action: 'workingset.delete',
+      target: done.set.slug,
+      detail: { undoUntil: done.set.deletedAt },
+    })
+    res.json({
+      slug: done.set.slug,
+      name: done.set.title,
+      deleted: true,
+      deletedAt: done.set.deletedAt,
+      /** What to call to take it back, and how long it is there for. */
+      undo: `/api/working-sets/${encodeURIComponent(done.set.slug)}/undelete`,
+      undoDays: DRAFT_TRASH_DAYS,
+    })
+  } catch (err: any) {
+    console.error('[working-sets] delete failed:', err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Put a deleted draft back, inside its window. */
+router.post('/api/working-sets/:slug/undelete', async (req, res) => {
+  if (unavailable(res)) return
+  try {
+    const user = res.locals.internalUser
+    const done = await undeleteDraft(req.params.slug, actorOf(res))
+    if (done.error === 'duplicate') {
+      res.status(409).json({
+        error: `Something else is called “${req.params.slug}” now, so this one cannot go back under that name.`,
+      })
+      return
+    }
+    if (done.error) return sendLifecycleError(res, req.params.slug, done)
+    void writeAudit({
+      userId: user?.id ?? null,
+      actor: user?.username ?? 'unknown',
+      action: 'workingset.undelete',
+      target: done.set.slug,
+      detail: {},
+    })
+    res.json(setRow(done.set, []))
+  } catch (err: any) {
+    console.error('[working-sets] undelete failed:', err?.message || err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

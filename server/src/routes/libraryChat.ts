@@ -211,7 +211,10 @@ router.post(
     let scope: { slug: string; name: string; members: string[] } | null = null
     const askedScope = typeof req.body?.workingSet === 'string' ? req.body.workingSet.trim() : ''
     if (askedScope) {
-      const set = await getWorkingSet(askedScope).catch(() => null)
+      // DP-B1: scoped to who is asking. The slug comes off the request, so an
+      // unscoped read here would let a thread name a colleague's DRAFT and
+      // get its title and its members back in the prompt.
+      const set = await getWorkingSet(askedScope, { actor: { id: user.id, role: user.role } }).catch(() => null)
       if (set) scope = { slug: set.slug, name: set.title, members: set.datasets }
     }
 

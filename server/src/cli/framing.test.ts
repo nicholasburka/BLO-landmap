@@ -73,7 +73,7 @@ afterEach(async () => {
 
 describe('folding a view into its set (P11-3)', () => {
   it('copies the framing across and leaves the view alone', async () => {
-    const made = await createWorkingSet({ name: 'Memphis', savedBy: 'maria', savedById: 1 })
+    const made = await createWorkingSet({ name: 'Memphis', savedBy: 'maria', savedById: 1, status: 'published' })
     writeView('memphis-map', made.slug!)
     await reindexCatalog()
 
@@ -94,7 +94,7 @@ describe('folding a view into its set (P11-3)', () => {
   })
 
   it('is re-runnable: a set already framed is left alone', async () => {
-    const made = await createWorkingSet({ name: 'Memphis', savedBy: 'maria', savedById: 1 })
+    const made = await createWorkingSet({ name: 'Memphis', savedBy: 'maria', savedById: 1, status: 'published' })
     writeView('memphis-map', made.slug!)
     await reindexCatalog()
     await foldViewsIntoSets(true)
@@ -106,7 +106,7 @@ describe('folding a view into its set (P11-3)', () => {
   })
 
   it('refuses to guess when a set has two map views', async () => {
-    const made = await createWorkingSet({ name: 'Memphis', savedBy: 'maria', savedById: 1 })
+    const made = await createWorkingSet({ name: 'Memphis', savedBy: 'maria', savedById: 1, status: 'published' })
     writeView('memphis-one', made.slug!)
     writeView('memphis-two', made.slug!)
     await reindexCatalog()
@@ -119,7 +119,9 @@ describe('folding a view into its set (P11-3)', () => {
   })
 
   it('says so when a set has no view to fold', async () => {
-    await createWorkingSet({ name: 'Bare', savedBy: 'maria', savedById: 1 })
+    // Published, like every set this CLI walks: `foldViewsIntoSets` reads the
+    // CATALOG's sets, and a draft has no row (DP-B1).
+    await createWorkingSet({ name: 'Bare', savedBy: 'maria', savedById: 1, status: 'published' })
     await reindexCatalog()
     const got = await foldViewsIntoSets(true)
     expect(got.folded).toBe(0)

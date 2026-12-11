@@ -141,6 +141,10 @@ async function aSet(over: Record<string, unknown> = {}) {
     layers: ['internal-votes', 'internal-turnout', 'internal-flat', 'internal-sites', 'pct_Black', 'poverty_by_race'],
     savedBy: 'maria',
     savedById: 1,
+    // DP-B1: a PUBLISHED set. This suite is about the set's own directory,
+    // its catalog row and the layer manifest it draws through — none of which
+    // a draft has, by design. `createWorkingSet` defaults to a draft now.
+    status: 'published' as const,
     ...over,
   })
   if (made.error) throw new Error(made.error)

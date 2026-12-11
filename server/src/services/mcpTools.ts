@@ -7,7 +7,8 @@ import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { t
 import { isLibraryEnabled } from './libraryDb.js'
 import { getFile, isBucketEnabled } from './libraryBucket.js'
 import { entryHref } from './kbConfig.js'
-import { getWorkingSet } from './libraryWorkingSets.js'
+import { getWorkingSet, listWorkingSets } from './libraryWorkingSets.js'
+import { WORKING_SET_STATUSES, isWorkingSetStatus } from './workingSetMeta.js'
 import {
   listInternalLayers,
   readInternalLayerValues,
@@ -1602,9 +1603,15 @@ export async function getView(args: { slug: string }): Promise<Record<string, un
  * on the column's own layer id is how a reader gets numbers, and the id is
  * right here.
  */
-export async function getWorkingSetTool(args: { slug: string }): Promise<Record<string, unknown>> {
+export async function getWorkingSetTool(
+  args: { slug: string },
+  ctx?: McpToolContext,
+): Promise<Record<string, unknown>> {
   requireLibrary()
-  const set = await getWorkingSet(args.slug)
+  // DP-B1: published and archived sets for anyone, plus the caller's own
+  // drafts. Somebody else's draft reads as "no working set with that slug" —
+  // the same answer the HTTP route gives, and for the same reason.
+  const set = await getWorkingSet(args.slug, { actor: { id: ctx?.user?.id ?? null, role: ctx?.user?.role } })
   if (!set) throw new McpToolError(`No working set with the slug "${args.slug}".`)
 
   const internal = await listInternalLayers().catch(() => [])
@@ -1626,6 +1633,16 @@ export async function getWorkingSetTool(args: { slug: string }): Promise<Record<
     slug: set.slug,
     name: set.title,
     purpose: set.purpose,
+    /** DP-B1: `draft` (this person's, private), `published` (the team's) or
+     *  `archived` (put away — still readable, out of every list). */
+    status: set.status,
+    ...(set.whatItAnswers ? { whatItAnswers: set.whatItAnswers } : {}),
+    owner: set.savedBy,
+    ...(set.status === 'draft'
+      ? {
+          note: 'This is a DRAFT and only this person can see it. publish_working_set puts it in the library, and needs what it is for and what it answers.',
+        }
+      : {}),
     /** Catalog slugs. `get_entry` reads any one of them. */
     datasets: set.datasets,
     /** The held table the set is ABOUT, when it has one — what proximity
@@ -1643,6 +1660,54 @@ export async function getWorkingSetTool(args: { slug: string }): Promise<Record<
     countyLayers: set.layers.filter(id => geometryOf.get(id) === 'county').length,
     href: appUrl(`/sets/${encodeURIComponent(set.slug)}`),
     ...reference(set.title, `/sets/${encodeURIComponent(set.slug)}`),
+  }
+}
+
+/**
+ * The sets a person can work with (DP-B8).
+ *
+ * There was no such tool: both surfaces could FIND a set through
+ * `search_library` with kind `working-set` and read one with
+ * `get_working_set`, and neither could answer "what sets do I have". That
+ * matters more now than it did, because a DRAFT has no catalog row — being
+ * out of the catalog is what makes it private — so `search_library` cannot
+ * find one however it is asked. This is the only read that lists them.
+ *
+ * Published sets plus the caller's own drafts, every row with its `status`,
+ * newest edit first within each group (drafts lead, because they are what
+ * somebody is in the middle of). Counts rather than member lists: a set of
+ * eleven cannot list them in a row, and `get_working_set` is one call away.
+ */
+export async function listWorkingSetsTool(
+  args: { status?: string },
+  ctx?: McpToolContext,
+): Promise<Record<string, unknown>> {
+  requireLibrary()
+  const asked = args.status && isWorkingSetStatus(args.status) ? args.status : undefined
+  if (args.status && !asked) {
+    throw new McpToolError(`status is one of ${WORKING_SET_STATUSES.join(', ')}.`)
+  }
+  const sets = await listWorkingSets({
+    actor: { id: ctx?.user?.id ?? null, role: ctx?.user?.role },
+    ...(asked ? { status: asked } : {}),
+  })
+  return {
+    count: sets.length,
+    sets: sets.map(set => ({
+      slug: set.slug,
+      name: set.title,
+      status: set.status,
+      purpose: set.purpose,
+      ...(set.whatItAnswers ? { whatItAnswers: set.whatItAnswers } : {}),
+      owner: set.savedBy,
+      datasets: set.datasets.length,
+      layers: set.layers.length,
+      derivedColumns: Array.isArray(set.derived) ? set.derived.length : 0,
+      ...(set.sites ? { sites: set.sites } : {}),
+      updatedAt: set.updatedAt ?? set.savedAt,
+      href: appUrl(`/sets/${encodeURIComponent(set.slug)}`),
+      ...reference(set.title, `/sets/${encodeURIComponent(set.slug)}`),
+    })),
   }
 }
 
@@ -2023,10 +2088,23 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     run: getView,
   },
   {
+    name: 'list_working_sets',
+    title: 'List working sets',
+    description:
+      'The working sets this person can use: every set published to the library, plus their own DRAFTS — which search_library cannot find, because a draft is deliberately outside the catalog until it is published. Each row says its status (draft, published, archived), who owns it, what it is for, and how many datasets, layers and derived columns it holds. Drafts come first, newest edit first. Use it for "what sets do I have", "is there already a set for this", and before create_working_set so you do not make a second set for something that already exists. Archived sets are not listed unless you ask for status "archived".',
+    inputSchema: {
+      status: z
+        .enum(['draft', 'published', 'archived'])
+        .optional()
+        .describe('Only sets with this standing. Omit for published sets plus this person\'s drafts.'),
+    },
+    run: listWorkingSetsTool,
+  },
+  {
     name: 'get_working_set',
     title: 'Get a working set',
     description:
-      'What one working set holds: the datasets it names, its map layers with the geometry of each (county layers can be weighed into an index; point and line layers cannot), the held table it is anchored on if it has one, and its derived columns — id, label, unit, how it was made, when, and the layer id each one draws as. Use it before build_index or measure_proximity so the layers you pass are the set\'s own, and before answering "what is in this set". Column VALUES are not included: ask county_values with a column\'s layerId for those.',
+      'What one working set holds, and whether it is a draft, published or archived: the datasets it names, its map layers with the geometry of each (county layers can be weighed into an index; point and line layers cannot), the held table it is anchored on if it has one, and its derived columns — id, label, unit, how it was made, when, and the layer id each one draws as. Use it before build_index or measure_proximity so the layers you pass are the set\'s own, and before answering "what is in this set". Column VALUES are not included: ask county_values with a column\'s layerId for those.',
     inputSchema: { slug: slugArg },
     run: getWorkingSetTool,
   },

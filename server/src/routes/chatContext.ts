@@ -97,7 +97,12 @@ router.get('/api/chat-context', requireInternalUser, internalRateLimit, privateN
     const asked = typeof req.query.set === 'string' ? req.query.set.trim() : ''
     let scope: { slug: string; name: string; members: string[] } | null = null
     if (asked && isLibraryEnabled()) {
-      const set = await getWorkingSet(asked).catch(() => null)
+      // DP-B1: scoped to who is asking — `?set=` comes off the query string,
+      // and an unscoped read would hand back a colleague's draft.
+      const viewer = res.locals.internalUser
+      const set = await getWorkingSet(asked, {
+        actor: { id: viewer?.id ?? null, role: viewer?.role },
+      }).catch(() => null)
       if (set) scope = { slug: set.slug, name: set.title, members: set.datasets }
     }
 

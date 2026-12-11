@@ -21,6 +21,7 @@ import {
 import { isOrganizationId, organizationForMeta, organizationLabel } from './organizations.js'
 import { fieldValueOf, hasUnverifiedValue, provenanceReport } from './provenance.js'
 import {
+  DRAFTS_PREFIX,
   WORKING_SET_CATEGORY,
   WORKING_SET_KIND,
   readWorkingSet,
@@ -564,6 +565,13 @@ async function runReindex(): Promise<ReindexResult> {
   // Group files into (kind, slug) entries.
   const entries = new Map<string, CatalogEntryRow>()
   for (const file of await listFiles('library/')) {
+    // DP-B1: a DRAFT working set is one person's unfinished work and is not
+    // part of the library. Walked past explicitly, the way `library/derived/`
+    // has been since P5-46 — none of the prefixes below matches it either,
+    // but a skip that depends on a prefix table not growing a `drafts` entry
+    // is a skip somebody can undo by accident. A draft has no catalog row, so
+    // there is nothing for a search, a facet or a list to have to exclude.
+    if (file.key.startsWith(DRAFTS_PREFIX)) continue
     // P5-14: wiki pages are FLAT files (library/wiki/<slug>.md), not
     // entry-per-directory like the kinds below. Strays (non-.md, bad names)
     // are ignored — the wiki tree is hand-editable via the sync CLI.

@@ -14,10 +14,16 @@ import {
   renameDerivedColumn,
   removeDerivedColumn,
   createWorkingSet,
+  publishWorkingSet,
   updateWorkingSet,
   getWorkingSet,
+  type WorkingSetUpdateResult,
 } from './libraryWorkingSets.js'
-import { WORKING_SET_DATASETS_MAX, WORKING_SET_LAYERS_MAX } from './workingSetMeta.js'
+import {
+  WORKING_SET_DATASETS_MAX,
+  WORKING_SET_LAYERS_MAX,
+  WORKING_SET_PURPOSE_MAX,
+} from './workingSetMeta.js'
 import { parseMapState } from './mapState.js'
 import { ProximityError, runWorkingSetProximity } from './workingSetProximity.js'
 import { CompositeError, runWorkingSetComposite } from './workingSetComposite.js'
@@ -601,43 +607,7 @@ async function renameColumn(args: Record<string, any>, ctx: McpToolContext) {
 }
 
 /**
- * Which of these dataset slugs DRAW, as their layer ids (CH-3).
- *
- * The set the transcript made named four datasets and held zero layers, so
- * `build_index` had nothing to run on and `get_working_set` reported an empty
- * map. A dataset that draws has exactly one primary layer id —
- * `internal-<slug>` — and it is the same string on every surface, so adopting
- * it is a lookup rather than a decision.
- *
- * Only the PRIMARY layer: a dataset's measures (`internal-<slug>~<column>`)
- * are reachable from it through `list_layers` and `build_index` takes any of
- * them, and adding twenty-two CEJST measures to a set because somebody named
- * CEJST would be a layer list nobody chose.
- *
- * Returned in the datasets' own order, so a set's layer list reads in the
- * order its member list does.
- */
-async function adoptableLayers(datasets: string[]): Promise<string[]> {
-  if (!datasets.length) return []
-  const held = await listInternalLayers().catch(err => {
-    // A manifest that cannot be read must not lose the set: the datasets are
-    // what the caller asked for, and the layers are a convenience on top.
-    console.error('[mcp] the held layers could not be listed, so none were adopted:', (err as Error)?.message || err)
-    return []
-  })
-  // Primary layers only: a slug with a `~` in it is a measure or a
-  // composite, which belongs to something else already in the list.
-  const drawn = new Set(held.filter(layer => !isDerivedLayerSlug(layer.slug)).map(layer => layer.id))
-  const out: string[] = []
-  for (const slug of datasets) {
-    const id = `${INTERNAL_LAYER_ID_PREFIX}${slug}`
-    if (drawn.has(id) && !out.includes(id)) out.push(id)
-  }
-  return out
-}
-
-/**
- * Make a working set (P14-6).
+ * Make a working set (P14-6, DP-B8).
  *
  * The gap this closes is not only chat's. `PUT /api/working-sets/:slug` has
  * been implemented the whole time and `updateWorkingSet` had **no caller in
@@ -648,102 +618,234 @@ async function adoptableLayers(datasets: string[]): Promise<string[]> {
  *
  * The server owns the slug, as it does for a note and a view, so two sets
  * named the same thing are two sets rather than one overwriting the other.
+ *
+ * DP-B8: what it makes is a **draft**, owned by the person in the
+ * conversation, and the result says so. An assistant that could publish into
+ * the team's library on its own would be the one write on this surface
+ * nobody asked for.
  */
 async function createSet(args: Record<string, any>, ctx: McpToolContext) {
   requireLibrary()
   const name = String(args.name).trim()
   const datasets = Array.isArray(args.datasets) ? args.datasets.map(String) : []
-  // CH-3: the caller's own layer list wins whenever there is one. Passing
-  // `layers` is a decision about what the set draws, and a server that added
-  // to it would be overruling the person who made it; passing none is not a
-  // decision, and the old reading of it — "a set with no layers" — is what
-  // left the transcript's four county tables invisible to every analysis tool.
-  const named = Array.isArray(args.layers) ? args.layers.map(String) : null
-  const adopted = named === null ? await adoptableLayers(datasets) : []
+  const named = Array.isArray(args.layers) ? args.layers.map(String) : undefined
   const made = await createWorkingSet({
     name,
     purpose: args.purpose ? String(args.purpose).trim() : '',
     datasets,
-    layers: named ?? adopted,
+    // DP-A1: omitted means "adopt", and the adopting happens in the service
+    // so the page and the chat cannot disagree about which layers a set
+    // takes on. This file used to carry its own copy of that rule.
+    ...(named === undefined ? {} : { layers: named }),
     savedBy: ctx.user?.username ?? 'unknown',
     savedById: ctx.user?.id ?? null,
   })
   if (made.error === 'bad-name') {
     throw new McpToolError('That name has no letters or numbers in it, so it cannot be a set.')
   }
+  if (made.error === 'no-owner') {
+    throw new McpToolError('A draft is saved under the person who made it, and this session has no account.')
+  }
   auditWrite(ctx, 'workingset.create', made.slug, {
     name: made.name,
+    status: made.status,
     datasets: datasets.length,
-    ...(adopted.length ? { adoptedLayers: adopted } : {}),
+    ...(made.adoptedLayers.length ? { adoptedLayers: made.adoptedLayers } : {}),
   })
   return {
     slug: made.slug,
     name: made.name,
+    /** Always `draft` from here. `publish_working_set` is the second step. */
+    status: made.status,
     datasets,
-    layers: named ?? adopted,
+    layers: named ?? made.adoptedLayers,
     /** The layers taken on from the datasets named, because the caller named
      *  none of its own. Empty when `layers` was passed explicitly. */
-    adoptedLayers: adopted,
+    adoptedLayers: made.adoptedLayers,
+    note: 'This is a DRAFT, owned by this person and visible only to them. Say so, and say that publishing it to the library is a separate step that needs what the set is for and what it answers.',
     href: `/sets/${made.slug}`,
   }
+}
+
+/** The one shape all three membership tools answer with, so a model that
+ *  learned one has learned the others. */
+function membershipResult(
+  slug: string,
+  before: { datasets: string[] },
+  after: WorkingSetUpdateResult,
+  added: string[],
+  removed: string[],
+) {
+  return {
+    slug,
+    name: after.title,
+    status: after.status,
+    datasets: after.datasets,
+    added,
+    removed,
+    /** What the set still holds besides what just changed — the number the
+     *  reader of a proposal actually wants (DP-A8). */
+    keeps: after.datasets.filter(d => !added.includes(d)).length,
+    was: before.datasets.length,
+    now: after.datasets.length,
+    layers: after.layers,
+    /** The layers taken on because their dataset was just added. */
+    adoptedLayers: after.adoptedLayers,
+    /** The layers let go because their dataset was just dropped. A layer the
+     *  caller added by hand is never in here. */
+    removedLayers: after.removedLayers,
+    href: `/sets/${slug}`,
+  }
+}
+
+/** Who the caller is, as the store's draft scoping wants it. */
+function viewerOf(ctx: McpToolContext) {
+  return { id: ctx.user?.id ?? null, role: ctx.user?.role }
+}
+
+/**
+ * The set a membership tool is about, scoped to the caller (DP-B1).
+ *
+ * A published set, or one of this person's own drafts. Somebody else's draft
+ * reads as "no working set with that slug", which is the same thing the HTTP
+ * routes say and for the same reason: whether a colleague has a draft by that
+ * name is not this conversation's business.
+ */
+async function membershipTarget(args: Record<string, any>, ctx: McpToolContext) {
+  const slug = String(args.workingSet).trim()
+  const before = await getWorkingSet(slug, { actor: viewerOf(ctx) })
+  if (!before) throw new McpToolError(`No working set with the slug "${slug}".`)
+  return { slug, before }
 }
 
 /**
  * Replace which datasets a set holds (P14-6).
  *
- * Replace, not merge: "which datasets are in it" is a list the person is
- * deciding, and a tool that could only add would have no way to take one out.
- * The derived columns survive — P7-6 keys a stored result on its inputs, and
- * an eleventh dataset must not throw away a proximity column somebody is
- * already quoting.
+ * Replace, not merge — which is why DP-A8 put `add_working_set_datasets` and
+ * `remove_working_set_datasets` beside it. The live walkthrough's "add
+ * drinking water to the infrastructure set" came out of here as *Change
+ * "energy" to hold 1 datasets*: a replace, with the other six silently gone,
+ * because this was the only tool there was and the model used it for an add.
+ *
+ * It stays because a replace is a real operation — somebody deciding the
+ * whole list — and its description now says REPLACES in the first sentence
+ * and points at the other two.
  */
 async function setSetDatasets(args: Record<string, any>, ctx: McpToolContext) {
   requireLibrary()
-  const slug = String(args.workingSet).trim()
-  const before = await getWorkingSet(slug)
-  if (!before) throw new McpToolError(`No working set with the slug "${slug}".`)
+  const { slug, before } = await membershipTarget(args, ctx)
   const datasets = Array.isArray(args.datasets) ? args.datasets.map(String) : []
   const added = datasets.filter(d => !before.datasets.includes(d))
-  const dropped = before.datasets.filter(d => !datasets.includes(d))
+  const removed = before.datasets.filter(d => !datasets.includes(d))
 
-  /**
-   * CH-3: the layers follow the datasets, and nothing a person chose is lost.
-   *
-   * The honest rule, and the simplest one that is honest: `internal-<slug>` is
-   * removed only when `<slug>` was just dropped from the datasets. A layer the
-   * caller added by hand earlier is kept — it is not traceable to a dataset
-   * that left, so there is no evidence it was ever adopted, and guessing would
-   * silently delete somebody's choice. The cost is the other way round: a
-   * layer that WAS adopted and whose dataset is removed in the same call
-   * leaves with it, which is what the rule is for.
-   */
-  const adopted = (await adoptableLayers(added)).filter(id => !before.layers.includes(id))
-  const removedLayers = dropped
-    .map(d => `${INTERNAL_LAYER_ID_PREFIX}${d}`)
-    .filter(id => before.layers.includes(id))
-  const layers = [...before.layers.filter(id => !removedLayers.includes(id)), ...adopted]
-
-  const after = await updateWorkingSet(slug, { datasets, layers })
+  const after = await updateWorkingSet(slug, { datasets })
   if (!after) throw new McpToolError(`No working set with the slug "${slug}".`)
   auditWrite(ctx, 'workingset.datasets', slug, {
     was: before.datasets.length,
     now: after.datasets.length,
-    ...(adopted.length ? { adoptedLayers: adopted } : {}),
-    ...(removedLayers.length ? { removedLayers } : {}),
+    ...(after.adoptedLayers.length ? { adoptedLayers: after.adoptedLayers } : {}),
+    ...(after.removedLayers.length ? { removedLayers: after.removedLayers } : {}),
+  })
+  return membershipResult(slug, before, after, added, removed)
+}
+
+/**
+ * Add datasets to a set, keeping everything it already holds (DP-A8).
+ *
+ * Idempotent: naming something the set already holds changes nothing and
+ * reports `added: []`. That matters more here than anywhere else on this
+ * surface — "add drinking water" is a thing a person says twice — and a tool
+ * that appended a duplicate, or refused, would make the second asking worse
+ * than the first.
+ */
+async function addSetDatasets(args: Record<string, any>, ctx: McpToolContext) {
+  requireLibrary()
+  const { slug, before } = await membershipTarget(args, ctx)
+  const asked = (Array.isArray(args.datasets) ? args.datasets.map(String) : []).map((d: string) => d.trim())
+  const added = asked.filter((d: string) => d && !before.datasets.includes(d))
+  const datasets = [...before.datasets, ...added]
+
+  const after = await updateWorkingSet(slug, { datasets })
+  if (!after) throw new McpToolError(`No working set with the slug "${slug}".`)
+  auditWrite(ctx, 'workingset.datasets.add', slug, {
+    added,
+    now: after.datasets.length,
+    ...(after.adoptedLayers.length ? { adoptedLayers: after.adoptedLayers } : {}),
+  })
+  return membershipResult(slug, before, after, added, [])
+}
+
+/**
+ * Take datasets out of a set, keeping everything else (DP-A8).
+ *
+ * Nothing is deleted from the library — this changes which of it the set
+ * names. Idempotent the same way: naming something the set does not hold
+ * reports `removed: []` rather than refusing, because "remove X" said twice
+ * means the same thing both times.
+ */
+async function removeSetDatasets(args: Record<string, any>, ctx: McpToolContext) {
+  requireLibrary()
+  const { slug, before } = await membershipTarget(args, ctx)
+  const asked = (Array.isArray(args.datasets) ? args.datasets.map(String) : []).map((d: string) => d.trim())
+  const removed = before.datasets.filter(d => asked.includes(d))
+  const datasets = before.datasets.filter(d => !asked.includes(d))
+
+  const after = await updateWorkingSet(slug, { datasets })
+  if (!after) throw new McpToolError(`No working set with the slug "${slug}".`)
+  auditWrite(ctx, 'workingset.datasets.remove', slug, {
+    removed,
+    now: after.datasets.length,
+    ...(after.removedLayers.length ? { removedLayers: after.removedLayers } : {}),
+  })
+  return membershipResult(slug, before, after, [], removed)
+}
+
+/**
+ * Publish a draft set to the library (DP-B8).
+ *
+ * Its own proposal, deliberately. Creating a set is private and reversible;
+ * publishing tells the team to use it, and the two things a reader needs in
+ * order to decide that — what it is FOR and what it ANSWERS — are exactly
+ * the two this tool requires. A duplicate comes back as a sentence naming the
+ * set that already holds these datasets and layers, which the model is told
+ * to relay rather than retry.
+ */
+async function publishSet(args: Record<string, any>, ctx: McpToolContext) {
+  requireLibrary()
+  const slug = String(args.workingSet).trim()
+  const done = await publishWorkingSet(slug, {
+    purpose: String(args.purpose ?? '').trim(),
+    whatItAnswers: String(args.whatItAnswers ?? '').trim(),
+    force: args.force === true,
+    actor: viewerOf(ctx),
+  })
+  if (done.error === 'not-found') throw new McpToolError(`No working set with the slug "${slug}".`)
+  if (done.error === 'not-draft') throw new McpToolError(`"${slug}" is already published.`)
+  if (done.error === 'forbidden') throw new McpToolError(`"${slug}" belongs to somebody else.`)
+  if (done.error === 'no-purpose') throw new McpToolError('Say what this set is for before publishing it.')
+  if (done.error === 'no-what-it-answers') {
+    throw new McpToolError('Say what questions this set answers before publishing it.')
+  }
+  if (done.error === 'duplicate') {
+    throw new McpToolError(
+      `"${done.title}" (${done.slug}) already holds exactly these datasets and layers. Tell the person, and offer to open that one instead — publish anyway only if they say so, with force true.`,
+    )
+  }
+  if (done.error) throw new McpToolError(`"${slug}" could not be published.`)
+  auditWrite(ctx, 'workingset.publish', done.set.slug, {
+    datasets: done.set.datasets.length,
+    layers: done.set.layers.length,
+    ...(args.force === true ? { forced: true } : {}),
   })
   return {
-    slug,
-    name: after.title,
-    datasets: after.datasets,
-    added,
-    removed: dropped,
-    layers: after.layers,
-    /** The layers taken on because their dataset was just added. */
-    adoptedLayers: adopted,
-    /** The layers let go because their dataset was just dropped. A layer the
-     *  caller added by hand is never in here. */
-    removedLayers,
-    href: `/sets/${slug}`,
+    slug: done.set.slug,
+    name: done.set.title,
+    status: done.set.status,
+    purpose: done.set.purpose,
+    whatItAnswers: done.set.whatItAnswers ?? '',
+    datasets: done.set.datasets,
+    layers: done.set.layers,
+    href: `/sets/${done.set.slug}`,
   }
 }
 
@@ -978,7 +1080,7 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
     name: 'create_working_set',
     title: 'Create a working set',
     description:
-      'Make a working set: a named group of the library\'s datasets and map layers that analysis then runs over. This is the FIRST step of "build me a set for the Delta and index it" — build_index, measure_proximity and the county table all take a set that already exists, so without this there is nothing for them to run on. Every dataset is a catalog slug from search_library. LEAVE "layers" OUT and every dataset that draws brings its own layer in with it — the result says which, as "adoptedLayers" — so a set named by its datasets is ready for build_index without a second call. Pass "layers" only to decide the list yourself; then nothing is adopted and the list is exactly what you sent. A layer id is a public one from list_layers (pct_Black) or a held one: "internal-<slug>" for a dataset\'s own layer, "internal-<slug>~<column>" for one of its measures. The set opens at /sets/<slug>. Two sets named the same thing are two sets: the server owns the slug and never overwrites one.',
+      'Make a working set: a named group of the library\'s datasets and map layers that analysis then runs over. This is the FIRST step of "build me a set for the Delta and index it" — build_index, measure_proximity and the county table all take a set that already exists, so without this there is nothing for them to run on. What it makes is a DRAFT, owned by the person you are talking to and visible only to them; say so when you report it, and do not imply the team can see it. Publishing it to the library is a separate step (publish_working_set), which needs what the set is for and what it answers. Every dataset is a catalog slug from search_library. LEAVE "layers" OUT and every dataset that draws brings its own layer in with it — the result says which, as "adoptedLayers" — so a set named by its datasets is ready for build_index without a second call. Pass "layers" only to decide the list yourself; then nothing is adopted and the list is exactly what you sent. A layer id is a public one from list_layers (pct_Black) or a held one: "internal-<slug>" for a dataset\'s own layer, "internal-<slug>~<column>" for one of its measures. The set opens at /sets/<slug>. Two sets named the same thing are two sets: the server owns the slug and never overwrites one.',
     inputSchema: {
       name: z
         .string()
@@ -1010,7 +1112,7 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
     name: 'set_working_set_datasets',
     title: 'Change what a working set holds',
     description:
-      "Replace the list of datasets a working set holds. This REPLACES rather than adds, so call get_working_set first and send the whole list you want: the ones to keep plus the ones to add, or the ones to keep minus the one to drop. The layers follow: a dataset you ADD brings its own layer in (\"adoptedLayers\" in the result), and a dataset you DROP takes its layer out (\"removedLayers\"). A layer somebody added by hand is never removed — only a layer whose dataset just left. Derived columns are untouched — an eleventh dataset does not discard an index or a proximity column already computed on the set. Nothing is deleted from the library; this only changes which of it this set names.",
+      "REPLACES the whole list of datasets a working set holds with the one you send. Everything not in your list LEAVES the set. Use it only when the person is deciding the complete list. To add one thing, call add_working_set_datasets; to take one out, call remove_working_set_datasets — those two keep the rest and are what \"add drinking water to the infrastructure set\" means. If you do use this one, call get_working_set first and send the whole list you want: the ones to keep plus the ones to add. The layers follow: a dataset you ADD brings its own layer in (\"adoptedLayers\" in the result), and a dataset you DROP takes its layer out (\"removedLayers\"). A layer somebody added by hand is never removed — only a layer whose dataset just left. Derived columns are untouched — an eleventh dataset does not discard an index or a proximity column already computed on the set. Nothing is deleted from the library; this only changes which of it this set names.",
     inputSchema: {
       workingSet: z.string().trim().min(1).max(80).describe('Slug of the set to change.'),
       datasets: z
@@ -1021,6 +1123,67 @@ export const MCP_WRITE_TOOLS: McpToolDefinition[] = [
     write: true,
     idempotent: true,
     run: setSetDatasets,
+  },
+  {
+    name: 'add_working_set_datasets',
+    title: 'Add datasets to a working set',
+    description:
+      "Add datasets to a working set, keeping everything it already holds. This is what \"add drinking water to the infrastructure set\" means — use it, not set_working_set_datasets, which replaces the whole list and would drop the rest. Every slug is a catalog slug from search_library. Naming something the set already holds changes nothing and is not an error (\"added\" comes back empty), so asking twice is safe. The layers follow: a dataset that draws brings its own layer in, reported as \"adoptedLayers\". The result says what was added, what the set still holds (\"keeps\"), and how many it holds now. Nothing is copied or deleted in the library; this only changes which of it this set names.",
+    inputSchema: {
+      workingSet: z.string().trim().min(1).max(80).describe('Slug of the set to add to.'),
+      datasets: z
+        .array(z.string().trim().min(1).max(120))
+        .min(1)
+        .max(WORKING_SET_DATASETS_MAX)
+        .describe('Catalog slugs to add, from search_library. Only the ones to ADD — the rest of the set is kept.'),
+    },
+    write: true,
+    idempotent: true,
+    run: addSetDatasets,
+  },
+  {
+    name: 'remove_working_set_datasets',
+    title: 'Take datasets out of a working set',
+    description:
+      "Take datasets out of a working set, keeping everything else it holds. Nothing is deleted from the library — a dataset removed from a set is still in the library and still in every other set that names it; this only changes which of it THIS set names. Naming something the set does not hold changes nothing and is not an error (\"removed\" comes back empty). The layers follow: the dataset's own layer and its measures go with it, and a layer somebody added by hand is never touched. The result says what left, what the set still holds (\"keeps\"), and how many it holds now. Derived columns are untouched, so an index computed over the set survives.",
+    inputSchema: {
+      workingSet: z.string().trim().min(1).max(80).describe('Slug of the set to take them out of.'),
+      datasets: z
+        .array(z.string().trim().min(1).max(120))
+        .min(1)
+        .max(WORKING_SET_DATASETS_MAX)
+        .describe('Catalog slugs to remove. Only the ones to REMOVE — the rest of the set is kept.'),
+    },
+    write: true,
+    idempotent: true,
+    run: removeSetDatasets,
+  },
+  {
+    name: 'publish_working_set',
+    title: 'Publish a working set',
+    description:
+      "Publish one of this person's DRAFT working sets to the library, where the team can find it. A set made by create_working_set is a draft and private until this runs. Two things are required and neither is optional: \"purpose\", what the set is for, and \"whatItAnswers\", the questions it can answer — a published set is a recommendation to the team, and a reader cannot judge one without them. Ask the person for both in their words rather than inventing them. If another published set already holds exactly these datasets and layers, this refuses with a sentence naming it: relay that, offer to open the existing one, and pass \"force\" true only if the person says to publish anyway. Publishing can be undone from the set's own page.",
+    inputSchema: {
+      workingSet: z.string().trim().min(1).max(80).describe('Slug of the draft set to publish.'),
+      purpose: z
+        .string()
+        .trim()
+        .min(1)
+        .max(WORKING_SET_PURPOSE_MAX)
+        .describe('What this set is for, in the person\'s own words — one or two sentences.'),
+      whatItAnswers: z
+        .string()
+        .trim()
+        .min(1)
+        .max(WORKING_SET_PURPOSE_MAX)
+        .describe('The questions this set can answer, in one line — what a reader could ask it, not what subject it belongs to.'),
+      force: z
+        .boolean()
+        .optional()
+        .describe('Publish even though another set already holds exactly these datasets and layers. Only when the person has said so.'),
+    },
+    write: true,
+    run: publishSet,
   },
   {
     name: 'rename_column',

@@ -30,7 +30,7 @@ const { reindexCatalog } = await import('../services/libraryCatalog.js')
 const { SESSION_COOKIE } = await import('../services/internalSessions.js')
 const { clearTabularCache } = await import('../services/libraryTabular.js')
 const { clearAnalysisInputMemo, fingerprintOf } = await import('../services/analysisInputs.js')
-const { getWorkingSetTool } = await import('../services/mcpTools.js')
+const { getWorkingSetTool, listWorkingSetsTool } = await import('../services/mcpTools.js')
 
 let passwordHash: string
 beforeAll(async () => {
@@ -68,6 +68,16 @@ beforeEach(async () => {
     `INSERT INTO library_users (username, password_hash, role) VALUES ('maria', $1, 'internal')`,
     [passwordHash],
   )
+  // DP-B1: a second internal user and an admin, because the draft scoping is
+  // the half of the lifecycle that cannot be tested with one account.
+  await libraryQuery(
+    `INSERT INTO library_users (username, password_hash, role) VALUES ('sam', $1, 'internal')`,
+    [passwordHash],
+  )
+  await libraryQuery(
+    `INSERT INTO library_users (username, password_hash, role) VALUES ('ada', $1, 'admin')`,
+    [passwordHash],
+  )
   fake = new FakeS3()
   dataDir = mkdtempSync(join(tmpdir(), 'blo-working-sets-route-'))
   await initLibraryBucket({ client: fake as unknown as S3Client, bucket: 'test-bucket', dataDir })
@@ -86,11 +96,11 @@ afterEach(async () => {
 })
 
 let loginIp = 0
-async function login(): Promise<{ cookie: string; csrf: string }> {
+async function login(username = 'maria'): Promise<{ cookie: string; csrf: string }> {
   const res = await request(app)
     .post('/api/login')
     .set('X-Forwarded-For', `10.98.0.${++loginIp}`)
-    .send({ username: 'maria', password: 'sets-pass-123' })
+    .send({ username, password: 'sets-pass-123' })
   expect(res.status).toBe(200)
   const setCookie: string[] = ([] as string[]).concat(res.headers['set-cookie'] ?? [])
   const cookie = setCookie.find(c => c.startsWith(`${SESSION_COOKIE}=`))
@@ -107,6 +117,9 @@ function put(auth: { cookie: string; csrf: string }, path: string, body: unknown
 function get(auth: { cookie: string; csrf: string }, path: string) {
   return request(app).get(path).set('Cookie', auth.cookie)
 }
+function del(auth: { cookie: string; csrf: string }, path: string) {
+  return request(app).delete(path).set('Cookie', auth.cookie).set('X-CSRF-Token', auth.csrf)
+}
 
 async function makeSet(auth: { cookie: string; csrf: string }, over: Record<string, unknown> = {}) {
   const res = await post(auth, '/api/working-sets', {
@@ -118,6 +131,25 @@ async function makeSet(auth: { cookie: string; csrf: string }, over: Record<stri
   })
   expect(res.status).toBe(201)
   return res.body.slug as string
+}
+
+/**
+ * A set in the LIBRARY (DP-B1).
+ *
+ * `POST /api/working-sets` makes a draft now, and a draft is deliberately not
+ * a catalog row — so anything that needs a row (a view pointing at it, a
+ * place report scoped by name, an MCP read with no session behind it) needs
+ * the set published first, and says so by calling this.
+ */
+async function makePublishedSet(auth: { cookie: string; csrf: string }, over: Record<string, unknown> = {}) {
+  const slug = await makeSet(auth, over)
+  const published = await post(auth, `/api/working-sets/${slug}/publish`, {
+    purpose: 'What bears on siting',
+    whatItAnswers: 'Which parcels are clear enough to redevelop',
+    force: true,
+  })
+  expect(published.status).toBe(200)
+  return slug
 }
 
 describe('the working-set routes', () => {
@@ -258,7 +290,7 @@ describe('a set and the views that present it', () => {
 
   it('carries several views, and `?workingSet=` is the list of them', async () => {
     const auth = await login()
-    const slug = await makeSet(auth)
+    const slug = await makePublishedSet(auth)
     const framed = await saveView(auth, 'Memphis cluster', slug)
     const sorted = await saveView(auth, 'Memphis by distance', slug)
     await saveView(auth, 'Something else entirely')
@@ -304,7 +336,7 @@ describe('a set and the views that present it', () => {
 
   it('points an existing view at a set, and un-points it again', async () => {
     const auth = await login()
-    const slug = await makeSet(auth)
+    const slug = await makePublishedSet(auth)
     const adhoc = await saveView(auth, 'Just exploring')
 
     const pointed = await put(auth, `/api/views/${adhoc}/working-set`, { workingSet: slug })
@@ -318,7 +350,7 @@ describe('a set and the views that present it', () => {
 
   it('a pointer on something that is not a view is a 404', async () => {
     const auth = await login()
-    const slug = await makeSet(auth)
+    const slug = await makePublishedSet(auth)
     expect((await put(auth, `/api/views/memphis-sites/working-set`, { workingSet: slug })).status).toBe(404)
   })
 })
@@ -417,9 +449,10 @@ describe('the place report, scoped to a set', () => {
 
   it('refuses a set that names nothing yet, rather than answering "nothing found"', async () => {
     const auth = await login()
-    const made = await post(auth, '/api/working-sets', { name: 'Empty so far' })
-    expect(made.status).toBe(201)
-    const res = await post(auth, '/api/library/place/report', { geoid: '13121', workingSet: made.body.slug })
+    // Published, because a place report scoped by name asks the LIBRARY's
+    // sets — `workingSetMemberSlugs` has no reach into anybody's drafts.
+    const slug = await makePublishedSet(auth, { name: 'Empty so far', datasets: [], sites: null })
+    const res = await post(auth, '/api/library/place/report', { geoid: '13121', workingSet: slug })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('names no datasets yet')
   })
@@ -1535,7 +1568,9 @@ describe('changing a derived column (P10-5)', () => {
 describe('get_working_set (P10-2)', () => {
   it('says what the set holds, with the geometry of each layer', async () => {
     const auth = await login()
-    const slug = await makeSet(auth)
+    // Published: `get_working_set` with no session behind it reads the
+    // library's sets, not anybody's drafts (DP-B1).
+    const slug = await makePublishedSet(auth)
     const got = (await getWorkingSetTool({ slug })) as any
     expect(got.slug).toBe(slug)
     expect(got.datasets).toContain('epa-superfund-npl')
@@ -1552,7 +1587,7 @@ describe('get_working_set (P10-2)', () => {
 
   it('lists derived columns as metadata, never as values', async () => {
     const auth = await login()
-    const slug = await makeSet(auth)
+    const slug = await makePublishedSet(auth)
     const got = (await getWorkingSetTool({ slug })) as any
     expect(Array.isArray(got.derivedColumns)).toBe(true)
     // A proximity column over 190,000 rows must never ride in a tool result.
@@ -1564,5 +1599,360 @@ describe('get_working_set (P10-2)', () => {
 
   it('refuses a slug that names nothing, by name', async () => {
     await expect(getWorkingSetTool({ slug: 'not-a-set' })).rejects.toThrow(/not-a-set/)
+  })
+})
+
+/**
+ * DP-B1 — the lifecycle at the edge.
+ *
+ * What this block is judged on is the thing the whole ticket is for: a set
+ * somebody saves is **theirs**, not the team's, until they say otherwise. So
+ * the first test is that a create answers `draft`, the second is that a
+ * colleague cannot read it, and the rest is the eight moves between the three
+ * standings.
+ */
+describe('the set lifecycle (DP-B1)', () => {
+  const SAYS = {
+    purpose: 'What bears on siting in Memphis',
+    whatItAnswers: 'Which parcels are clear enough to redevelop',
+  }
+
+  it('creates a DRAFT, and says so, with a share link', async () => {
+    const auth = await login()
+    const res = await post(auth, '/api/working-sets', { name: 'Memphis sketch' })
+    expect(res.status).toBe(201)
+    expect(res.body.status).toBe('draft')
+    expect(res.body.shareKey).toMatch(/^[0-9a-f]{32}$/)
+    expect(res.body.shareHref).toBe(`/sets/${res.body.slug}?share=${res.body.shareKey}`)
+  })
+
+  it('shows the owner their draft and the team’s published sets, and a colleague only the published ones', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const published = await makePublishedSet(maria)
+    const draft = await makeSet(maria, { name: 'Memphis sketch' })
+
+    const mine = await get(maria, '/api/working-sets')
+    expect(mine.status).toBe(200)
+    expect(mine.body.sets.map((s: any) => s.slug).sort()).toEqual([draft, published].sort())
+    const row = mine.body.sets.find((s: any) => s.slug === draft)
+    expect(row.status).toBe('draft')
+    expect(row.owner).toBe('maria')
+    expect(row.updatedAt).toBeTruthy()
+    // The anchor is a member by definition, so the source plus `memphis-sites`.
+    expect(row.datasetCount).toBe(2)
+    // Nick, 2026-12-11: no combing and no expiry. A draft is kept as long as
+    // the person who saved it keeps it, so no row claims one is stale.
+    expect(row).not.toHaveProperty('stale')
+
+    const theirs = await get(sam, '/api/working-sets')
+    expect(theirs.body.sets.map((s: any) => s.slug)).toEqual([published])
+  })
+
+  it('filters the list by status, and refuses a status that is not one', async () => {
+    const auth = await login()
+    const published = await makePublishedSet(auth)
+    const draft = await makeSet(auth, { name: 'Memphis sketch' })
+    expect((await get(auth, '/api/working-sets?status=draft')).body.sets.map((s: any) => s.slug)).toEqual([draft])
+    expect((await get(auth, '/api/working-sets?status=published')).body.sets.map((s: any) => s.slug)).toEqual([
+      published,
+    ])
+    const bad = await get(auth, '/api/working-sets?status=whenever')
+    expect(bad.status).toBe(400)
+    expect(bad.body.error).toContain('draft, published, archived')
+  })
+
+  it('reads a draft back for its owner, for a share link, and for nobody else', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const slug = await makeSet(maria, { name: 'Memphis sketch' })
+    const detail = await get(maria, `/api/working-sets/${slug}`)
+    expect(detail.status).toBe(200)
+    expect(detail.body.status).toBe('draft')
+    const key = detail.body.shareKey
+    expect(key).toMatch(/^[0-9a-f]{32}$/)
+
+    expect((await get(sam, `/api/working-sets/${slug}`)).status).toBe(404)
+    expect((await get(sam, `/api/working-sets/${slug}?share=${key}`)).status).toBe(200)
+    expect(
+      (await request(app).get(`/api/working-sets/${slug}`).set('Cookie', sam.cookie).set('X-Share-Key', key)).status,
+    ).toBe(200)
+    expect((await get(sam, `/api/working-sets/${slug}?share=${key.slice(0, 31)}0`)).status).toBe(404)
+    // A reader on the link does not get handed the key to pass on.
+    expect((await get(sam, `/api/working-sets/${slug}?share=${key}`)).body.shareKey).toBeUndefined()
+  })
+
+  it('keeps a draft’s columns, composite and edit working for its owner', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const slug = await makeSet(maria, { name: 'Memphis sketch' })
+    expect((await get(maria, `/api/working-sets/${slug}/columns`)).status).toBe(200)
+    expect((await get(maria, `/api/working-sets/${slug}/proximity`)).status).toBe(200)
+    expect((await get(maria, `/api/working-sets/${slug}/composite`)).status).toBe(200)
+    expect((await put(maria, `/api/working-sets/${slug}`, { purpose: 'Edited' })).status).toBe(200)
+    // And none of them for a colleague.
+    expect((await get(sam, `/api/working-sets/${slug}/columns`)).status).toBe(404)
+    expect((await put(sam, `/api/working-sets/${slug}`, { purpose: 'Nope' })).status).toBe(404)
+  })
+
+  it('refuses to publish without a purpose and without what it answers', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { name: 'Memphis sketch', purpose: '' })
+    const noPurpose = await post(auth, `/api/working-sets/${slug}/publish`, { whatItAnswers: 'x' })
+    expect(noPurpose.status).toBe(400)
+    expect(noPurpose.body.error).toContain('what this set is for')
+    const noAnswers = await post(auth, `/api/working-sets/${slug}/publish`, { purpose: 'x' })
+    expect(noAnswers.status).toBe(400)
+    expect(noAnswers.body.error).toContain('what questions this set answers')
+    // Still a draft.
+    expect((await get(auth, `/api/working-sets/${slug}`)).body.status).toBe('draft')
+  })
+
+  it('publishes, and the set turns up in the library for everybody', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const slug = await makeSet(maria, { name: 'Memphis sketch' })
+    const done = await post(maria, `/api/working-sets/${slug}/publish`, SAYS)
+    expect(done.status).toBe(200)
+    expect(done.body.status).toBe('published')
+    expect(done.body.whatItAnswers).toBe(SAYS.whatItAnswers)
+    expect((await get(sam, '/api/working-sets')).body.sets.map((s: any) => s.slug)).toEqual([slug])
+    const rows = await libraryQuery(`SELECT target FROM library_audit WHERE action = 'workingset.publish'`)
+    expect(rows.rows.map((r: any) => r.target)).toEqual([slug])
+  })
+
+  it('refuses a duplicate with the slug of the set that already holds it, unless forced', async () => {
+    const auth = await login()
+    const first = await makePublishedSet(auth, { name: 'Infrastructure access' })
+    const twin = await makeSet(auth, { name: 'Infrastructure access rebuilt' })
+    const clash = await post(auth, `/api/working-sets/${twin}/publish`, SAYS)
+    expect(clash.status).toBe(409)
+    expect(clash.body.workingSet).toBe(first)
+    expect(clash.body.error).toContain('already holds exactly these')
+    const forced = await post(auth, `/api/working-sets/${twin}/publish`, { ...SAYS, force: true })
+    expect(forced.status).toBe(200)
+  })
+
+  it('unpublishes back to a draft, out of the team’s list, with a new share link', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const slug = await makePublishedSet(maria)
+    const back = await post(maria, `/api/working-sets/${slug}/unpublish`, {})
+    expect(back.status).toBe(200)
+    expect(back.body.status).toBe('draft')
+    expect(back.body.shareKey).toMatch(/^[0-9a-f]{32}$/)
+    expect((await get(sam, '/api/working-sets')).body.sets).toEqual([])
+    expect((await get(maria, `/api/working-sets/${slug}`)).body.status).toBe('draft')
+  })
+
+  it('lets an admin unpublish somebody else’s set, and not a colleague', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const ada = await login('ada')
+    const slug = await makePublishedSet(maria)
+    expect((await post(sam, `/api/working-sets/${slug}/unpublish`, {})).status).toBe(403)
+    expect((await post(ada, `/api/working-sets/${slug}/unpublish`, {})).status).toBe(200)
+  })
+
+  it('archives out of the lists, keeps the link working, and restores', async () => {
+    const auth = await login()
+    const slug = await makePublishedSet(auth)
+    expect((await post(auth, `/api/working-sets/${slug}/archive`, {})).status).toBe(200)
+    expect((await get(auth, '/api/working-sets')).body.sets).toEqual([])
+    // The link still works — archiving puts a set away, it does not break
+    // what points at it.
+    const still = await get(auth, `/api/working-sets/${slug}`)
+    expect(still.status).toBe(200)
+    expect(still.body.status).toBe('archived')
+    expect((await get(auth, '/api/working-sets?status=archived')).body.sets.map((s: any) => s.slug)).toEqual([slug])
+
+    expect((await post(auth, `/api/working-sets/${slug}/restore`, {})).status).toBe(200)
+    expect((await get(auth, '/api/working-sets')).body.sets.map((s: any) => s.slug)).toEqual([slug])
+  })
+
+  it('refuses to archive a draft, and to restore what is not archived', async () => {
+    const auth = await login()
+    const draft = await makeSet(auth, { name: 'Memphis sketch' })
+    expect((await post(auth, `/api/working-sets/${draft}/archive`, {})).status).toBe(409)
+    const published = await makePublishedSet(auth, { name: 'Another one' })
+    expect((await post(auth, `/api/working-sets/${published}/restore`, {})).status).toBe(409)
+  })
+
+  it('deletes a draft with an undo, and brings it back', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { name: 'Memphis sketch' })
+    const gone = await del(auth, `/api/working-sets/${slug}`)
+    expect(gone.status).toBe(200)
+    expect(gone.body.deleted).toBe(true)
+    expect(gone.body.undo).toBe(`/api/working-sets/${slug}/undelete`)
+    expect(gone.body.undoDays).toBe(1)
+    expect((await get(auth, `/api/working-sets/${slug}`)).status).toBe(404)
+
+    const back = await post(auth, gone.body.undo, {})
+    expect(back.status).toBe(200)
+    expect(back.body.status).toBe('draft')
+    expect((await get(auth, `/api/working-sets/${slug}`)).status).toBe(200)
+  })
+
+  it('never deletes a published set — it says to archive it', async () => {
+    const auth = await login()
+    const slug = await makePublishedSet(auth)
+    const res = await del(auth, `/api/working-sets/${slug}`)
+    expect(res.status).toBe(409)
+    expect(res.body.error).toContain('archive it instead')
+    expect((await get(auth, `/api/working-sets/${slug}`)).status).toBe(200)
+  })
+
+  it('is not a colleague’s draft to delete', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const slug = await makeSet(maria, { name: 'Memphis sketch' })
+    expect((await del(sam, `/api/working-sets/${slug}`)).status).toBe(404)
+    expect((await get(maria, `/api/working-sets/${slug}`)).status).toBe(200)
+  })
+
+  it('needs a session and a CSRF token for every move', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { name: 'Memphis sketch' })
+    for (const path of ['publish', 'unpublish', 'archive', 'restore', 'undelete']) {
+      expect((await request(app).post(`/api/working-sets/${slug}/${path}`).send({})).status).toBe(401)
+      expect(
+        (await request(app).post(`/api/working-sets/${slug}/${path}`).set('Cookie', auth.cookie).send({})).status,
+      ).toBe(403)
+    }
+    expect((await request(app).delete(`/api/working-sets/${slug}`)).status).toBe(401)
+    expect((await request(app).delete(`/api/working-sets/${slug}`).set('Cookie', auth.cookie)).status).toBe(403)
+  })
+})
+
+/**
+ * DP-A1 — the layer list follows the member list, through the route.
+ *
+ * The page's Add/Remove calls `PUT /api/working-sets/:slug` with `datasets`
+ * and nothing else, so this is the shape the set page actually sends.
+ */
+describe('adoption through the edit route (DP-A1)', () => {
+  beforeEach(async () => {
+    fake.seed('library/datasets/broadband/b.csv', 'GEOID,pct\n47157,88.2\n')
+    fake.seed(
+      'library/datasets/broadband/meta.json',
+      JSON.stringify({
+        title: 'Broadband availability',
+        status: 'published',
+        category: 'infrastructure',
+        layer: { geometry: 'county', geoKey: 'GEOID', valueKey: 'pct', name: 'Fixed broadband' },
+      }),
+    )
+    fake.seed('library/datasets/water/w.csv', 'GEOID,viol\n47157,3\n')
+    fake.seed(
+      'library/datasets/water/meta.json',
+      JSON.stringify({
+        title: 'Drinking water quality',
+        status: 'published',
+        category: 'environment',
+        layer: { geometry: 'county', geoKey: 'GEOID', valueKey: 'viol', name: 'Water violations' },
+      }),
+    )
+    await reindexCatalog()
+  })
+
+  it('adopts on add and lets go on remove, and reports both', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { name: 'Infrastructure access', datasets: ['broadband'], sites: null })
+    expect((await get(auth, `/api/working-sets/${slug}`)).body.layers).toEqual(['internal-broadband'])
+
+    const added = await put(auth, `/api/working-sets/${slug}`, { datasets: ['broadband', 'water'] })
+    expect(added.status).toBe(200)
+    expect(added.body.adoptedLayers).toEqual(['internal-water'])
+    expect(added.body.layers).toEqual(['internal-broadband', 'internal-water'])
+
+    const removed = await put(auth, `/api/working-sets/${slug}`, { datasets: ['water'] })
+    expect(removed.body.removedLayers).toEqual(['internal-broadband'])
+    expect(removed.body.layers).toEqual(['internal-water'])
+
+    const rows = await libraryQuery(`SELECT detail FROM library_audit WHERE action = 'workingset.update' ORDER BY id`)
+    expect(rows.rows[0].detail.adoptedLayers).toEqual(['internal-water'])
+    expect(rows.rows[1].detail.removedLayers).toEqual(['internal-broadband'])
+  })
+
+  it('leaves an explicit layer list exactly as sent', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { name: 'Infrastructure access', datasets: ['broadband'], sites: null })
+    const res = await put(auth, `/api/working-sets/${slug}`, {
+      datasets: ['broadband', 'water'],
+      layers: ['combined_scores_v2'],
+    })
+    expect(res.body.layers).toEqual(['combined_scores_v2'])
+    expect(res.body.adoptedLayers).toEqual([])
+  })
+})
+
+/**
+ * DP-B8 — the read side of the lifecycle, as the chat sees it.
+ *
+ * `search_library` cannot find a draft however it is asked: being outside the
+ * catalog is what makes a draft private. So these two are the only reads that
+ * can answer "what have I got", and they have to be scoped to the caller or
+ * the privacy is nominal.
+ */
+describe('the chat reads the lifecycle (DP-B8)', () => {
+  const MARIA = { user: { id: 1, username: 'maria', role: 'internal' as const }, via: 'chat' }
+  const SAM = { user: { id: 2, username: 'sam', role: 'internal' as const }, via: 'chat' }
+
+  it('lists published sets plus the caller’s own drafts, each with its status', async () => {
+    const auth = await login()
+    const published = await makePublishedSet(auth, { name: 'Published one' })
+    const draft = await makeSet(auth, { name: 'My sketch' })
+
+    const mine = (await listWorkingSetsTool({}, MARIA as never)) as any
+    expect(mine.sets.map((s: any) => s.slug).sort()).toEqual([draft, published].sort())
+    expect(mine.sets.find((s: any) => s.slug === draft).status).toBe('draft')
+    expect(mine.sets.find((s: any) => s.slug === published).status).toBe('published')
+    expect(mine.count).toBe(2)
+    // Counts, not member lists: a set of eleven cannot list them in a row.
+    expect(mine.sets[0].datasets).toEqual(expect.any(Number))
+
+    const theirs = (await listWorkingSetsTool({}, SAM as never)) as any
+    expect(theirs.sets.map((s: any) => s.slug)).toEqual([published])
+  })
+
+  it('filters by status, and refuses one that is not a status', async () => {
+    const auth = await login()
+    const published = await makePublishedSet(auth, { name: 'Published one' })
+    const draft = await makeSet(auth, { name: 'My sketch' })
+    expect(((await listWorkingSetsTool({ status: 'draft' }, MARIA as never)) as any).sets.map((s: any) => s.slug))
+      .toEqual([draft])
+    expect(
+      ((await listWorkingSetsTool({ status: 'published' }, MARIA as never)) as any).sets.map((s: any) => s.slug),
+    ).toEqual([published])
+    await expect(listWorkingSetsTool({ status: 'whenever' }, MARIA as never)).rejects.toThrow(/draft, published/)
+  })
+
+  it('leaves archived sets out unless asked for', async () => {
+    const auth = await login()
+    const slug = await makePublishedSet(auth)
+    await post(auth, `/api/working-sets/${slug}/archive`, {})
+    expect(((await listWorkingSetsTool({}, MARIA as never)) as any).sets).toEqual([])
+    expect(
+      ((await listWorkingSetsTool({ status: 'archived' }, MARIA as never)) as any).sets.map((s: any) => s.slug),
+    ).toEqual([slug])
+  })
+
+  it('reads a draft back for its owner, says it is one, and not for anybody else', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth, { name: 'My sketch' })
+    const got = (await getWorkingSetTool({ slug }, MARIA as never)) as any
+    expect(got.status).toBe('draft')
+    expect(got.note).toMatch(/DRAFT/)
+    await expect(getWorkingSetTool({ slug }, SAM as never)).rejects.toThrow(/No working set/)
+  })
+
+  it('says a published set is published, with no draft note', async () => {
+    const auth = await login()
+    const slug = await makePublishedSet(auth)
+    const got = (await getWorkingSetTool({ slug }, SAM as never)) as any
+    expect(got.status).toBe('published')
+    expect(got.note).toBeUndefined()
+    expect(got.whatItAnswers).toBeTruthy()
   })
 })

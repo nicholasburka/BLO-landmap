@@ -17,6 +17,7 @@ import {
 import { DATASET_STATUSES, NOTE_STATUSES, reindexCatalog } from '../services/libraryCatalog.js'
 import type { ReindexRun } from '../services/reindexRun.js'
 import { isDerivedKey } from '../services/textExtract.js'
+import { isDraftKey } from '../services/workingSetMeta.js'
 import { parseGeocodeArgs, runGeocode } from './geocode.js'
 import { fetchLink } from './fetchLink.js'
 import { printCoverageTable, printOrganizationTable, printRetagTable, printShapeTable, retagLibrary } from './retag.js'
@@ -94,20 +95,32 @@ function isLocalWorkingFile(key: string): boolean {
 async function listLocal(localDir: string): Promise<string[]> {
   const out: string[] = []
   await walkLocal(join(localDir, 'library'), localDir, out)
-  return out.filter(key => !isLocalWorkingFile(key)).sort()
+  // `library/drafts/` is excluded on BOTH sides (DP-B1). A pull never
+  // downloads one, so a local drafts tree can only be a leftover or a
+  // hand-made folder — and pushing it would publish somebody's unfinished
+  // work into the host's drafts tree under whatever user id the path says.
+  return out.filter(key => !isLocalWorkingFile(key) && !isDraftKey(key)).sort()
 }
 
 /**
  * The bucket as this CLI sees it: everything except `library/derived/`, the
- * text the server pulls out of documents (P5-46).
+ * text the server pulls out of documents (P5-46), and `library/drafts/`,
+ * somebody's unpublished working sets (DP-B1).
  *
  * Derived text is a by-product the server rebuilds on demand, not library
  * content. Mirroring it would bloat every dev's folder with machine-written
  * JSON nobody edits — and, worse, a `push --delete` from a folder pulled
  * before those files existed would delete them all as strays.
+ *
+ * A DRAFT is excluded for the second of those reasons above all. It is one
+ * person's work in progress, it changes while they are using the product, and
+ * a `push --delete` from any dev's folder would delete every draft on the
+ * host as a stray. It is also simply not library content: no catalog row, no
+ * reindex, nothing to pull. `pull` and `push` both read this, so both ignore
+ * drafts, and neither reports one as a stray.
  */
 async function listRemote(): Promise<{ key: string; size: number }[]> {
-  return (await listFiles('library/')).filter(file => !isDerivedKey(file.key))
+  return (await listFiles('library/')).filter(file => !isDerivedKey(file.key) && !isDraftKey(file.key))
 }
 
 /** Manifest sanity warnings (push): files are the truth, so problems warn
