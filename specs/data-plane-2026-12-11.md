@@ -101,6 +101,20 @@ blank is not zero; Go / Show / Write control grammar.
 - **DP-D3 The county rail in the pane** (if not finished in DP-A4).
 - **DP-D4 A place report reopens the pane with the score it came from.**
 
+## Phase A shipped 2026-12-11
+
+f7ead19 (set page), cb16eae (finder and dataset page), f73ce2d (lifecycle
+backend and chat tools), a0cd644 (public map). Browser pass on the loop: a
+finder card lands on the table and the back link keeps `?q=`; the county
+drawer opens with the index value, Place report and Show on map; CSV and
+column controls are on the Counties tab; Remove asks first; the `~per_10k`
+deep link restores both layers; `?set=` restores the whole set; "Copy link
+to this map" is in the Lens. Deviations: the set uses an in-flow
+`SetCountyDrawer` rather than the public map's fixed `CountyRail` (DW-6 /
+DP-D3 stays open); "Add this county" to a set is deferred — a set has no
+places list yet; `WorkingSetWorkspace`'s `/?set=` link still carries no
+`from=`.
+
 ## Tracks for phase A (2026-12-11), by file ownership
 
 1. Server + chat: DP-A1 (server half), DP-A8, DP-B1, DP-B8 — libraryWorkingSets,
