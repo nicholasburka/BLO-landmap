@@ -125,6 +125,20 @@ an unreadable set with 409 so a 404 still means "no route in this build";
 panes write a scratch but do not restore one (a pane is opened on something).
 Needs `railway up`: profile routes, lifecycle routes, chat tools.
 
+## Phase C shipped 2026-12-11
+
+8bec47f (topic on every held layer; `list_layers` filters by it), 7bea60b
+(an Infrastructure topic; energy pressure and broadband retagged and pushed),
+36a59df (finder: "18 mention water · 6 are about it", Relevance order, the
+archive at a glance), 10ebcba (LayerBrowser in the public map's Layers tab,
+the pane, the set page's Add and the New working set picker; public
+categories on the taxonomy's labels; saved views out of every layer list; a
+Not filed group last). Deviations: topic rides `BrowserLayer`, not
+`RowLayer`; the New working set picker lives in `ExploreMapPane`; a geometry
+facet exists in the finder's URL and the spread's cells but has no chip row
+yet; the spread counts everything that draws, public layers included, so a
+cell's count equals what clicking it shows.
+
 ## Tracks for phase A (2026-12-11), by file ownership
 
 1. Server + chat: DP-A1 (server half), DP-A8, DP-B1, DP-B8 — libraryWorkingSets,
