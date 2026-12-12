@@ -93,6 +93,22 @@ export interface InternalLayerManifestEntry {
    *  reason `width` is — an older manifest still reads as a dataset — and an
    *  OPEN string, because this bundle can meet a newer server. */
   origin?: string
+  /**
+   * DP-C1: what this layer is ABOUT — one taxonomy topic id.
+   *
+   * The server folds it off the dataset's own category and tags by the
+   * finder's rule; a measure and a roll-up inherit their parent's, and a
+   * working-set composite carries `composite`. `null` means nobody has said,
+   * which is a fact and not a defect (P6-19) — the layer browser then falls
+   * back to its dataset's topic and, failing that, files it as unfiled.
+   *
+   * An OPEN string rather than a union of the fourteen ids, for the same
+   * reason `origin` is one: this bundle can meet a newer server, and a topic
+   * it has never heard of must leave the layer readable. Optional for the
+   * same reason `width` is — a manifest a browser is holding from before the
+   * field existed is still a manifest this reads.
+   */
+  topic?: string | null
 }
 
 /**
@@ -126,6 +142,10 @@ export interface InternalFeatureLayer {
    */
   year?: number | string
   dates?: DataDates
+  /** DP-C1: the taxonomy topic this overlay files under — carried straight
+   *  off the manifest entry, because a drawn layer never enters the registry
+   *  and so has no other way to reach the layer browser's groups. */
+  topic?: string | null
 }
 
 export interface PointFeature {
@@ -229,6 +249,8 @@ export function featureLayersFrom(manifest: InternalLayerManifestEntry[]): Inter
       // enters the registry, so it has to travel on the layer itself.
       year: e.year,
       dates: e.dates,
+      // DP-C1: so the layer browser can file a drawn layer under its subject.
+      topic: e.topic ?? null,
     }))
 }
 
@@ -542,6 +564,11 @@ export function toLayerDefinition(entry: InternalLayerManifestEntry): LayerDefin
     // composite — see `InternalLayerManifestEntry.parent`/`.origin`.
     parent: entry.parent,
     origin: entry.origin,
+    // DP-C1: the topic travels to the registry for exactly the reason
+    // `parent` and `origin` do — the layer browser is handed definitions, not
+    // manifest entries, and the one word that says what a layer is ABOUT
+    // must not be the one thing registration drops.
+    topic: entry.topic ?? null,
   }
 }
 

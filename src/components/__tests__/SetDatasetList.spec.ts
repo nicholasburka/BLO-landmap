@@ -37,10 +37,32 @@ import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import MapPane from '@/components/MapPane.vue'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 
+beforeEach(() => {
+  // DP-C2: the browser remembers which groups a reader opened, per surface
+  // and per session — and a test is a session.
+  window.sessionStorage.clear()
+})
+
 const mockedSchema = vi.mocked(fetchDatasetSchema)
 const mockedRows = vi.mocked(fetchDatasetRows)
 const mockedCatalog = vi.mocked(fetchCatalog)
 const mockedUpdate = vi.mocked(updateWorkingSet)
+
+/**
+ * DP-C3: the Add picker is `LayerBrowser` in pick mode, so adding a dataset
+ * is "open its subject, press Add on its row" rather than "choose from a
+ * `<select>` of every title in the library, then press a second button".
+ */
+async function pickOpen(w: ReturnType<typeof mount>): Promise<void> {
+  for (const head of w.findAll('[data-testid="layer-browser-group"]')) {
+    if (head.attributes('aria-expanded') === 'false') await head.trigger('click')
+  }
+}
+
+async function pick(w: ReturnType<typeof mount>, slug: string): Promise<void> {
+  await pickOpen(w)
+  await w.get(`[data-testid="layer-browser-pick-${slug}"]`).trigger('click')
+}
 
 const MEMBERS: WorkingSetMember[] = [
   { slug: 'memphis-sites', kind: 'dataset', title: 'Memphis candidate sites', status: 'published' },
@@ -142,14 +164,13 @@ describe('the list', () => {
 
   it('adds a dataset by sending the whole membership', async () => {
     mockedCatalog.mockResolvedValue([
-      { slug: 'new-dataset', kind: 'dataset', title: 'New dataset' } as never,
+      { slug: 'new-dataset', kind: 'dataset', title: 'New dataset', category: 'water', tags: [] } as never,
     ])
     mockedUpdate.mockResolvedValue(undefined as never)
     const w = await mountList()
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
-    await w.get('[data-testid="dataset-add-pick"]').setValue('new-dataset')
-    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await pick(w, 'new-dataset')
     await flushPromises()
     expect(mockedUpdate).toHaveBeenCalledWith('memphis-redevelopment', {
       datasets: ['memphis-sites', 'epa-superfund-npl', 'new-dataset'],
@@ -181,13 +202,14 @@ describe('the list', () => {
  */
 describe('saying what a change did, and taking one back (DP-A1, DP-A2)', () => {
   it('names the dataset and its layer after an add', async () => {
-    mockedCatalog.mockResolvedValue([{ slug: 'drinking-water', kind: 'dataset', title: 'Drinking water' } as never])
+    mockedCatalog.mockResolvedValue([
+      { slug: 'drinking-water', kind: 'dataset', title: 'Drinking water', category: 'water', tags: [] } as never,
+    ])
     mockedUpdate.mockResolvedValue(update({ adoptedLayers: ['internal-drinking-water'] }))
     const w = await mountList()
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
-    await w.get('[data-testid="dataset-add-pick"]').setValue('drinking-water')
-    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await pick(w, 'drinking-water')
     await flushPromises()
     expect(w.get('[data-testid="dataset-feedback"]').text()).toContain(
       'Added Drinking water · its layer is on the map',
@@ -195,27 +217,29 @@ describe('saying what a change did, and taking one back (DP-A1, DP-A2)', () => {
   })
 
   it('counts the layers when a dataset brought more than one', async () => {
-    mockedCatalog.mockResolvedValue([{ slug: 'drinking-water', kind: 'dataset', title: 'Drinking water' } as never])
+    mockedCatalog.mockResolvedValue([
+      { slug: 'drinking-water', kind: 'dataset', title: 'Drinking water', category: 'water', tags: [] } as never,
+    ])
     mockedUpdate.mockResolvedValue(update({ adoptedLayers: ['internal-a', 'internal-b'] }))
     const w = await mountList()
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
-    await w.get('[data-testid="dataset-add-pick"]').setValue('drinking-water')
-    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await pick(w, 'drinking-water')
     await flushPromises()
     expect(w.get('[data-testid="dataset-feedback"]').text()).toContain('its 2 layers are on the map')
   })
 
   it('claims nothing about layers when the server said nothing about them', async () => {
-    mockedCatalog.mockResolvedValue([{ slug: 'drinking-water', kind: 'dataset', title: 'Drinking water' } as never])
+    mockedCatalog.mockResolvedValue([
+      { slug: 'drinking-water', kind: 'dataset', title: 'Drinking water', category: 'water', tags: [] } as never,
+    ])
     // A summary from before adoption. "its layer is on the map" about a
     // dataset that draws nothing would be a lie the reader cannot check.
     mockedUpdate.mockResolvedValue(update())
     const w = await mountList()
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
-    await w.get('[data-testid="dataset-add-pick"]').setValue('drinking-water')
-    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await pick(w, 'drinking-water')
     await flushPromises()
     expect(w.get('[data-testid="dataset-feedback"]').text().trim()).toBe('Added Drinking water')
   })
@@ -353,5 +377,79 @@ describe('handing the host’s pane to the dataset it opens (MW-2)', () => {
     const w = await openDataset({ canOpen: ref(false), open: hostOpen })
     const link = w.get('[data-testid="show-on-map"]')
     expect(link.element.tagName).toBe('A')
+  })
+})
+
+/**
+ * DP-C3 placement 3: the Add picker.
+ *
+ * It was a bare `<select>` of every dataset title the library holds, in one
+ * alphabetical run — no subject, no shape, no vintage, and nothing about a
+ * dataset but its name. It is the same browser the map and the pane use now,
+ * in pick mode, fed from the catalog (a set can hold a dataset that draws
+ * nothing, so the manifest is the wrong source here).
+ */
+describe('the Add picker is the one layer browser (DP-C3)', () => {
+  const CATALOG = [
+    { slug: 'drinking-water', kind: 'dataset', title: 'Drinking water', category: 'water', tags: [], shape: 'statistics', shapeLabel: 'Statistics by county or tract', organizationLabel: 'US EPA', dates: { covers: '2024' } },
+    { slug: 'orchards', kind: 'dataset', title: 'Orchards', category: 'research', tags: ['farming'], shape: 'points', shapeLabel: 'Sites and points' },
+    { slug: 'unfiled-table', kind: 'dataset', title: 'An unfiled table' },
+  ] as never[]
+
+  async function openPicker() {
+    mockedCatalog.mockResolvedValue(CATALOG)
+    const w = await mountList()
+    await w.get('[data-testid="dataset-add-open"]').trigger('click')
+    await flushPromises()
+    return w
+  }
+
+  it('offers no `<select>` at all', async () => {
+    const w = await openPicker()
+    expect(w.find('[data-testid="dataset-add-pick"]').exists()).toBe(false)
+    expect(w.find('select').exists()).toBe(false)
+    expect(w.find('[data-testid="dataset-add-browser"]').exists()).toBe(true)
+  })
+
+  it('files each dataset by its own category and tags, in taxonomy order', async () => {
+    const w = await openPicker()
+    // `research` is a PURPOSE, not a topic — so Orchards files under the
+    // first of its tags that is one, which is the finder's own rule.
+    expect(w.findAll('.lb-group-name').map(el => el.text())).toEqual([
+      'Water',
+      'Agriculture and food',
+      'Not filed',
+    ])
+  })
+
+  it('says what each dataset is — its shape, its vintage and its publisher', async () => {
+    const w = await openPicker()
+    await pickOpen(w)
+    const row = w.findAll('[data-testid="layer-browser-row"]').find(r => r.text().includes('Drinking water'))!
+    expect(row.get('.layer-row-shape').text()).toBe('county')
+    expect(row.get('[data-testid="layer-row-when"]').text()).toBe('Data from 2024')
+    await row.get('[data-testid="layer-row-details"]').trigger('click')
+    expect(row.get('[data-testid="layer-row-source"]').text()).toBe('US EPA')
+  })
+
+  it('finds a dataset by name without scrolling the library', async () => {
+    const w = await openPicker()
+    await w.get('[data-testid="layer-browser-search"]').setValue('orchard')
+    expect(w.findAll('.lb-group-name').map(el => el.text())).toEqual(['Agriculture and food'])
+    expect(w.findAll('[data-testid="layer-browser-row"]')).toHaveLength(1)
+  })
+
+  it('offers nothing to add when the set already holds everything', async () => {
+    mockedCatalog.mockResolvedValue([
+      { slug: 'memphis-sites', kind: 'dataset', title: 'Memphis candidate sites' },
+      { slug: 'epa-superfund-npl', kind: 'source', title: 'EPA Superfund NPL sites' },
+    ] as never[])
+    const w = await mountList()
+    await w.get('[data-testid="dataset-add-open"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="dataset-add-exhausted"]').text()).toContain(
+      'already holds every dataset',
+    )
+    expect(w.find('[data-testid="dataset-add-browser"]').exists()).toBe(false)
   })
 })

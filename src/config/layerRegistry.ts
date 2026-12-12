@@ -104,6 +104,19 @@ export interface LayerDefinition {
    *  word it has never heard of must leave the layer readable rather than
    *  widen a union here on every release. */
   origin?: string
+  /**
+   * DP-C1: the taxonomy topic id this layer files under in the one layer
+   * browser, when something other than this file decided it.
+   *
+   * Absent on every definition below, and deliberately: a public layer's
+   * `category` above IS a topic id (`LayerCategory`'s members are members of
+   * `TOPICS`, which is what `layerCategory` declares), so the browser reads
+   * the category it already has and this file gains no second copy of the
+   * same fact. It is set only by `toLayerDefinition`, off an internal
+   * manifest entry's own `topic` — the one thing registration would
+   * otherwise drop, because `category` there is always `'internal'`.
+   */
+  topic?: string | null
 }
 
 // ============= Formatters =============

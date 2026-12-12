@@ -129,23 +129,28 @@
         </button>
       </p>
 
-      <p v-if="adding" class="add-panel" data-testid="dataset-add-panel">
+      <!-- DP-C3 placement 3: the same browser the map and the pane use, in
+           pick mode. This was a bare `<select>` of 200-odd titles in one
+           alphabetical run — no subject, no shape, no vintage, and nothing
+           about a dataset but its name. -->
+      <div v-if="adding" class="add-panel" data-testid="dataset-add-panel">
         <span v-if="choicesLoading" class="blo-type-meta">Reading the library…</span>
-        <template v-else>
-          <select v-model="pick" class="blo-select" aria-label="A dataset to add" data-testid="dataset-add-pick">
-            <option value="">Choose a dataset…</option>
-            <option v-for="entry in available" :key="entry.slug" :value="entry.slug">{{ entry.title }}</option>
-          </select>
-          <button
-            type="button"
-            class="blo-act blo-act--write"
-            :disabled="!pick || !!saving"
-            data-testid="dataset-add"
-            @click="addPicked"
-          >{{ saving ? 'Adding…' : 'Add it' }}</button>
-          <span v-if="!available.length" class="blo-type-meta">This set already holds every dataset the library has.</span>
-        </template>
-      </p>
+        <span v-else-if="!available.length" class="blo-type-meta" data-testid="dataset-add-exhausted">
+          This set already holds every dataset the library has.
+        </span>
+        <LayerBrowser
+          v-else
+          surface="set-add"
+          density="full"
+          search-label="Search the library"
+          :pick-label="saving ? 'Adding…' : 'Add it'"
+          mode="pick"
+          :can-add="false"
+          :layers="addRows"
+          data-testid="dataset-add-browser"
+          @pick="addPicked"
+        />
+      </div>
 
       <p v-if="changeError" class="state-note error" data-testid="dataset-change-error">{{ changeError }}</p>
     </template>
@@ -187,9 +192,13 @@ import { reportedLayers, updateWorkingSet, type WorkingSetUpdate } from '@/lib/w
 import { fetchCatalog, type CatalogEntry } from '@/lib/libraryCatalog'
 import { friendlyError } from '@/lib/errors'
 import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
+import LayerBrowser from '@/components/LayerBrowser.vue'
 import type { WorkingSetMember } from '@/lib/workingSets'
 import type { JoinedColumn } from '@/lib/countyJoin'
 import { SET_OPEN_KEY } from '@/lib/views'
+import { topicFor } from '@/config/taxonomy'
+import { rowDatesOf, type RowLayerKind } from '@/lib/layerRow'
+import type { BrowserLayer } from '@/lib/layerBrowser'
 
 const props = defineProps<{
   members: WorkingSetMember[]
@@ -239,7 +248,6 @@ const UNDO_BUSY = ' undo'
 const adding = ref(false)
 const choices = ref<CatalogEntry[]>([])
 const choicesLoading = ref(false)
-const pick = ref('')
 const saving = ref('')
 const changeError = ref('')
 
@@ -269,6 +277,54 @@ const available = computed(() => {
   const held = new Set(props.members.map(m => m.slug))
   return choices.value.filter(entry => !held.has(entry.slug))
 })
+
+/**
+ * P6-2's shapes in the geometry vocabulary the browser's chips speak.
+ *
+ * Only the three that ARE a geography translate. `areas` and `records` are
+ * real shapes and neither is County, Points, Lines or State — so they carry
+ * no geometry word rather than a plausible one, which is P6-19's rule and the
+ * reason the chips are built from what is present.
+ */
+const GEOMETRY_OF_SHAPE: Record<string, { geometry: string; kind: RowLayerKind }> = {
+  statistics: { geometry: 'county', kind: 'scored' },
+  points: { geometry: 'point', kind: 'point' },
+  lines: { geometry: 'line', kind: 'line' },
+}
+
+/**
+ * The library's addable datasets as browser rows (DP-C3).
+ *
+ * Fed from the CATALOG rather than from a map's manifest, because this picker
+ * adds a DATASET to a set and a set can hold one that draws nothing. Every
+ * field the browser groups, searches and chips on is already on a catalog
+ * row: `topicFor(category, tags)` is the same derivation the finder and the
+ * entry pages use, `dates` is the server's own fold, and `organizationLabel`
+ * is the publisher in a word.
+ *
+ * No measures nest here: a catalog row carries `measureCount` but not the
+ * measures themselves, and inventing names for them would be worse than
+ * letting the dataset stand for its own columns — which it does, since adding
+ * the dataset brings its whole layer block with it (DP-A1's adoption).
+ */
+const addRows = computed<BrowserLayer[]>(() =>
+  available.value.map(entry => {
+    const shape = entry.shape ? GEOMETRY_OF_SHAPE[entry.shape] : undefined
+    return {
+      row: {
+        id: entry.slug,
+        name: entry.title,
+        geometry: shape?.geometry,
+        ...rowDatesOf({ dates: entry.dates }),
+        source: entry.organizationLabel || entry.organization || '',
+        aboutHref: `/library/${entry.slug}`,
+        kind: shape?.kind ?? 'scored',
+      },
+      topic: topicFor(entry.category, entry.tags),
+      unit: entry.shapeLabel,
+    }
+  }),
+)
 
 async function openAdd(): Promise<void> {
   adding.value = !adding.value
@@ -331,9 +387,18 @@ function titleOf(slug: string): string {
   return props.members.find(m => m.slug === slug)?.title ?? choices.value.find(c => c.slug === slug)?.title ?? slug
 }
 
-async function addPicked(): Promise<void> {
-  const slug = pick.value
-  if (!slug) return
+/**
+ * DP-C3: a row was picked.
+ *
+ * `parent` first, because the browser's contract is that picking a MEASURE
+ * adds the measure and its dataset — and here the thing a set holds is the
+ * dataset, so a measure resolves to the row it is nested under. No measures
+ * are listed in this picker today (`addRows`), which makes the fallback the
+ * usual path and not a guess.
+ */
+async function addPicked(layer: BrowserLayer): Promise<void> {
+  const slug = layer.parent ?? layer.row.id
+  if (!slug || saving.value) return
   const title = titleOf(slug)
   const result = await replaceMembers([...held(), slug], slug)
   if (result) {
@@ -342,7 +407,6 @@ async function addPicked(): Promise<void> {
     forgetUndo()
     feedback.value = `Added ${title}${layerClause(reportedLayers(result, 'adoptedLayers'), 'on')}`
   }
-  pick.value = ''
   adding.value = false
 }
 
@@ -522,16 +586,13 @@ function close(): void {
 }
 
 .add-row,
+/* DP-C3: the panel is a column now, because what it holds is a browser and
+   not a `<select>` and a button on one line. */
 .add-panel {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
-}
-
-.add-panel select {
-  flex: 1 1 20rem;
   min-width: 0;
 }
 

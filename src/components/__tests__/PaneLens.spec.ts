@@ -10,10 +10,12 @@ vi.mock('@/lib/apiBase', () => ({
 
 import PaneLens from '../PaneLens.vue'
 import LensHeader from '../LensHeader.vue'
-import SetLayerList from '../SetLayerList.vue'
+import LayerBrowser from '../LayerBrowser.vue'
 import SaveAsSetControl from '../SaveAsSetControl.vue'
 import { useMapState, type MapState } from '@/composables/useMapState'
 import { featureLayersFrom, registerInternalLayers, unregisterInternalLayers, type InternalLayerManifestEntry } from '@/lib/internalLayers'
+import { PUBLIC_MAP_ROWS } from '@/lib/layerBrowser'
+import { LAYER_REGISTRY } from '@/config/layerRegistry'
 
 /**
  * MW-4. The pane's own Lens: what this map is showing, and what else the
@@ -48,6 +50,8 @@ const ENTRY: InternalLayerManifestEntry = {
   popupFields: ['address'],
   bbox: null,
   updatedAt: null,
+  // DP-C1: what the server now says every held layer is ABOUT.
+  topic: 'places',
 }
 
 const LINES: InternalLayerManifestEntry = {
@@ -57,6 +61,7 @@ const LINES: InternalLayerManifestEntry = {
   name: 'Transmission lines',
   geometry: 'line',
   color: '#2b6cb0',
+  topic: 'network',
 }
 
 const COUNTY: InternalLayerManifestEntry = {
@@ -69,12 +74,32 @@ const COUNTY: InternalLayerManifestEntry = {
   range: { min: 0, max: 100 },
   file: null,
   color: null,
+  topic: 'land',
 }
+
+/** Every topic group open, so a spec can see the rows. The browser opens
+ *  collapsed on purpose — that is DP-C2 — so this is the reader's first
+ *  press, once per heading. */
+async function openAllGroups(w: ReturnType<typeof mount>): Promise<void> {
+  for (const head of w.findAll('[data-testid="layer-browser-group"]')) {
+    if (head.attributes('aria-expanded') === 'false') await head.trigger('click')
+  }
+}
+
+/** The names the browser is listing, in the order it lists them. */
+function browsedNames(w: ReturnType<typeof mount>): string[] {
+  return w.findAll('.layer-row-name').map(el => el.text())
+}
+
+const groupLabels = (w: ReturnType<typeof mount>) => w.findAll('.lb-group-name').map(el => el.text())
 
 let state: MapState
 
 beforeEach(() => {
   state = useMapState()
+  // DP-C2: the browser remembers which groups a reader opened, per surface
+  // and per session — and a test is a session.
+  window.sessionStorage.clear()
 })
 
 afterEach(() => {
@@ -282,29 +307,56 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
 
-    const lists = w.findAllComponents(SetLayerList)
-    expect(lists[0].props('ids')).toEqual([
-      // County layers score; the drawn geometries follow.
+    const browser = w.findComponent(LayerBrowser)
+    expect(browser.props('layers').map((l: { row: { id: string } }) => l.row.id)).toEqual([
+      // County layers score; the drawn geometries follow; then the public
+      // map's own, which the taxonomy files beside them.
       'internal-target',
       'internal-sites',
       'internal-transmission',
+      ...PUBLIC_MAP_ROWS.map(r => r.id),
     ])
   })
 
-  // DW-1: the pane's library list is grouped — one row per dataset, its
-  // measures nested and collapsed; the public categories below it keep the
-  // flat list they always had.
-  it('groups the library list only — the public categories stay flat', async () => {
+  /**
+   * DP-C3: one browser where "The library" and a collapsed "Public layers"
+   * used to be two panels. A public layer is a row inside its own topic
+   * group, so a reader asking what we have on People gets one answer.
+   */
+  it('is one browser by subject, with the public layers inside their topic groups', async () => {
     withManifest([ENTRY, LINES, COUNTY])
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
-    await w.get('[data-testid="pane-lens-public-toggle"]').trigger('click')
 
-    const lists = w.findAllComponents(SetLayerList)
-    expect(lists[0].props('heading')).toBe('The library')
-    expect(lists[0].props('grouped')).toBe(true)
-    expect(lists[1].props('heading')).toBe('Public layers')
-    expect(lists[1].props('grouped')).toBeFalsy()
+    expect(w.findAllComponents(LayerBrowser)).toHaveLength(1)
+    expect(w.text()).not.toContain('The library')
+    expect(w.find('[data-testid="pane-lens-public-toggle"]').exists()).toBe(false)
+
+    // The library's own subjects and the public map's, under one set of
+    // headings in taxonomy order.
+    expect(groupLabels(w)).toEqual([
+      'People',
+      'Jobs and income',
+      'Housing',
+      'Equity',
+      'Getting to work',
+      'Health',
+      'Land',
+      'Places',
+      'Network',
+    ])
+
+    // And the toggle that narrows to the public map's fifteen, rather than a
+    // list of its own.
+    await w.get('[data-testid="layer-browser-public"]').trigger('click')
+    expect(groupLabels(w)).toEqual([
+      'People',
+      'Jobs and income',
+      'Housing',
+      'Equity',
+      'Getting to work',
+      'Health',
+    ])
   })
 
   it('nests a dataset\'s measure in the library list, collapsed until its disclosure is pressed', async () => {
@@ -319,45 +371,45 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
     withManifest([COUNTY, MEASURE])
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
+    // Land, because that is what the dataset says it is about.
+    const land = w.findAll('[data-testid="layer-browser-group"]').find(h => h.text().includes('Land'))!
+    await land.trigger('click')
 
-    const lists = w.findAllComponents(SetLayerList)
-    expect(lists[0].findAll('[data-testid="set-layer"]')).toHaveLength(1)
-    expect(lists[0].find('[data-testid="set-layer-measure-row"]').exists()).toBe(false)
-    const toggle = lists[0].get('[data-testid="set-layer-measures-toggle"]')
+    expect(w.findAll('[data-testid="layer-browser-row"]')).toHaveLength(1)
+    expect(w.find('[data-testid="layer-browser-measure"]').exists()).toBe(false)
+    const toggle = w.get('[data-testid="layer-browser-measures-internal-target"]')
     expect(toggle.text()).toBe('1 measure')
 
     await toggle.trigger('click')
-    expect(lists[0].get('[data-testid="set-layer-measure-row"]').text()).toContain('Label measure')
+    expect(w.get('[data-testid="layer-browser-measure"]').text()).toContain('Label measure')
   })
 
-  it('offers no library list at all to a session with no manifest', async () => {
+  it('names nothing of the library\'s to a session with no manifest', async () => {
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
     // No manifest, nothing of the library's to name — and emphatically not an
     // empty panel headed "The library", which would be an internal surface
     // drawn for somebody who has none.
-    expect(w.findAllComponents(SetLayerList)).toHaveLength(0)
     expect(w.text()).not.toContain('The library')
+    await openAllGroups(w)
+    // The taxonomy's order, not the config arrays' — so compared as a set.
+    expect(browsedNames(w).sort()).toEqual(PUBLIC_MAP_ROWS.map(r => LAYER_REGISTRY[r.id].name).sort())
 
-    // The public map's own layers are still there to switch on.
-    await w.get('[data-testid="pane-lens-public-toggle"]').trigger('click')
-    const lists = w.findAllComponents(SetLayerList)
-    expect(lists).toHaveLength(1)
-    expect(lists[0].props('heading')).toBe('Public layers')
+    // And no "Public map" chip, because here every layer is one.
+    expect(w.find('[data-testid="layer-browser-public"]').exists()).toBe(false)
   })
 
-  it('keeps the public categories collapsed until they are asked for', async () => {
+  it('keeps every group collapsed until it is asked for, index excepted', async () => {
     withManifest([ENTRY])
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
-    expect(w.findAllComponents(SetLayerList)).toHaveLength(1)
+    expect(browsedNames(w)).toEqual([])
 
-    await w.get('[data-testid="pane-lens-public-toggle"]').trigger('click')
-    const lists = w.findAllComponents(SetLayerList)
-    expect(lists).toHaveLength(2)
-    expect(lists[1].props('ids')).toContain('pct_Black')
+    await openAllGroups(w)
+    expect(browsedNames(w)).toContain('Percent Black')
     // The index has its own switch above: one control per decision.
-    expect(lists[1].props('ids')).not.toContain('combined_scores_v2')
+    expect(w.find('[data-testid="layer-browser"] #combined_scores_v2').exists()).toBe(false)
+    expect(w.find('[data-testid="pane-lens-index"]').exists()).toBe(true)
   })
 
   it('switches the index on and off, choropleth and all', async () => {
@@ -398,6 +450,10 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
       // SaveAsSetControl's own button is the deliberate exception — it
       // writes a working set, which is the whole reason MW-5 mounts it here.
       if ((button.attributes('data-testid') ?? '').startsWith('save-as-set')) continue
+      // DP-C2: the browser's own chrome — a chip, a topic heading — is
+      // neither a Show nor a Write. It narrows a list in place, which is
+      // what a filter is, and it wears its own class to say so.
+      if (button.classes().some(c => c === 'lb-chip' || c === 'lb-group-head')) continue
       expect(button.classes()).toContain('blo-act')
       expect(button.classes()).not.toContain('blo-act--write')
     }
@@ -493,21 +549,24 @@ describe('PaneLens — a shaded state layer (2026-12-08)', () => {
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
 
-    const list = w.findAllComponents(SetLayerList)[0]
+    const browser = w.findComponent(LayerBrowser)
     // The shaded state layer and its measure are library layers; it is NOT
     // also an overlay, so the point layer is the only drawn one.
-    expect(list.props('ids')).toEqual([
-      'internal-supply-laws',
-      'internal-supply-laws~enacted',
-      'internal-sites',
-    ])
+    expect(
+      browser
+        .props('layers')
+        .map((l: { row: { id: string } }) => l.row.id)
+        .filter((id: string) => id.startsWith('internal-')),
+    ).toEqual(['internal-supply-laws', 'internal-supply-laws~enacted', 'internal-sites'])
+
+    await openAllGroups(w)
     // DW-1's nesting: the measure is behind its dataset's disclosure.
-    expect(list.text()).toContain('Projected homes')
-    expect(list.text()).toContain('1 measure')
-    expect(list.text()).not.toContain('Supply laws enacted')
+    expect(w.text()).toContain('Projected homes')
+    expect(w.text()).toContain('1 measure')
+    expect(w.text()).not.toContain('Supply laws enacted')
 
     // And the row says which geography it draws on.
-    expect(list.text()).toContain('state')
+    expect(w.text()).toContain('state')
   })
 })
 
@@ -590,7 +649,8 @@ describe('PaneLens — the county a layer is narrowed to (RU-3)', () => {
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
 
-    const rows = w.findAll('[data-testid="set-layer"]')
+    await openAllGroups(w)
+    const rows = w.findAll('[data-testid="layer-browser-row"]')
     const drawn = rows.find(row => row.text().includes('Redevelopment sites'))!
     expect(drawn.get('[data-testid="layer-row-view-points"]').text()).toBe('Points')
 

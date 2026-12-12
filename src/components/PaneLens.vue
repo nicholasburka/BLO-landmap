@@ -113,27 +113,21 @@
         </label>
       </div>
 
-      <SetLayerList
-        v-if="libraryIds.length"
-        :layers="layers"
-        :ids="libraryIds"
-        heading="The library"
-        grouped
-      />
-
-      <button
-        type="button"
-        class="blo-act pane-lens-disclose"
-        data-testid="pane-lens-public-toggle"
-        :aria-expanded="publicOpen"
-        @click="publicOpen = !publicOpen"
-      >{{ publicOpen ? 'Hide public layers' : 'Public layers' }}</button>
-
-      <SetLayerList
-        v-if="publicOpen"
-        :layers="layers"
-        :ids="publicIds"
-        heading="Public layers"
+      <!-- DP-C3 placement 2: one browser where "The library" and a collapsed
+           "Public layers" used to be two lists. The public layers are rows
+           inside their own topic groups now, with the "Public map" chip as
+           the sub-filter — so a reader asking what we have on water gets one
+           answer and not two. -->
+      <LayerBrowser
+        surface="pane"
+        density="compact"
+        search-label="Search layers"
+        :layers="browserLayers"
+        :selected="selectedIds"
+        :rollup-rows="layers.drawnRows.value"
+        data-testid="pane-layer-browser"
+        @toggle="onToggle"
+        @set-view="setView"
       />
     </div>
 
@@ -182,7 +176,7 @@ import { computed, ref } from 'vue'
 import CurrentSetBar from '@/components/CurrentSetBar.vue'
 import LensHeader from '@/components/LensHeader.vue'
 import LensLegend from '@/components/LensLegend.vue'
-import SetLayerList from '@/components/SetLayerList.vue'
+import LayerBrowser from '@/components/LayerBrowser.vue'
 import CountyFilterChip from '@/components/CountyFilterChip.vue'
 import SaveAsSetControl from '@/components/SaveAsSetControl.vue'
 import type { MapLayerState, MapQueryState } from '@/composables/useMapState'
@@ -190,14 +184,8 @@ import type { MapFocus } from '@/lib/mapDeepLinks'
 import { useScratch } from '@/composables/useScratch'
 import { scoringChipsOf } from '@/lib/lensHeader'
 import { rowDatesOf } from '@/lib/layerRow'
+import { mapBrowserLayers, type BrowserLayer, type PublicChannel } from '@/lib/layerBrowser'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
-import {
-  DEMOGRAPHIC_LAYERS,
-  ECONOMIC_LAYERS,
-  HOUSING_LAYERS,
-  EQUITY_LAYERS,
-  TRANSPORTATION_LAYERS,
-} from '@/config/layerConfig'
 
 const props = withDefaults(
   defineProps<{
@@ -241,15 +229,16 @@ const scratch = useScratch({
 /** The precomputed index — the one layer that is a switch rather than a row,
  *  because it is what the public map means by "no query". */
 const INDEX_ID = 'combined_scores_v2'
-/** Its predecessor, still selectable by a saved view. Named here only so the
- *  public list does not offer two controls for one choropleth. */
-const OLD_INDEX_ID = 'combined_scores'
+/* Its predecessor is kept out of the browser's rows the same way, and both
+   ids now live in one place (`layerBrowser`'s `INDEX_LAYER_IDS`) — they were
+   written out in three components, and the public list offering two controls
+   for one choropleth is the defect that list was guarding against. */
 
 const layersOpen = ref(false)
-/** The public categories start collapsed: a reader in the library is here for
- *  the library's layers, and thirty rows of national metrics on top of them
- *  is a panel taller than the map. */
-const publicOpen = ref(false)
+/* DP-C3: `publicOpen` went with the second list. The public layers are rows
+   inside their own topic groups, and the browser's own groups start collapsed
+   — so the panel is still the size of its answer without a reader having to
+   know that "Public layers" was a disclosure and "The library" was not. */
 
 const indexName = computed(() => LAYER_REGISTRY[INDEX_ID]?.name ?? INDEX_ID)
 
@@ -349,24 +338,71 @@ const scoringChips = computed(() =>
   scoringChipsOf(props.layers.all.value, props.query.directions.value, scoredName),
 )
 
-/** The library's drawable layers, from the manifest this map already
- *  fetched: county layers that can be scored, then the drawn geometries. */
-const libraryIds = computed(() => [
-  ...props.layers.internalDefinitions.value.map(l => l.id),
-  ...props.layers.pointDefinitions.value.map(l => l.id),
-])
+/**
+ * Everything this pane can draw, as the browser lists it (DP-C2).
+ *
+ * The library's own layers first, from the manifest this map already
+ * fetched — nothing internal is written down in here, which is the
+ * bundle-leak rule and also the reason a list in a component would be stale
+ * the day a dataset is added. The public layers follow; the taxonomy, not
+ * this order, decides what reads where.
+ *
+ * DP-C5: a working set's saved composite does not appear. `withoutSavedViews`
+ * takes it out inside the browser, which is where the rule belongs — it was
+ * a "Working sets" heading in this panel's old library list, between two
+ * datasets, with nothing to tell a reader it was a thing somebody saved
+ * rather than a thing the library holds. It stays on the set that owns it.
+ */
+const browserLayers = computed<BrowserLayer[]>(() =>
+  mapBrowserLayers(
+    props.layers.internalDefinitions.value,
+    props.layers.pointDefinitions.value,
+    FALLBACK,
+  ),
+)
 
-/** The public map's own layers, in the order it lists them, minus the index
- *  — which has its own switch above, and must not be two controls. */
-const publicIds = [
-  ...DEMOGRAPHIC_LAYERS,
-  ...ECONOMIC_LAYERS,
-  ...HOUSING_LAYERS,
-  ...EQUITY_LAYERS,
-  ...TRANSPORTATION_LAYERS,
-]
-  .map(l => l.id)
-  .filter(id => !!LAYER_REGISTRY[id] && id !== INDEX_ID && id !== OLD_INDEX_ID)
+/** Everything on, in one list — the browser takes one. */
+const selectedIds = computed<string[]>(() => {
+  const out = [
+    ...props.layers.demographic.value,
+    ...props.layers.economic.value,
+    ...props.layers.housing.value,
+    ...props.layers.equity.value,
+    ...props.layers.transportation.value,
+    ...props.layers.internal.value,
+  ]
+  for (const [id, row] of Object.entries(props.layers.drawnRows.value)) {
+    if (row.on) out.push(id)
+  }
+  return out
+})
+
+/** The channel each row goes down, by id — from the same list the browser
+ *  renders, so a row cannot be listed and unroutable. */
+const channelOf = computed(() => {
+  const out = new Map<string, string>()
+  for (const layer of browserLayers.value) {
+    if (layer.channel) out.set(layer.row.id, layer.channel)
+  }
+  return out
+})
+
+/** The same toggles the public map calls — a county layer scores, a drawn
+ *  layer draws, and the two go down different paths in the state. */
+function onToggle(layerId: string): void {
+  const channel = channelOf.value.get(layerId)
+  if (!channel) return
+  if (channel === 'internal') return props.layers.toggle.internal(layerId)
+  // RU-3: one checkbox, whichever view the row is in. With no roll-ups this
+  // is `toggle.points` exactly as it always was.
+  if (channel === 'drawn') return props.layers.toggle.drawnRow(layerId)
+  props.layers.toggle[channel as PublicChannel](layerId)
+}
+
+/** RU-3: the switch on a drawn layer's row. */
+function setView(layerId: string, view: 'points' | 'county'): void {
+  props.layers.toggle.drawnRowView(layerId, view)
+}
 </script>
 
 <style scoped>

@@ -1,284 +1,64 @@
 <template>
-  <!-- Phase 4d: this component is mounted only inside the Lens "Layers"
-       tab. The standalone pill-and-toggle chrome (top-right "Data Layers"
-       button) was retired with the Lens; this is the picker UI only.
+  <!-- Phase 4d: mounted only inside the Lens "Layers" tab — the picker UI,
+       with no chrome of its own.
 
-       DW-5: every row in here is a `LayerRow` at full density. The twelve
-       hand-written row blocks this file carried had drifted — six were
-       byte-identical, the internal ones alone carried About/Data links, the
-       EPA ones alone carried a load state, and none carried the year. What is
-       left is the SECTIONS, which is what this component is actually for. -->
+       DP-C3 placement 1: the SECTIONS are gone. This file carried an
+       "Internal" block of 220 flat toggles in manifest order and seven
+       hand-coded public category blocks whose headings disagreed with the
+       taxonomy ("Economic Indicators" for Jobs and income, "Racial Equity"
+       for Equity) — about 85 screens in a 394px scroller with no search.
+       `LayerBrowser` is the list now. What is left here is the two switches
+       that are NOT layers, and the wiring that says which of this
+       component's twelve toggles each row goes down. -->
   <div class="layer-control-content layer-control-content--embedded" @click.stop>
-      <!-- BLO Livability Index (no category). No weight or direction, as it
-           has never had them: the precomputed index is what "no query" MEANS
-           (`allSelectedLayers` excludes it), so a slider here would offer to
-           weight a layer that takes no part in the score. -->
-      <LayerRow
-        v-for="layer in indexLayers"
-        :key="layer.id"
-        density="full"
-        :layer="publicRow(layer)"
-        :checked="selectedDemographicLayers.includes(layer.id)"
-        @toggle="$emit('toggle-demographic', $event)"
-      />
+    <!-- BLO Livability Index, first and outside the browser. No weight or
+         direction, as it has never had them: the precomputed index is what
+         "no query" MEANS (`allSelectedLayers` excludes it), so a slider here
+         would offer to weight a layer that takes no part in the score. It is
+         not in the topic groups either, for the same reason — it is the
+         map's own default, not one subject among fourteen. -->
+    <LayerRow
+      v-for="layer in indexLayers"
+      :key="layer.id"
+      density="full"
+      :layer="publicRow(layer)"
+      :checked="selectedDemographicLayers.includes(layer.id)"
+      @toggle="$emit('toggle-demographic', $event)"
+    />
 
-      <!-- P5-18: internal library layers — the prop is only ever non-empty
-           for a logged-in internal user, so the section never renders on
-           the public map. -->
-      <template v-if="(internalLayers && internalLayers.length > 0) || (internalPointLayers && internalPointLayers.length > 0)">
-        <h3 class="category-header" data-testid="internal-layers-header" @click="toggleCategory('internal')">
-          <span class="arrow" :class="{ expanded: expandedCategories.internal }">▶</span>
-          Internal
-        </h3>
-        <div v-show="expandedCategories.internal" data-testid="internal-layers">
-          <LayerRow
-            v-for="layer in internalLayers"
-            :key="layer.id"
-            density="full"
-            :layer="toRowLayer(layer)"
-            :checked="selectedInternalLayers?.includes(layer.id) ?? false"
-            :show-scoring="scoringFor(layer.id)"
-            :weight="getWeight(layer.id)"
-            :direction="getDirection(layer.id)"
-            :filter="getFilter(layer.id)"
-            :range="getRange(layer.id)"
-            :unit="getUnit(layer.id)"
-            @toggle="$emit('toggle-internal', $event)"
-            @update-weight="(id, w) => $emit('update-weight', id, w)"
-            @update-direction="(id, d) => $emit('update-direction', id, d)"
-            @update-filter="(id, f) => $emit('update-filter', id, f)"
-          />
-          <!-- P5-24 points, P7-3 lines, P7-9 states: overlays, not scoring
-               layers (no weight controls). The swatch is drawn as the shape
-               the layer draws, so the legend reads as the map does. -->
-          <LayerRow
-            v-for="layer in internalPointLayers ?? []"
-            :key="layer.id"
-            density="full"
-            data-testid="internal-point-layer"
-            :layer="toFeatureRowLayer(layer)"
-            :checked="drawnChecked(layer.id)"
-            :rollup-view="rollupViewOf(layer.id)"
-            @toggle="$emit('toggle-internal-point', $event)"
-            @set-view="(id, view) => $emit('set-point-view', id, view)"
-          />
-        </div>
-      </template>
+    <!-- The master switch over the five EPA site layers — one control for a
+         SET of them, so it is the one row here that is not a layer at all and
+         cannot be a row in a topic group. The five layers themselves are
+         rows, under Environment, where their subject puts them. -->
+    <LayerRow
+      v-if="!devModeOnly"
+      density="full"
+      :layer="ALL_SITES_ROW"
+      :checked="showContaminationLayers"
+      @toggle="$emit('toggle-contamination-layers')"
+    />
 
-      <!-- Demographics Category -->
-      <template v-if="demographicCategoryLayers.length > 0">
-        <h3 class="category-header" @click="toggleCategory('demographics')">
-          <span class="arrow" :class="{ expanded: expandedCategories.demographics }">▶</span>
-          Demographics
-        </h3>
-        <div v-show="expandedCategories.demographics">
-          <LayerRow
-            v-for="layer in demographicCategoryLayers"
-            :key="layer.id"
-            density="full"
-            :layer="publicRow(layer)"
-            :checked="selectedDemographicLayers.includes(layer.id)"
-            :show-scoring="scoringFor(layer.id)"
-            :weight="getWeight(layer.id)"
-            :direction="getDirection(layer.id)"
-            :filter="getFilter(layer.id)"
-            :range="getRange(layer.id)"
-            :unit="getUnit(layer.id)"
-            @toggle="$emit('toggle-demographic', $event)"
-            @update-weight="(id, w) => $emit('update-weight', id, w)"
-            @update-direction="(id, d) => $emit('update-direction', id, d)"
-            @update-filter="(id, f) => $emit('update-filter', id, f)"
-          />
-        </div>
-      </template>
-
-      <template v-if="economicLayers && economicLayers.length > 0">
-        <h3 class="category-header" @click="toggleCategory('economic')">
-          <span class="arrow" :class="{ expanded: expandedCategories.economic }">▶</span>
-          Economic Indicators
-        </h3>
-        <div v-show="expandedCategories.economic">
-          <LayerRow
-            v-for="layer in economicLayers"
-            :key="layer.id"
-            density="full"
-            :layer="publicRow(layer)"
-            :checked="selectedEconomicLayers?.includes(layer.id) ?? false"
-            :show-scoring="scoringFor(layer.id)"
-            :weight="getWeight(layer.id)"
-            :direction="getDirection(layer.id)"
-            :filter="getFilter(layer.id)"
-            :range="getRange(layer.id)"
-            :unit="getUnit(layer.id)"
-            @toggle="$emit('toggle-economic', $event)"
-            @update-weight="(id, w) => $emit('update-weight', id, w)"
-            @update-direction="(id, d) => $emit('update-direction', id, d)"
-            @update-filter="(id, f) => $emit('update-filter', id, f)"
-          />
-        </div>
-      </template>
-
-      <template v-if="housingLayers && housingLayers.length > 0">
-        <h3 class="category-header" @click="toggleCategory('housing')">
-          <span class="arrow" :class="{ expanded: expandedCategories.housing }">▶</span>
-          Housing & Affordability
-        </h3>
-        <div v-show="expandedCategories.housing">
-          <LayerRow
-            v-for="layer in housingLayers"
-            :key="layer.id"
-            density="full"
-            :layer="publicRow(layer)"
-            :checked="selectedHousingLayers?.includes(layer.id) ?? false"
-            :show-scoring="scoringFor(layer.id)"
-            :weight="getWeight(layer.id)"
-            :direction="getDirection(layer.id)"
-            :filter="getFilter(layer.id)"
-            :range="getRange(layer.id)"
-            :unit="getUnit(layer.id)"
-            @toggle="$emit('toggle-housing', $event)"
-            @update-weight="(id, w) => $emit('update-weight', id, w)"
-            @update-direction="(id, d) => $emit('update-direction', id, d)"
-            @update-filter="(id, f) => $emit('update-filter', id, f)"
-          />
-        </div>
-      </template>
-
-      <template v-if="equityLayers && equityLayers.length > 0">
-        <h3 class="category-header" @click="toggleCategory('equity')">
-          <span class="arrow" :class="{ expanded: expandedCategories.equity }">▶</span>
-          Racial Equity
-        </h3>
-        <div v-show="expandedCategories.equity">
-          <LayerRow
-            v-for="layer in equityLayers"
-            :key="layer.id"
-            density="full"
-            :layer="publicRow(layer)"
-            :checked="selectedEquityLayers?.includes(layer.id) ?? false"
-            :show-scoring="scoringFor(layer.id)"
-            :weight="getWeight(layer.id)"
-            :direction="getDirection(layer.id)"
-            :filter="getFilter(layer.id)"
-            :range="getRange(layer.id)"
-            :unit="getUnit(layer.id)"
-            @toggle="$emit('toggle-equity', $event)"
-            @update-weight="(id, w) => $emit('update-weight', id, w)"
-            @update-direction="(id, d) => $emit('update-direction', id, d)"
-            @update-filter="(id, f) => $emit('update-filter', id, f)"
-          />
-        </div>
-      </template>
-
-      <template v-if="transportationLayers && transportationLayers.length > 0">
-        <h3 class="category-header" @click="toggleCategory('transportation')">
-          <span class="arrow" :class="{ expanded: expandedCategories.transportation }">▶</span>
-          Transportation
-        </h3>
-        <div v-show="expandedCategories.transportation">
-          <LayerRow
-            v-for="layer in transportationLayers"
-            :key="layer.id"
-            density="full"
-            :layer="publicRow(layer)"
-            :checked="selectedTransportationLayers?.includes(layer.id) ?? false"
-            :show-scoring="scoringFor(layer.id)"
-            :weight="getWeight(layer.id)"
-            :direction="getDirection(layer.id)"
-            :filter="getFilter(layer.id)"
-            :range="getRange(layer.id)"
-            :unit="getUnit(layer.id)"
-            @toggle="$emit('toggle-transportation', $event)"
-            @update-weight="(id, w) => $emit('update-weight', id, w)"
-            @update-direction="(id, d) => $emit('update-direction', id, d)"
-            @update-filter="(id, f) => $emit('update-filter', id, f)"
-          />
-        </div>
-      </template>
-
-      <template v-if="!devModeOnly">
-        <h3 class="category-header" @click="toggleCategory('epa')">
-          <span class="arrow" :class="{ expanded: expandedCategories.epa }">▶</span>
-          Environment
-        </h3>
-        <div v-show="expandedCategories.epa">
-          <LayerRow
-            density="full"
-            :layer="ALL_SITES_ROW"
-            :checked="showContaminationLayers"
-            @toggle="$emit('toggle-contamination-layers')"
-          />
-
-          <!-- Individual contamination layer checkboxes. P5-74: each one's
-               GeoJSON is fetched the first time it is switched on, so the row
-               carries the load's state — "Loading…" while it is on the way,
-               and a retry button (the checkbox goes back off) when it fails. -->
-          <div v-if="contaminationLayers && contaminationLayers.length > 0" class="layer-sublist">
-            <LayerRow
-              v-for="layer in contaminationLayers"
-              :key="layer.id"
-              density="full"
-              :layer="toSiteRowLayer(layer)"
-              :checked="layer.visible"
-              :disabled="layer.status === 'loading'"
-              @toggle="$emit('toggle-contamination', $event)"
-            >
-              <span
-                v-if="layer.status === 'loading'"
-                class="layer-state"
-                role="status"
-                data-testid="contamination-loading"
-              >Loading…</span>
-              <button
-                v-else-if="layer.status === 'error'"
-                type="button"
-                class="layer-state layer-state--error"
-                data-testid="contamination-error"
-                @click="$emit('retry-contamination', layer.id)"
-              >Could not load — try again</button>
-            </LayerRow>
-          </div>
-
-          <LayerRow
-            density="full"
-            :layer="COUNTY_POLLUTION_ROW"
-            :checked="showContaminationChoropleth"
-            @toggle="$emit('toggle-contamination-choropleth')"
-          />
-        </div>
-      </template>
-
-      <!-- Health Category -->
-      <template v-if="healthCategoryLayers.length > 0">
-        <h3 class="category-header" @click="toggleCategory('health')">
-          <span class="arrow" :class="{ expanded: expandedCategories.health }">▶</span>
-          Health
-        </h3>
-        <div v-show="expandedCategories.health">
-          <LayerRow
-            v-for="layer in healthCategoryLayers"
-            :key="layer.id"
-            density="full"
-            :layer="publicRow(layer)"
-            :checked="selectedDemographicLayers.includes(layer.id)"
-            :show-scoring="scoringFor(layer.id)"
-            :weight="getWeight(layer.id)"
-            :direction="getDirection(layer.id)"
-            :filter="getFilter(layer.id)"
-            :range="getRange(layer.id)"
-            :unit="getUnit(layer.id)"
-            @toggle="$emit('toggle-demographic', $event)"
-            @update-weight="(id, w) => $emit('update-weight', id, w)"
-            @update-direction="(id, d) => $emit('update-direction', id, d)"
-            @update-filter="(id, f) => $emit('update-filter', id, f)"
-          />
-        </div>
-      </template>
+    <LayerBrowser
+      surface="map"
+      density="full"
+      :layers="browserLayers"
+      :selected="selectedIds"
+      :scoring="scoringOf"
+      :rollup-rows="rollupRows"
+      :row-note="noteOf"
+      data-testid="map-layer-browser"
+      @toggle="onToggle"
+      @retry="(id: string) => $emit('retry-contamination', id)"
+      @set-view="(id: string, view: 'points' | 'county') => $emit('set-point-view', id, view)"
+      @update-weight="(id: string, w: number) => $emit('update-weight', id, w)"
+      @update-direction="(id: string, d: string) => $emit('update-direction', id, d)"
+      @update-filter="(id: string, f: ScoringFilter | null) => $emit('update-filter', id, f)"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import type {
   DemographicLayer,
@@ -299,7 +79,14 @@ import {
   toSiteRowLayer,
   type RowLayer,
 } from '@/lib/layerRow'
+import {
+  topicForDefinition,
+  type BrowserLayer,
+  type RowNote,
+  type RowScoring,
+} from '@/lib/layerBrowser'
 import LayerRow from '@/components/LayerRow.vue'
+import LayerBrowser from '@/components/LayerBrowser.vue'
 
 interface Props {
   demographicLayers: DemographicLayer[]
@@ -344,7 +131,7 @@ interface Props {
 
 const props = defineProps<Props>()
 
-defineEmits<{
+const emit = defineEmits<{
   'toggle-demographic': [layerId: string]
   'toggle-economic': [layerId: string]
   'toggle-housing': [layerId: string]
@@ -365,25 +152,38 @@ defineEmits<{
   'set-point-view': [layerId: string, view: 'points' | 'county']
 }>()
 
-/** RU-3: the row's one checkbox — on when the overlay OR one of its roll-ups
- *  is drawn. Falls back to the overlay selection when the host says nothing
- *  about roll-ups. */
-const drawnChecked = (layerId: string): boolean =>
-  props.rollupRows?.[layerId]?.on ?? props.selectedInternalFeatureLayers?.includes(layerId) ?? false
+/**
+ * Which of this component's toggles a row goes down.
+ *
+ * The browser knows nothing about any of them — it emits `toggle` with an id
+ * and this routes it, which is why one component can be the public map's
+ * layer switch and a pane's and a picker's. The channel travels ON the row
+ * rather than being worked out from the id, because the two disagree: a
+ * layer's registry CATEGORY says what it is about and its config ARRAY says
+ * how it is toggled, and `life_expectancy` is filed `health` while living in
+ * `DEMOGRAPHIC_LAYERS`. DP-C4's drift is exactly that disagreement, and the
+ * fix is to let each half answer its own question.
+ */
+type Channel =
+  | 'demographic'
+  | 'economic'
+  | 'housing'
+  | 'equity'
+  | 'transportation'
+  | 'internal'
+  | 'internal-point'
+  | 'site'
+  | 'contamination-choropleth'
 
-/** RU-3: the switch, for a drawn layer that actually has a county view. */
-const rollupViewOf = (layerId: string): 'points' | 'county' | null => {
-  const row = props.rollupRows?.[layerId]
-  return row && row.rollups.length > 0 ? row.view : null
-}
-
-/** The sections, as data rather than as three `filter()` calls in the
- *  template: the index first (no category), then the two named ones. */
-const indexLayers = computed(() => props.demographicLayers.filter(l => !l.category))
-const demographicCategoryLayers = computed(() =>
-  props.demographicLayers.filter(l => l.category === 'Demographics'),
-)
-const healthCategoryLayers = computed(() => props.demographicLayers.filter(l => l.category === 'Health'))
+/**
+ * The five EPA site overlays' subject.
+ *
+ * Read from the taxonomy through the choropleth of the same data, which IS a
+ * registry layer (`contamination`, filed `environment`) — so the dots and the
+ * county counts they roll up into file under one heading, and nothing here
+ * writes a topic id down by hand.
+ */
+const SITE_TOPIC = topicForDefinition(LAYER_REGISTRY.contamination ?? { category: 'environment' })
 
 /**
  * A public config row as a `RowLayer` (DW-5).
@@ -398,10 +198,167 @@ function publicRow(layer: { id: string; name: string }): RowLayer {
   return toRegistryRowLayer(layer.id, layer.name) ?? { id: layer.id, name: layer.name, kind: 'scored' }
 }
 
+/** A public config layer as a browser row: the row, plus its own registry
+ *  category read through the taxonomy, and the channel it toggles down. */
+function publicBrowserLayer(layer: { id: string; name: string }, channel: Channel): BrowserLayer {
+  const def = LAYER_REGISTRY[layer.id]
+  return {
+    row: publicRow(layer),
+    topic: def ? topicForDefinition(def) : null,
+    isPublic: true,
+    channel,
+    unit: def?.unit,
+  }
+}
+
 /**
- * The master switch over the five EPA site layers — one control for a set of
- * them, so it is the one row here that is not a layer at all.
+ * The index, which is a switch rather than a row in a group.
+ *
+ * Identified by the REGISTRY's `composite` category rather than by a config
+ * field: `DemographicLayer.category` carried the Lens's old heading words
+ * ("Demographics", "Health") and nothing else read it, so it went with the
+ * headings. The registry has said `composite` about this layer since it
+ * existed.
  */
+const indexLayers = computed(() =>
+  props.demographicLayers.filter(l => LAYER_REGISTRY[l.id]?.category === 'composite'),
+)
+
+/**
+ * Everything the browser lists, in the order the groups are built FROM — the
+ * grouping is the taxonomy's, so this order only decides which row wins a tie
+ * inside a group. The library's own layers first, as they always have been.
+ */
+const browserLayers = computed<BrowserLayer[]>(() => {
+  const out: BrowserLayer[] = []
+
+  for (const def of props.internalLayers ?? []) {
+    out.push({
+      row: toRowLayer(def),
+      topic: topicForDefinition(def),
+      parent: def.parent,
+      origin: def.origin,
+      channel: 'internal',
+      unit: def.unit,
+    })
+  }
+  // P5-24 points, P7-3 lines, P7-9 states: overlays, not scoring layers, so
+  // no row built here ever carries a weight.
+  for (const layer of props.internalPointLayers ?? []) {
+    out.push({
+      row: toFeatureRowLayer(layer),
+      topic: layer.topic ?? null,
+      channel: 'internal-point',
+    })
+  }
+
+  const indexIds = new Set(indexLayers.value.map(l => l.id))
+  for (const layer of props.demographicLayers) {
+    if (indexIds.has(layer.id)) continue
+    out.push(publicBrowserLayer(layer, 'demographic'))
+  }
+  for (const layer of props.economicLayers ?? []) out.push(publicBrowserLayer(layer, 'economic'))
+  for (const layer of props.housingLayers ?? []) out.push(publicBrowserLayer(layer, 'housing'))
+  for (const layer of props.equityLayers ?? []) out.push(publicBrowserLayer(layer, 'equity'))
+  for (const layer of props.transportationLayers ?? []) {
+    out.push(publicBrowserLayer(layer, 'transportation'))
+  }
+
+  if (!props.devModeOnly) {
+    // P5-74: each site layer's GeoJSON is fetched the first time it is
+    // switched on, so the row carries the load's state — `noteOf` below.
+    for (const layer of props.contaminationLayers ?? []) {
+      out.push({
+        row: toSiteRowLayer(layer),
+        topic: SITE_TOPIC,
+        isPublic: true,
+        channel: 'site',
+      })
+    }
+    out.push({
+      row: COUNTY_POLLUTION_ROW,
+      topic: topicForDefinition(LAYER_REGISTRY.contamination ?? { category: 'environment' }),
+      isPublic: true,
+      channel: 'contamination-choropleth',
+      unit: LAYER_REGISTRY.contamination?.unit,
+    })
+  }
+  return out
+})
+
+/** Which channel each row goes down, by id — built from the same list the
+ *  browser renders, so a row cannot be listed and unroutable. */
+const channelOf = computed(() => {
+  const out = new Map<string, Channel>()
+  for (const layer of browserLayers.value) {
+    if (layer.channel) out.set(layer.row.id, layer.channel as Channel)
+  }
+  return out
+})
+
+function onToggle(layerId: string): void {
+  const channel = channelOf.value.get(layerId)
+  if (!channel) return
+  if (channel === 'contamination-choropleth') return emit('toggle-contamination-choropleth')
+  // One emit per channel, spelled out: the event names are a public contract
+  // (`LensLayers` forwards them to `Map.vue`) and a computed key would hide
+  // that from a reader of either file.
+  switch (channel) {
+    case 'demographic':
+      return emit('toggle-demographic', layerId)
+    case 'economic':
+      return emit('toggle-economic', layerId)
+    case 'housing':
+      return emit('toggle-housing', layerId)
+    case 'equity':
+      return emit('toggle-equity', layerId)
+    case 'transportation':
+      return emit('toggle-transportation', layerId)
+    case 'internal':
+      return emit('toggle-internal', layerId)
+    case 'internal-point':
+      return emit('toggle-internal-point', layerId)
+    case 'site':
+      return emit('toggle-contamination', layerId)
+  }
+}
+
+/** RU-3: the row's one checkbox — on when the overlay OR one of its roll-ups
+ *  is drawn. Falls back to the overlay selection when the host says nothing
+ *  about roll-ups. */
+const drawnChecked = (layerId: string): boolean =>
+  props.rollupRows?.[layerId]?.on ?? props.selectedInternalFeatureLayers?.includes(layerId) ?? false
+
+/** Everything that is ON, across all twelve of this component's notions of
+ *  selection — the browser takes one list. */
+const selectedIds = computed<string[]>(() => {
+  const out = [
+    ...props.selectedDemographicLayers,
+    ...(props.selectedEconomicLayers ?? []),
+    ...(props.selectedHousingLayers ?? []),
+    ...(props.selectedEquityLayers ?? []),
+    ...(props.selectedTransportationLayers ?? []),
+    ...(props.selectedInternalLayers ?? []),
+  ]
+  for (const layer of props.internalPointLayers ?? []) {
+    if (drawnChecked(layer.id)) out.push(layer.id)
+  }
+  for (const layer of props.contaminationLayers ?? []) {
+    if (layer.visible) out.push(layer.id)
+  }
+  if (props.showContaminationChoropleth) out.push('contamination')
+  return out
+})
+
+/** P5-74: the on-demand load's state, for the five site rows. */
+const noteOf = (layerId: string): RowNote => {
+  const layer = props.contaminationLayers?.find(l => l.id === layerId)
+  if (!layer) return null
+  return layer.status === 'loading' ? 'loading' : layer.status === 'error' ? 'error' : null
+}
+
+/** The master switch over the five EPA site layers — one control for a set of
+ *  them, so it is the one row here that is not a layer at all. */
 const ALL_SITES_ROW: RowLayer = {
   id: 'all-contamination-sites',
   name: 'All Individual Sites',
@@ -420,67 +377,36 @@ const COUNTY_POLLUTION_ROW: RowLayer = {
   }),
 }
 
-/** Check if a layer is currently selected (across all category arrays) */
-const isLayerSelected = (layerId: string): boolean => {
-  return (
-    props.selectedDemographicLayers.includes(layerId) ||
-    (props.selectedEconomicLayers?.includes(layerId) ?? false) ||
-    (props.selectedHousingLayers?.includes(layerId) ?? false) ||
-    (props.selectedEquityLayers?.includes(layerId) ?? false) ||
-    (props.selectedTransportationLayers?.includes(layerId) ?? false) ||
-    (props.selectedInternalLayers?.includes(layerId) ?? false)
-  )
-}
-
 /** A shaded state layer (Nick, 2026-12-08). Selected like a county layer, and
  *  deliberately not a term in the county score: it carries one number per
  *  state, so no county has a value for it. */
 const isStateLayer = (layerId: string): boolean =>
   (props.internalLayers ?? []).some(l => l.id === layerId && l.geometry === 'state')
 
-/** Does this row show weight and direction: scoring on, and this layer in
- *  the score. The question spans every selection array, which is why the row
- *  itself cannot answer it — and a shaded state layer is the one selected
- *  layer that is in none of them, so a slider here would offer to weight a
- *  layer the score cannot see. */
-const scoringFor = (layerId: string): boolean =>
-  !!props.showScoringControls && isLayerSelected(layerId) && !isStateLayer(layerId)
-
-const getWeight = (layerId: string): number => {
-  return props.layerWeights?.[layerId] ?? 5
-}
-
-/** Look up the active filter for a given layer, or null if none. */
-const getFilter = (layerId: string): ScoringFilter | null => {
-  return props.activeFilters?.find(f => f.layerId === layerId) ?? null
-}
-
-/** Per-layer range + unit sourced from the registry — used by the filter slider. */
-const getRange = (layerId: string): { min: number; max: number } => {
+/**
+ * Does this row show weight and direction — scoring on, this layer in the
+ * score, and the five values the controls need.
+ *
+ * The question spans every selection array, which is why the row itself
+ * cannot answer it — and a shaded state layer is the one selected layer that
+ * is in none of them, so a slider there would offer to weight a layer the
+ * score cannot see.
+ */
+const scoringOf = (layerId: string): RowScoring | null => {
+  if (!props.showScoringControls) return null
+  if (!selectedIds.value.includes(layerId)) return null
+  if (isStateLayer(layerId)) return null
+  // An overlay scores in nothing, and neither does a site layer.
+  const channel = channelOf.value.get(layerId)
+  if (channel === 'internal-point' || channel === 'site') return null
   const reg = LAYER_REGISTRY[layerId]
-  return reg?.range ?? { min: 0, max: 100 }
-}
-
-const getUnit = (layerId: string): string => LAYER_REGISTRY[layerId]?.unit ?? ''
-
-const getDirection = (layerId: string): string => {
-  return props.layerDirections?.[layerId] ?? LAYER_REGISTRY[layerId]?.direction ?? 'neutral'
-}
-
-// Category expansion state
-const expandedCategories = ref({
-  demographics: false,
-  economic: false,
-  housing: false,
-  equity: false,
-  transportation: false,
-  internal: true,
-  epa: false,
-  health: false,
-})
-
-const toggleCategory = (category: keyof typeof expandedCategories.value) => {
-  expandedCategories.value[category] = !expandedCategories.value[category]
+  return {
+    weight: props.layerWeights?.[layerId] ?? 5,
+    direction: props.layerDirections?.[layerId] ?? reg?.direction ?? 'neutral',
+    filter: props.activeFilters?.find(f => f.layerId === layerId) ?? null,
+    range: reg?.range ?? { min: 0, max: 100 },
+    unit: reg?.unit ?? '',
+  }
 }
 </script>
 
@@ -492,71 +418,10 @@ const toggleCategory = (category: keyof typeof expandedCategories.value) => {
   padding: 0;
 }
 
-.category-header {
-  color: black;
-  margin-top: 15px;
-  margin-bottom: 8px;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 16px;
-  font-weight: 600;
-  padding: 4px 0;
-  transition: color 0.2s;
-}
+/* DP-C3: the seven `.category-header` blocks and their accordion state are
+   gone with the sections — `LayerBrowser` owns the headings, the counts and
+   the disclosure now, and owns them once for all four surfaces.
 
-.category-header:hover {
-  color: #4a90e2;
-}
-
-.category-header:first-child {
-  margin-top: 5px;
-}
-
-.arrow {
-  display: inline-block;
-  transition: transform 0.2s ease;
-  font-size: 12px;
-  color: #666;
-}
-
-.arrow.expanded {
-  transform: rotate(90deg);
-}
-
-/* Phase 4d: standalone pill/toggle CSS removed — picker is embed-only now */
-
-/* The five site layers sit under their own master switch. */
-.layer-sublist {
-  margin-left: 20px;
-}
-
-/* P5-74: the on-demand load's state, inline on the row. Quiet while it
-   loads; the error is a button because it is the way back in. */
-.layer-state {
-  font-size: 11px;
-  color: #6b6560;
-  font-style: italic;
-}
-
-button.layer-state {
-  padding: 0;
-  border: none;
-  background: none;
-  font-family: inherit;
-}
-
-.layer-state--error {
-  color: #b91c1c;
-  cursor: pointer;
-  text-decoration: underline;
-  font-style: normal;
-}
-
-/* DW-5: the row's own chrome — swatch, name, year, geometry, Details, the
-   weight slider — belongs to `LayerRow`, including the `ⓘ` tooltip's CSS and
-   the `onMounted` listener that used to position it over the whole document.
-   The tooltip is a disclosure now, so it needs neither. */
+   DW-5: the row's own chrome — swatch, name, year, geometry, Details, the
+   weight slider — belongs to `LayerRow`. */
 </style>

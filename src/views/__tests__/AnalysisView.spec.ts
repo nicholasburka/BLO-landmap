@@ -64,6 +64,7 @@ import {
 import AnalysisView from '../AnalysisView.vue'
 import { relativeTime } from '@/lib/kb'
 import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
+import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 
 const mockedViews = vi.mocked(fetchViews)
 const mockedReports = vi.mocked(fetchPlaceReports)
@@ -265,6 +266,28 @@ describe('the tool cards (P6-4)', () => {
     expect(w.get('[data-testid="working-sets"] [data-testid="tool-start"]').text()).toBe('Close the map')
     await w.get('[data-testid="working-sets"] [data-testid="tool-start"]').trigger('click')
     expect(w.find('[data-testid="explore-map"]').exists()).toBe(false)
+  })
+
+  /** DP-C3 placement 4: the picker the "New working set" button opens is the
+   *  one layer browser, not a flat list of 234 drawable layers. */
+  it('opens the one layer browser as its picker', async () => {
+    // A map beside a page wants a desktop (P6-14), and jsdom lays nothing
+    // out — so the pane only opens with a width to open into.
+    const viewport = stubViewportWidth(1280)
+    try {
+      window.sessionStorage.clear()
+      const w = await mountIt()
+      await w.get('[data-testid="working-sets"] [data-testid="tool-start"]').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="explore-layer-browser"]').exists()).toBe(true)
+      expect(w.find('[data-testid="layer-browser-search"]').exists()).toBe(true)
+      // Headings by subject, with their counts — the whole point.
+      expect(w.findAll('[data-testid="layer-browser-group"]').length).toBeGreaterThan(1)
+      expect(w.findAll('[data-testid="layer-browser-row"]')).toHaveLength(0)
+    } finally {
+      void viewport
+      restoreViewport()
+    }
   })
 
   it('needs no hint line, because the label is no longer "Start"', async () => {

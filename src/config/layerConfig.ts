@@ -7,8 +7,17 @@ export interface DemographicLayer {
   file?: string
   color?: string
   visible: boolean
-  category?: string
 }
+
+/* DP-C4: `category?: string` is gone from the interface above.
+   It carried the Lens's own heading words — 'Demographics', 'Health', and ''
+   for the index — which existed because `LayerControls` hand-coded seven
+   category blocks and had to know which rows went in which. Nothing else
+   ever read it, and the words disagreed with the taxonomy the rest of the
+   product files by ("People", not "Demographics"). The layer browser groups
+   by each layer's OWN registry category read through `TOPICS`, which is the
+   same question answered once, so a second vocabulary in this file would
+   only be a thing to drift. */
 
 /** P5-74: where a contamination GeoJSON is in its on-demand load. Absent
  *  means it has never been asked for — which is every layer at startup. */
@@ -71,7 +80,6 @@ export const DEMOGRAPHIC_LAYERS: DemographicLayer[] = [
     id: 'combined_scores_v2',
     name: getLayer('combined_scores_v2').name,
     visible: true,
-    category: '',
   },
   {
     id: 'diversity_index',
@@ -79,7 +87,6 @@ export const DEMOGRAPHIC_LAYERS: DemographicLayer[] = [
     file: getLayer('diversity_index').dataPath,
     color: getLayer('diversity_index').color,
     visible: false,
-    category: 'Demographics',
   },
   {
     id: 'pct_Black',
@@ -87,13 +94,11 @@ export const DEMOGRAPHIC_LAYERS: DemographicLayer[] = [
     file: getLayer('pct_Black').dataPath,
     color: getLayer('pct_Black').color,
     visible: false,
-    category: 'Demographics',
   },
   {
     id: 'life_expectancy',
     name: getLayer('life_expectancy').name,
     visible: false,
-    category: 'Health',
   },
 ]
 

@@ -1924,22 +1924,32 @@ describe('changing a derived column (P10-5)', () => {
 describe('changing what a set holds (P14-6)', () => {
   beforeEach(() => {
     vi.mocked(updateWorkingSet).mockReset()
+    window.sessionStorage.clear()
     vi.mocked(fetchCatalog).mockResolvedValue([
-      { slug: 'memphis-sites', title: 'Memphis candidate sites', kind: 'dataset' },
-      { slug: 'flood-claims', title: 'Flood claims', kind: 'dataset' },
+      { slug: 'memphis-sites', title: 'Memphis candidate sites', kind: 'dataset', category: 'hazards', tags: [] },
+      { slug: 'flood-claims', title: 'Flood claims', kind: 'dataset', category: 'hazards', tags: [] },
     ] as never)
   })
+
+  /** DP-C3: the picker is `LayerBrowser` in pick mode, so a choice is "open
+   *  the subject, press Add on the row" — not a `<select>` of every title. */
+  async function openPickerGroups(w: ReturnType<typeof mountAt> extends Promise<infer W> ? W : never): Promise<void> {
+    for (const head of w.findAll('[data-testid="layer-browser-group"]')) {
+      if (head.attributes('aria-expanded') === 'false') await head.trigger('click')
+    }
+  }
 
   it('offers only what the set does not already hold', async () => {
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets')
     await flushPromises()
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
+    await openPickerGroups(w)
 
-    const options = w.findAll('[data-testid="dataset-add-pick"] option').map(o => o.text())
-    expect(options).toContain('Flood claims')
+    const offered = w.findAll('[data-testid="dataset-add-browser"] .layer-row-name').map(o => o.text())
+    expect(offered).toContain('Flood claims')
     // Already in the set, so not offered again.
-    expect(options).not.toContain('Memphis candidate sites')
+    expect(offered).not.toContain('Memphis candidate sites')
     w.unmount()
   })
 
@@ -1949,8 +1959,8 @@ describe('changing what a set holds (P14-6)', () => {
     await flushPromises()
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
-    await w.get('[data-testid="dataset-add-pick"]').setValue('flood-claims')
-    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await openPickerGroups(w)
+    await w.get('[data-testid="layer-browser-pick-flood-claims"]').trigger('click')
     await flushPromises()
 
     expect(updateWorkingSet).toHaveBeenCalledWith('memphis-redevelopment', {
@@ -2046,8 +2056,8 @@ describe('changing what a set holds (P14-6)', () => {
 
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
-    await w.get('[data-testid="dataset-add-pick"]').setValue('flood-claims')
-    await w.get('[data-testid="dataset-add"]').trigger('click')
+    await openPickerGroups(w)
+    await w.get('[data-testid="layer-browser-pick-flood-claims"]').trigger('click')
     await flushPromises()
 
     // The set was read again, not patched: the server owns the anchor rule,

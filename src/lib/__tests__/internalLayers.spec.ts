@@ -324,11 +324,12 @@ describe('overlay layers — points (P5-24), lines (P7-3) and states (P7-9)', ()
     // DW-8: `year`/`dates` travel too. A county layer's dates reach the UI
     // through `toLayerDefinition` and the registry; an overlay never enters
     // the registry, so a row could name a point layer and not say when its
-    // points were from.
+    // points were from. DP-C1's `topic` travels for exactly that reason —
+    // null here, because this fixture's manifest predates the field.
     expect(featureLayersFrom([entry, point, line, state])).toEqual([
-      { id: 'internal-orgs-hq', slug: 'orgs-hq', geometry: 'point', name: 'Organizations (HQ)', description: 'Where to look first.', source: '', color: '#ff6b1c', popupFields: ['Tier'], detailFields: [], width: null, year: entry.year, dates: entry.dates },
-      { id: 'internal-transmission', slug: 'transmission', geometry: 'line', name: 'Transmission lines', description: 'Where to look first.', source: '', color: '#2b6cb0', popupFields: ['OWNER'], detailFields: [], width: 3, year: entry.year, dates: entry.dates },
-      { id: 'internal-permits', slug: 'permits', geometry: 'state', name: 'Permitting by state', description: 'Where to look first.', source: '', color: '#2f855a', popupFields: ['Authority'], detailFields: ['Process'], width: null, year: entry.year, dates: entry.dates },
+      { id: 'internal-orgs-hq', slug: 'orgs-hq', geometry: 'point', name: 'Organizations (HQ)', description: 'Where to look first.', source: '', color: '#ff6b1c', popupFields: ['Tier'], detailFields: [], width: null, year: entry.year, dates: entry.dates, topic: null },
+      { id: 'internal-transmission', slug: 'transmission', geometry: 'line', name: 'Transmission lines', description: 'Where to look first.', source: '', color: '#2b6cb0', popupFields: ['OWNER'], detailFields: [], width: 3, year: entry.year, dates: entry.dates, topic: null },
+      { id: 'internal-permits', slug: 'permits', geometry: 'state', name: 'Permitting by state', description: 'Where to look first.', source: '', color: '#2f855a', popupFields: ['Authority'], detailFields: ['Process'], width: null, year: entry.year, dates: entry.dates, topic: null },
     ])
     // An overlay never scores, whichever geometry it is.
     expect(registerInternalLayers([point, line, state]).map(d => d.id)).toEqual([])

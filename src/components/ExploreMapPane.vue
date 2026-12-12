@@ -13,7 +13,22 @@
         @close="close"
       >
         <template #overlay>
-          <SetLayerList v-if="choices.length" :layers="state.layers" :ids="choices" />
+          <!-- DP-C3 placement 4: the same browser, over the same library.
+               This was a flat `SetLayerList` of all 234 drawable layers in
+               manifest order — the picker a reader opens to find a
+               combination worth keeping, with no way to find anything. -->
+          <LayerBrowser
+            v-if="browserLayers.length"
+            surface="explore"
+            density="compact"
+            search-label="Search every layer"
+            :layers="browserLayers"
+            :selected="chosen"
+            :rollup-rows="state.layers.drawnRows.value"
+            data-testid="explore-layer-browser"
+            @toggle="onToggle"
+            @set-view="setView"
+          />
         </template>
       </MapPane>
 
@@ -57,29 +72,13 @@
 import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import MapPane from '@/components/MapPane.vue'
-import SetLayerList from '@/components/SetLayerList.vue'
+import LayerBrowser from '@/components/LayerBrowser.vue'
 import SaveAsSetControl from '@/components/SaveAsSetControl.vue'
 import { useMapPane } from '@/composables/useMapPane'
 import { useMapState } from '@/composables/useMapState'
-import { LAYER_REGISTRY } from '@/config/layerRegistry'
-import {
-  DEMOGRAPHIC_LAYERS,
-  ECONOMIC_LAYERS,
-  HOUSING_LAYERS,
-  EQUITY_LAYERS,
-  TRANSPORTATION_LAYERS,
-} from '@/config/layerConfig'
+import { mapBrowserLayers, type BrowserLayer, type PublicChannel } from '@/lib/layerBrowser'
 
 const emit = defineEmits<{ close: [] }>()
-
-/** The public map's own layers, in the order it lists them. */
-const PUBLIC_IDS = [
-  ...DEMOGRAPHIC_LAYERS,
-  ...ECONOMIC_LAYERS,
-  ...HOUSING_LAYERS,
-  ...EQUITY_LAYERS,
-  ...TRANSPORTATION_LAYERS,
-].map(l => l.id)
 
 /**
  * What the reader has switched on, read off the map's own state rather than
@@ -107,28 +106,63 @@ const PUBLIC_IDS = [
 const state = useMapState()
 const pane = useMapPane()
 
-const chosen = computed<string[]>(() => [
-  ...state.layers.internal.value,
-  ...state.layers.points.value,
-  ...state.layers.demographic.value,
-  ...state.layers.economic.value,
-  ...state.layers.housing.value,
-  ...state.layers.equity.value,
-  ...state.layers.transportation.value,
-])
+const chosen = computed<string[]>(() => {
+  const out = [
+    ...state.layers.internal.value,
+    ...state.layers.demographic.value,
+    ...state.layers.economic.value,
+    ...state.layers.housing.value,
+    ...state.layers.equity.value,
+    ...state.layers.transportation.value,
+  ]
+  // RU-3: a drawn layer is one row over two views, so what is ON is the
+  // row's own answer rather than the `points` array alone — a layer showing
+  // its county roll-up is on and is not in `points`.
+  for (const [id, row] of Object.entries(state.layers.drawnRows.value)) {
+    if (row.on) out.push(id)
+  }
+  return out
+})
 
-/** Everything drawable, internal first: the library's own layers are the
- *  reason somebody is on this page rather than on the public map. */
-const choices = computed(() => [
-  ...state.layers.internalDefinitions.value.map(d => d.id),
-  ...state.layers.pointDefinitions.value.map(d => d.id),
-  ...PUBLIC_IDS.filter(id => !!LAYER_REGISTRY[id]),
-])
+/**
+ * Everything drawable, as the browser lists it — internal first, because the
+ * library's own layers are the reason somebody is on this page rather than on
+ * the public map. One builder with the pane's Lens (`mapBrowserLayers`): the
+ * two had written out the same two lists separately and were already a
+ * dataset apart.
+ */
+const browserLayers = computed<BrowserLayer[]>(() =>
+  mapBrowserLayers(state.layers.internalDefinitions.value, state.layers.pointDefinitions.value),
+)
+
+/** The channel each row goes down, by id — read back off the rows the
+ *  browser was handed, so a row cannot be listed and unroutable. */
+const channelOf = computed(() => {
+  const out = new Map<string, string>()
+  for (const layer of browserLayers.value) {
+    if (layer.channel) out.set(layer.row.id, layer.channel)
+  }
+  return out
+})
+
+/** The map's own toggles — a county layer scores, a drawn layer draws. */
+function onToggle(layerId: string): void {
+  const channel = channelOf.value.get(layerId)
+  if (!channel) return
+  if (channel === 'internal') return state.layers.toggle.internal(layerId)
+  if (channel === 'drawn') return state.layers.toggle.drawnRow(layerId)
+  state.layers.toggle[channel as PublicChannel](layerId)
+}
+
+/** RU-3: the Points | By county switch on a drawn layer's row. */
+function setView(layerId: string, view: 'points' | 'county'): void {
+  state.layers.toggle.drawnRowView(layerId, view)
+}
 
 const paneNote = computed(() =>
   chosen.value.length
-    ? `${chosen.value.length} of ${choices.value.length} layers on`
-    : `${choices.value.length} layers to choose from`,
+    ? `${chosen.value.length} of ${browserLayers.value.length} layers on`
+    : `${browserLayers.value.length} layers to choose from`,
 )
 
 onMounted(() => {

@@ -43,8 +43,13 @@ describe('app shell smoke', () => {
     // rendered at all.
     cy.get('[data-testid="welcome-skip"]').click()
     cy.contains('[role="tab"]', 'Layers').click()
+    // DP-C3: one layer browser, by subject. A logged-out visitor sees the
+    // public map's own layers under the taxonomy's headings and nothing of
+    // the library's — there is no "Internal" anything to find.
     cy.get('[data-testid="internal-layers-header"]').should('not.exist')
-    cy.contains('.category-header', 'Internal').should('not.exist')
+    cy.get('[data-testid="layer-browser"]').should('exist')
+    cy.contains('[data-testid="layer-browser-group"]', 'People').should('exist')
+    cy.get('[data-testid="layer-browser"]').should('not.contain', 'Internal')
     cy.get('@layers.all').should('have.length', 0)
   })
 
@@ -57,7 +62,14 @@ describe('app shell smoke', () => {
     // were sent is a bug — the one this phase fixed.
     cy.get('[data-testid="welcome"]').should('not.exist')
     cy.contains('[role="tab"]', 'Layers').click()
-    cy.contains('.category-header', 'Demographics').click()
+    // DP-C4: the group is "People", on the taxonomy, not "Demographics".
+    // Its layer is already selected by the deep link, so the browser opens
+    // the group holding it — nothing to press.
+    cy.contains('[data-testid="layer-browser-group"]', 'People').should(
+      'have.attr',
+      'aria-expanded',
+      'true',
+    )
     cy.get('#pct_Black', { timeout: 20000 }).should('be.checked')
     cy.get('[data-testid="internal-layers-header"]').should('not.exist')
     cy.get('@layers.all').should('have.length', 0)
