@@ -83,6 +83,13 @@
       :has-active-filters="query.filters.value.length > 0"
     />
 
+    <!-- DP-D2 (review move 4): one verb for keeping a weighting, in both the
+         places a weighting is shown. Under the legend here for the same
+         reason it is under the legend on the public map — that is where
+         "what's in this score" is read — and it renders nothing with fewer
+         than two scored layers, which is a pane's normal state. -->
+    <SaveAsIndexControl :layers="layers" :query="query" :focus="focus" />
+
     <!-- RU-3: the county one of these overlays is narrowed to, and the way
          out. Under the legend because the legend is where a reader asks what
          the map currently is. -->
@@ -179,6 +186,7 @@ import LensLegend from '@/components/LensLegend.vue'
 import LayerBrowser from '@/components/LayerBrowser.vue'
 import CountyFilterChip from '@/components/CountyFilterChip.vue'
 import SaveAsSetControl from '@/components/SaveAsSetControl.vue'
+import SaveAsIndexControl from '@/components/SaveAsIndexControl.vue'
 import type { MapLayerState, MapQueryState } from '@/composables/useMapState'
 import type { MapFocus } from '@/lib/mapDeepLinks'
 import { useScratch } from '@/composables/useScratch'

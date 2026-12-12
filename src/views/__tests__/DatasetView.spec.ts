@@ -1120,6 +1120,26 @@ describe('DatasetView — Show on map, in place (P6-14)', () => {
     expect((w.get('input[type="search"]').element as HTMLInputElement).value).toBe('Georgia')
   })
 
+  /**
+   * DP-D3 (DW-6): a click on a county layer's map lands on a ROW, so the
+   * pane carries the rail — the county's numbers under the layers that are
+   * on, its place report, and "Add to set" on each measure. A point layer's
+   * rows are its dots, so a county click there is a click on the ground
+   * between them and the rail would answer a question nobody asked.
+   */
+  it('carries the county rail for a county layer, and not for a point layer', async () => {
+    stubViewportWidth(1280)
+    const county = await mountAt('/library/geo/data')
+    await openMapPane(county)
+    expect(county.findComponent(MapPane).props('countyRail')).toBe(true)
+
+    mockedSchema.mockResolvedValue({ ...GEO_SCHEMA, layer: POINT_LAYER })
+    mockedSharedManifest.mockResolvedValue([manifestEntry('point')])
+    const points = await mountAt('/library/geo/data')
+    await openMapPane(points)
+    expect(points.findComponent(MapPane).props('countyRail')).toBe(false)
+  })
+
   it('draws a point layer whole and says so, because `only` cannot filter dots', async () => {
     stubViewportWidth(1280)
     mockedSchema.mockResolvedValue({ ...GEO_SCHEMA, layer: POINT_LAYER })

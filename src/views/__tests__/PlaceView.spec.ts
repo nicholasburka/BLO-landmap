@@ -864,6 +864,46 @@ describe('Show on map, in place (MW-2)', () => {
     expect(w.findComponent(PaneLens).exists()).toBe(true)
   })
 
+  /**
+   * DP-D4. Walkthrough B, step 11: a reader weights broadband against
+   * hospitals on the map, clicks one county, presses Place report — and the
+   * report's own "Show on map" hands back the default index. The weighting is
+   * gone, over the one county they were asking about.
+   *
+   * The fix carries nothing new: the map writes its layers, weights and
+   * directions into its own URL (DP-A6) and the rail's link already carries
+   * that URL as `from=`, so the score is in this page's query to be read.
+   */
+  it('reopens on the score the reader came from, framed on the county', async () => {
+    stubViewportWidth(1280)
+    const from = encodeURIComponent('/?layers=pct_Black,life_expectancy&weights=pct_Black:9,life_expectancy:2&dirs=life_expectancy:l')
+    const w = await mountPlace(`geoid=13121&from=${from}&fromTitle=Fulton+County%2C+GA`)
+    await w.get('[data-testid="place-map-open"]').trigger('click')
+    await settleMap()
+
+    const pane = w.findComponent(MapPane)
+    // The layers the reader had on — and NOT the default index, which is what
+    // this page used to force back on.
+    expect(pane.props('layers').demographic.value).toEqual(['pct_Black', 'life_expectancy'])
+    expect(pane.props('layers').demographic.value).not.toContain('combined_scores_v2')
+    // Under the same weights and the same directions.
+    expect(pane.props('query').scoring.value).toEqual([
+      { layerId: 'pct_Black', weight: 9, direction: 'higher_better' },
+      { layerId: 'life_expectancy', weight: 2, direction: 'lower_better' },
+    ])
+    // Framed on this county rather than on the nation.
+    expect(pane.props('fit')).toEqual({ geoIds: ['13121'] })
+  })
+
+  it('keeps today’s behaviour for a reader with no score to lose', async () => {
+    stubViewportWidth(1280)
+    // A way back that is a page rather than a map: nothing to restore.
+    const w = await mountPlace('geoid=13121&from=%2Flibrary%2Fflood&fromTitle=Flood+risk')
+    await w.get('[data-testid="place-map-open"]').trigger('click')
+    await settleMap()
+    expect(w.findComponent(MapPane).props('layers').demographic.value).toEqual(['combined_scores_v2'])
+  })
+
   it('is the same pane from the county card’s button — not a second one', async () => {
     stubViewportWidth(1280)
     const w = await mountPlace()

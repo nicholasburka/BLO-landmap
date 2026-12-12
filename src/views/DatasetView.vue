@@ -981,6 +981,18 @@ const currentView = useCurrentView(map.state, { focus: map.focus })
  */
 const offersMap = computed(() => !!schema.value?.layer && !props.hostMap)
 
+/**
+ * DP-D3 (DW-6): does a click on this pane's map land on a ROW?
+ *
+ * Only for a county layer. Its rows are counties, so clicking a polygon is
+ * clicking a row, and the rail is the long form of it — the county's numbers
+ * under the layers that are on, its place report, and "Add to set" on each
+ * measure. A point layer's rows are its dots: a county click there is a click
+ * on the ground between them, and a rail would answer a question nobody
+ * asked. Same split `only` above makes, for the same reason.
+ */
+const drawsCounties = computed(() => schema.value?.layer?.geometry === 'county')
+
 /** MW-2: the host's pane, when it handed one down instead of a bare `true`. */
 const hostMapDelegate = computed<DatasetHostMap | null>(() =>
   props.hostMap && typeof props.hostMap === 'object' ? props.hostMap : null,
@@ -1870,6 +1882,7 @@ function openRowHref(row: DatasetRow): string | null {
         :title="paneTitle"
         :note="paneNote"
         :address-search="!!internalUser"
+        :county-rail="drawsCounties"
         label="These rows on the map"
         @close="map.close()"
         @expand="map.expand()"

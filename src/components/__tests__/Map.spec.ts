@@ -48,6 +48,9 @@ vi.mock('@/lib/apiBase', () => ({
 import Map from '../Map.vue'
 import { resetCountyDataCache } from '@/composables/useMapData'
 import { clearInternalLayerCache } from '@/lib/internalLayers'
+// DP-D4: the report's own reader, so the two halves of the hop are asserted
+// against one definition of "the score in the way back".
+import { carriedScore } from '@/composables/useShowOnMap'
 import { clearStateOutlines } from '@/lib/stateGeometry'
 import { resetWelcomeSession, WELCOME_KEY } from '@/lib/welcome'
 import DATASETS from '@/config/datasetsManifest.generated.json'
@@ -575,6 +578,63 @@ describe('Map — the county detail panel (DP-A9.3)', () => {
     const hrefs = vmOf(wrapper).walkthroughStats.map((s: { sourceHref?: string }) => s.sourceHref)
     expect(hrefs).toContain('/layers/pct_Black')
     expect(hrefs.every((h: string | undefined) => !!h)).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+/**
+ * DP-D3/DP-D4 — the rail's place report carries the map it was read on.
+ *
+ * Walkthrough B, step 11: a reader weights two measures, clicks a county,
+ * opens its place report, presses "Show on map" there — and gets the default
+ * index back. The weighting is lost at the hop. The fix adds no parameter of
+ * its own: since DP-A6 the map's URL already holds the layers, weights and
+ * directions, and MW-3's `from=` carries that URL, so the one link both gets
+ * the reader to the report and tells it what they were looking at.
+ */
+describe('Map — the rail\'s place report keeps the score (DP-D4)', () => {
+  it('carries this map\'s own URL as the way back, score and all', async () => {
+    const { wrapper } = await mountMap()
+    vmOf(wrapper).toolContext.applyQueryState({
+      layers: [
+        { layerId: 'pct_Black', weight: 9, direction: 'higher_better' },
+        { layerId: 'median_home_value', weight: 2, direction: 'lower_better' },
+      ],
+      filters: [],
+      limit: null,
+      regionStates: [],
+      explanation: '',
+    })
+    await settle()
+    vmOf(wrapper).inspectCounty('13121')
+    await settle()
+    await afterViewportDebounce()
+
+    const href = vmOf(wrapper).railPlaceHref as string
+    const query = new URLSearchParams(href.slice(href.indexOf('?') + 1))
+    expect(href.startsWith('/place?')).toBe(true)
+    expect(query.get('geoid')).toBe('13121')
+    // A path with nothing to call it renders no "Back to" (`parseMapDeepLink`),
+    // so the county's own name goes with it.
+    expect(query.get('fromTitle')).toContain('Fulton')
+
+    // And the way back is a map URL the report can read the score out of —
+    // asserted through the reader the report itself uses, so the two halves
+    // of DP-D4 cannot drift apart.
+    expect(carriedScore(query.get('from'))).toEqual({
+      layers: ['pct_Black', 'median_home_value'],
+      weights: [
+        { layerId: 'pct_Black', weight: 9, direction: 'higher_better' },
+        { layerId: 'median_home_value', weight: 2, direction: 'lower_better' },
+      ],
+    })
+    wrapper.unmount()
+  })
+
+  it('offers no place report with no county inspected', async () => {
+    const { wrapper } = await mountMap()
+    expect(vmOf(wrapper).railPlaceHref).toBe('')
+    expect(wrapper.find('[data-testid="county-rail-place"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

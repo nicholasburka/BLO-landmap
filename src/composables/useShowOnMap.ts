@@ -32,7 +32,7 @@ import { useMapState, type MapState } from '@/composables/useMapState'
 import { isInternalLayerId } from '@/lib/internalLayers'
 import { boundsForFeatures } from '@/lib/internalFeatureLayers'
 import type { MapFitRequest } from '@/components/MapCanvas.vue'
-import type { MapFocus } from '@/lib/mapDeepLinks'
+import { parseMapQueryState, type MapFocus } from '@/lib/mapDeepLinks'
 import type { ScoringQueryLayer } from '@/types/mapTypes'
 
 /**
@@ -98,6 +98,61 @@ export interface ShowOnMap extends MapPaneToggle {
   open: (options?: { focus?: MapFocus | null }) => void
   /** Hand the page's current selection to the map. Called for you. */
   sync: () => Promise<void>
+}
+
+// --- DP-D4: the score a reader arrived with --------------------------------
+
+/** A map's scoring query, as a page that was linked FROM that map can replay
+ *  it: the layer ids, and the weight and direction each was read under. */
+export interface CarriedScore {
+  layers: string[]
+  weights: ScoringQueryLayer[]
+}
+
+/**
+ * The custom score behind a `?from=` link (DP-D4).
+ *
+ * A place report opened from the map used to reopen its own pane on the
+ * default index, so a reader who had spent ten minutes weighting broadband
+ * against hospitals clicked one county and lost the weighting (walkthrough B,
+ * step 11). Nothing had to be invented to fix it: since DP-A6 the map writes
+ * its layers, weights and directions into its own URL, and MW-3's `from=`
+ * already carries that URL — the way back IS the score.
+ *
+ * So this reads the score out of the way back. '' or a `from` that names no
+ * layers answers null, which is the signal to keep today's behaviour: a
+ * report reached from the nav, from a search or from a bare link has no score
+ * to restore, and the default index is the right thing to show it.
+ *
+ * Deliberately NOT a fetch of the `map` scratch document. The scratch is the
+ * PUBLIC MAP's last state, which is not the same claim: a reader can open a
+ * report from a link in a note three days later and would be handed a
+ * weighting they do not remember making, attached to a county they did not
+ * choose it for. A link says where the reader came from; a scratch only says
+ * where they have been.
+ */
+export function carriedScore(from: string | null | undefined): CarriedScore | null {
+  const path = (from ?? '').trim()
+  // The same shape `isSafeOriginPath` vouches for: a same-origin relative
+  // path, never an absolute URL this page would then read a query off.
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('://')) return null
+  const cut = path.indexOf('?')
+  if (cut === -1) return null
+  const query: Record<string, string> = {}
+  for (const [key, value] of new URLSearchParams(path.slice(cut + 1))) query[key] = value
+  const carried = parseMapQueryState(query)
+  if (carried.layers.length === 0) return null
+  return {
+    layers: carried.layers,
+    weights: carried.layers.map(layerId => {
+      const direction = carried.directions[layerId]
+      return {
+        layerId,
+        weight: carried.weights[layerId] ?? 5,
+        ...(direction ? { direction } : {}),
+      }
+    }),
+  }
 }
 
 /** Two extents, as the canvas would read them: the same four numbers is the

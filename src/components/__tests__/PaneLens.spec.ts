@@ -12,6 +12,7 @@ import PaneLens from '../PaneLens.vue'
 import LensHeader from '../LensHeader.vue'
 import LayerBrowser from '../LayerBrowser.vue'
 import SaveAsSetControl from '../SaveAsSetControl.vue'
+import SaveAsIndexControl from '../SaveAsIndexControl.vue'
 import { useMapState, type MapState } from '@/composables/useMapState'
 import { featureLayersFrom, registerInternalLayers, unregisterInternalLayers, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import { PUBLIC_MAP_ROWS } from '@/lib/layerBrowser'
@@ -591,6 +592,44 @@ describe('PaneLens — Save as working set lives here too (MW-5)', () => {
     const withoutFocus = lens()
     await nextTick()
     expect(withoutFocus.findComponent(SaveAsSetControl).props('focus')).toBeNull()
+  })
+})
+
+/**
+ * DP-D2 (review move 4): one verb for keeping a weighting, in both the places
+ * a weighting is shown.
+ *
+ * The pane's Lens reads the same "What's in this score" breakdown the public
+ * map's does, so it gets the same control under it — fed the pane's own
+ * layers and query, which is what makes the index it saves the score this
+ * map is painted with. The control's own states are pinned in
+ * `SaveAsIndexControl.spec.ts`; what this spec owns is that the pane mounts
+ * it over its own state rather than over a copy.
+ */
+describe('PaneLens — Save as an index (DP-D2)', () => {
+  it('mounts the control under the legend, over the same layers and query', async () => {
+    withManifest([COUNTY])
+    state.layers.internal.value = ['internal-target']
+    state.layers.demographic.value = ['pct_Black']
+    const w = lens()
+    await nextTick()
+
+    const control = w.findComponent(SaveAsIndexControl)
+    expect(control.exists()).toBe(true)
+    expect(control.props('layers')).toBe(state.layers)
+    expect(control.props('query')).toBe(state.query)
+    // Two scored layers, so there is an index to keep — the control's own
+    // gate reads this same query.
+    expect(state.query.scoring.value).toHaveLength(2)
+  })
+
+  it('forwards the record the pane was opened on, so a set started here remembers it', async () => {
+    const w = lens({ focus: { layerId: 'internal-sites', label: 'Old Rail Yard' } })
+    await nextTick()
+    expect(w.findComponent(SaveAsIndexControl).props('focus')).toEqual({
+      layerId: 'internal-sites',
+      label: 'Old Rail Yard',
+    })
   })
 })
 

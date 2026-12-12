@@ -66,7 +66,10 @@ import {
   type InternalFeatureLayer,
   type InternalFeatureCollection,
 } from '@/lib/internalLayers'
-import { defaultRollupOf, rollupsOf, type RollupLike } from '@/lib/rollupMeasures'
+import { defaultRollupOf, parentIdOf, rollupsOf, type RollupLike } from '@/lib/rollupMeasures'
+// DP-D3: the same national figure the public map's rail colours a stat
+// against, so one county reads alike in the rail and in the pane.
+import { NATIONAL_AVERAGES } from '@/config/nationalAverages'
 import type { EntityRef } from '@/lib/entityRail'
 import type { QueryStateInput, RankedCountyInfo } from '@/lib/mapTools'
 // Type only — DP-B4's framing builders below answer "this map, as the thing a
@@ -194,6 +197,27 @@ export interface MapLayerState {
    *  popup's reverse link name a county. The GEOID itself when nothing
    *  loaded knows it. */
   countyLabel: (geoId: string) => string
+  /**
+   * DP-D3: one layer's raw number for one county, from whichever store holds
+   * it — the library's values, or the prebuilt county file.
+   *
+   * On the facade rather than only on the outer `useMapState()` return
+   * because a PANE is handed `layers` and `query` and nothing else (that is
+   * what `PaneLens` reads), and the county rail inside a pane has to be able
+   * to say what this county's numbers are. `countyStatsOf` below is the only
+   * caller, and the public map's own rail reads the identical function off
+   * the outer object.
+   */
+  rawValue: (layerId: string, geoId: string) => unknown
+  /**
+   * DP-D2: re-read the library's layer manifest into this map.
+   *
+   * An index saved from the map is a layer that did not exist a moment ago,
+   * and `toggle.internal` refuses an id the manifest does not carry — so
+   * "Draw it" has to reload before it can draw. Same two steps the set
+   * page's own save already takes (`invalidateInternalManifest`, then this).
+   */
+  reload: () => Promise<void>
   /** RU-3: the drill-through. Switch this layer's row to Points, narrow the
    *  overlay to one county, and leave the framing to the canvas. */
   showPointsInCounty: (pointLayerId: string, geoId: string) => void
@@ -1301,6 +1325,8 @@ export function useMapState(init: MapStateInit = {}) {
     drawnRows,
     pointCountyFilters,
     countyLabel,
+    rawValue: getRawLayerValueFor,
+    reload: loadInternalLayers,
     showPointsInCounty,
     showCountyRollup,
     clearPointCountyFilter,
@@ -1494,4 +1520,128 @@ export function framingOf(
     viewport: layers.viewport.value,
     focus,
   }
+}
+
+
+// --- DP-D3: one county, as the rail reads it -------------------------------
+
+/** A row of `CountyRail`'s `stats` — one measure of one county. */
+export interface CountyStat {
+  layerId: string
+  name: string
+  value: string
+  delta: 'good' | 'bad' | 'neutral'
+  tooltip: string
+  sourceHref?: string
+  sourceLabel?: string
+}
+
+/** The score line of `CountyRail`, for one county on one map. */
+export interface CountyScore {
+  score: number | null
+  /** 100 for a weighted composite, 5 for the precomputed index. */
+  scale: 5 | 100
+  rank: { rank: number; total: number } | null
+}
+
+/**
+ * Where a number came from, as somewhere a reader can go (DP-A9.4).
+ *
+ * A roll-up measure (`internal-hospitals~per_10k`) belongs to its PARENT
+ * dataset: the measure has no page of its own, and the dataset is what the
+ * reader is actually asking about.
+ */
+function statSourceOf(layerId: string, source: string): { href: string; label: string } | null {
+  if (isInternalLayerId(layerId)) {
+    const slug = slugFromLayerId(parentIdOf(layerId))
+    return slug ? { href: `/library/${encodeURIComponent(slug)}`, label: source || 'View the dataset' } : null
+  }
+  if (!LAYER_REGISTRY[layerId]) return null
+  return { href: `/layers/${encodeURIComponent(layerId)}`, label: source || 'About this measure' }
+}
+
+/**
+ * This county's numbers, one row per scored layer on this map (DP-D3).
+ *
+ * The rail is a dumb panel: every surface that shows one has to hand it
+ * `stats`, and the public map built them inline. A pane is handed `layers`
+ * and `query` and nothing else, so this is the SAME reading as a free
+ * function over the facade — which is what lets the rail mount inside
+ * `MapPane` without the host page assembling eight formatted strings.
+ *
+ * `layers.all` and not `scoredLayerIdsOf`: the precomputed index is not a
+ * measure of this county, it is the whole score, and it has its own line
+ * above (`countyScoreOf`). A shaded state layer is excluded for the same
+ * reason it is excluded from the query — it has no county value to show.
+ *
+ * Blank is not zero: a layer with no value for this county formats as the
+ * registry's own missing string rather than being dropped, so a reader can
+ * see that the map is drawing a layer this county is not in.
+ */
+export function countyStatsOf(
+  layers: MapLayerState,
+  geoId: string,
+  /** The layers to read, when a surface means something other than "what is
+   *  scored": the public map's inspect mode falls back to a default snapshot
+   *  so a casual click on a resting map still says something. */
+  ids: readonly string[] = layers.all.value,
+): CountyStat[] {
+  if (!geoId) return []
+  return ids.map(layerId => {
+    const reg = LAYER_REGISTRY[layerId]
+    // The stores answer `unknown` — a number for every layer that has one,
+    // and a string for the handful that are categorical (commute time).
+    const raw = layers.rawValue(layerId, geoId) as number | string | null | undefined
+    const avg = NATIONAL_AVERAGES[layerId]?.value
+    const direction = reg?.direction
+    let delta: 'good' | 'bad' | 'neutral' = 'neutral'
+    if (typeof raw === 'number' && typeof avg === 'number' && avg > 0 && direction) {
+      const ratio = raw / avg
+      if (Math.abs(ratio - 1) < 0.02) delta = 'neutral'
+      else if (direction === 'higher_better') delta = raw > avg ? 'good' : 'bad'
+      else delta = raw < avg ? 'good' : 'bad'
+    }
+    const source = reg?.source ?? ''
+    const sourceLine = source ? `Source: ${source}${reg?.year ? ` (${reg.year})` : ''}` : ''
+    const link = statSourceOf(layerId, source)
+    return {
+      layerId,
+      name: layerNameOf(layers, layerId),
+      value: reg?.formatValue(raw) ?? '—',
+      delta,
+      tooltip: [reg?.description, sourceLine].filter(Boolean).join('\n'),
+      ...(link ? { sourceHref: link.href, sourceLabel: link.label } : {}),
+    }
+  })
+}
+
+/**
+ * This county's score on this map, and where it ranks (DP-D3).
+ *
+ * Two readings, the same split the public map's rail makes: two or more
+ * scored layers is a weighted composite out of 100, ranked within what this
+ * map ranks; anything less is the precomputed index out of 5 when the index
+ * is what is drawn, and otherwise no score at all — a map drawing one layer
+ * has that layer's own number in `stats`, and inventing a score for it would
+ * be a second answer to the same question.
+ */
+export function countyScoreOf(
+  layers: MapLayerState,
+  query: MapQueryState,
+  geoId: string,
+): CountyScore {
+  const none: CountyScore = { score: null, scale: 5, rank: null }
+  if (!geoId) return none
+  if (layers.all.value.length >= 2) {
+    const score = query.scores.value.get(geoId)?.score ?? null
+    const at = query.ranked.value.findIndex(county => county.geoId === geoId)
+    return {
+      score,
+      scale: 100,
+      rank: at === -1 ? null : { rank: at + 1, total: query.ranked.value.length },
+    }
+  }
+  if (!layers.demographic.value.includes('combined_scores_v2')) return none
+  const index = layers.rawValue('combined_scores_v2', geoId)
+  return { score: typeof index === 'number' ? index : null, scale: 5, rank: null }
 }

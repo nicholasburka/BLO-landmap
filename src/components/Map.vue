@@ -182,6 +182,12 @@
           :layer-weights="layerWeights"
           :has-active-filters="activeFilters.length > 0"
         />
+        <!-- DP-D2 (review move 4): the verb that KEEPS a weighting, directly
+             under the breakdown that shows it. The legend is where a reader
+             reads "what's in this score", so it is where they can save it;
+             the control renders itself away with fewer than two scored
+             layers, which is the same gate the breakdown appears under. -->
+        <SaveAsIndexControl :layers="state.layers" :query="state.query" />
         <!-- RU-3: which county a drawn overlay is narrowed to, and the way
              out of it — beside the legend, which is where "what is this map
              right now" is answered. -->
@@ -276,6 +282,7 @@
       :query-descriptor="railQueryDescriptor"
       v-model:selected-state="rankingStateFilter"
       :rankings-limit="activeLimit"
+      :place-href="railPlaceHref"
       :land-search="railLandSearchState"
       @prev="walkthroughPrev"
       @next="walkthroughNext"
@@ -293,7 +300,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch, computed, nextTick, type Ref } from "vue";
-import { layerNameOf } from "@/composables/useMapState";
+import { countyStatsOf, layerNameOf } from "@/composables/useMapState";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import MapboxGeocoder from "@mapbox/mapbox-gl-geocoder";
@@ -314,7 +321,6 @@ import {
   MAP_CONFIG,
 } from "@/config/constants";
 import { LAYER_REGISTRY } from "@/config/layerRegistry";
-import { NATIONAL_AVERAGES } from "@/config/nationalAverages";
 // BLO_PRESET available in @/config/presets for future "load preset" feature
 import CountyModal from "@/components/CountyModal.vue";
 import LayerControls from "@/components/LayerControls.vue";
@@ -331,8 +337,6 @@ import {
 // DP-A9.2: one rule for which ranked rows are on screen, shared with the
 // panel that draws them.
 import { rankingRows } from "@/lib/countyRanking";
-// DP-A9.4: a measure's source, as a page a reader can open.
-import { parentIdOf } from "@/lib/rollupMeasures";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
 import { completeFirstRunStep } from "@/lib/firstRun";
 import Lens from "@/components/Lens.vue";
@@ -341,6 +345,8 @@ import { useScratch } from "@/composables/useScratch";
 import LensHeader from "@/components/LensHeader.vue";
 import { pointLayerNamesOf, scoringChipsOf } from "@/lib/lensHeader";
 import LensLegend from "@/components/LensLegend.vue";
+// DP-D2: "Save as an index", under the legend's breakdown.
+import SaveAsIndexControl from "@/components/SaveAsIndexControl.vue";
 import CountyFilterChip from "@/components/CountyFilterChip.vue";
 import LensLayers from "@/components/LensLayers.vue";
 import LensContext from "@/components/LensContext.vue";
@@ -406,7 +412,6 @@ const {
   query: queryState,
   getCountyName,
   getStateName,
-  getRawLayerValueFor,
   stateAbbrFromGeo: getStateAbbrFromGeo,
   filteredOutCountyIds,
   repaint,
@@ -725,93 +730,28 @@ const INSPECT_DEFAULT_LAYERS = [
   'life_expectancy',
 ] as const;
 
-/** Layers we DON'T color in the rail. Empty by default — for the BLO
- *  audience, both higher Black population and higher diversity are
- *  positive indicators (the index is built around supporting Black
- *  community-building), so we lean into the registry's direction
- *  judgments rather than hiding from them. */
-const NEUTRAL_LAYER_IDS = new Set<string>();
-
-/** Stat lines shown in the rail — one per active scoring layer when a query
- *  is running; otherwise a default snapshot for inspect mode. Each row gets
- *  a `delta` of 'good' | 'bad' | 'neutral' based on:
- *    - LAYER_REGISTRY[id].direction (higher_better vs lower_better)
- *    - county value vs the national average for that layer
- *  Coloring is suppressed for descriptive layers (pct_Black, diversity_index)
- *  where "better" isn't a meaningful frame. */
+/**
+ * Stat lines shown in the rail — one per active scoring layer when a query is
+ * running; otherwise a default snapshot, so a casual click on the resting map
+ * still says something.
+ *
+ * The READING is `countyStatsOf`, shared with the rail mounted inside a pane
+ * (DP-D3): the value out of whichever store holds it, the national average it
+ * is better or worse than, the provenance line, and the page that explains the
+ * measure. It was written out here, and a pane that assembled its own would
+ * have been a second answer to "what are this county's numbers" — the defect
+ * the rail's own `stats` prop invites, since the panel itself holds no
+ * opinion. What stays here is the one thing that IS the public map's own:
+ * which layers to read when nothing is scored.
+ */
 const walkthroughStats = computed(() => {
   const geoId = currentCounty.value?.id;
   if (!geoId) return [];
   const layerIds = allSelectedLayers.value.length > 0
     ? allSelectedLayers.value
     : (inspectActive.value ? [...INSPECT_DEFAULT_LAYERS] : []);
-  return layerIds.map(layerId => {
-    const reg = LAYER_REGISTRY[layerId];
-    const raw = getRawLayerValueFor(layerId, geoId);
-    const avg = NATIONAL_AVERAGES[layerId]?.value;
-    const dir = reg?.direction;
-    let delta: 'good' | 'bad' | 'neutral' = 'neutral';
-    if (
-      typeof raw === 'number' &&
-      typeof avg === 'number' &&
-      avg > 0 &&
-      dir &&
-      !NEUTRAL_LAYER_IDS.has(layerId)
-    ) {
-      // Within ±2% of average → neutral; otherwise green/red by direction.
-      const ratio = raw / avg;
-      if (Math.abs(ratio - 1) < 0.02) delta = 'neutral';
-      else if (dir === 'higher_better') delta = raw > avg ? 'good' : 'bad';
-      else delta = raw < avg ? 'good' : 'bad';
-    }
-    // Tooltip: dataset source + year + a 1-line description if we have one.
-    // The user's pain point: rates like "100% Black homeownership" in
-    // tiny-population counties read as facts when they're sample-size
-    // artifacts. Surfacing the source nudges them to think about
-    // provenance and (eventually) click through to the dataset page.
-    const source = reg?.source ?? '';
-    const year = reg?.year ?? '';
-    const sourceLine = source
-      ? `Source: ${source}${year ? ` (${year})` : ''}`
-      : '';
-    const tooltipParts = [
-      reg?.description,
-      sourceLine,
-    ].filter(Boolean) as string[];
-    const link = statSourceLink(layerId, source);
-    return {
-      layerId,
-      name: reg?.name ?? layerId,
-      value: reg?.formatValue(raw) ?? '?',
-      delta,
-      tooltip: tooltipParts.join('\n'),
-      sourceHref: link?.href,
-      sourceLabel: link?.label,
-    };
-  });
+  return countyStatsOf(state.layers, geoId, layerIds);
 });
-
-/**
- * DP-A9.4: where a number came from, as somewhere a reader can go.
- *
- * The provenance of a rate like "100% Black homeownership in a county of
- * four hundred people" is the whole of whether it means anything, and it was
- * an `aria-hidden` span with the source in a `title=` — reachable by hover
- * and by nothing else. Both destinations already exist: a held dataset has a
- * library entry, a public measure has its own page.
- *
- * A roll-up measure (`internal-hospitals~per_10k`) belongs to its PARENT
- * dataset, so `parentIdOf` is what names the entry — the measure has no page
- * of its own and the dataset is what a reader is actually asking about.
- */
-const statSourceLink = (layerId: string, source: string): { href: string; label: string } | null => {
-  if (isInternalLayerId(layerId)) {
-    const slug = slugFromLayerId(parentIdOf(layerId));
-    return slug ? { href: `/library/${encodeURIComponent(slug)}`, label: source || 'View the dataset' } : null;
-  }
-  if (!LAYER_REGISTRY[layerId]) return null;
-  return { href: `/layers/${encodeURIComponent(layerId)}`, label: source || 'About this measure' };
-};
 
 // ============= Phase 4f follow-up: Rank Explorer =============
 //
@@ -1711,6 +1651,27 @@ const chat = useChat(toolContext, {
 const route = useRoute();
 const router = useRouter();
 const { internalUser } = useAuth();
+
+/**
+ * DP-D3/DP-D4: this county's place report, carrying the map it was read on.
+ *
+ * `from=` is MW-3's way back and, since DP-A6, the map's own URL already
+ * holds the layers, weights, directions and filters on screen — so the one
+ * link does both jobs: it gets the reader to the report, and it lets the
+ * report's own "Show on map" reopen on the score they came from rather than
+ * on the default index (`carriedScore`, walkthrough B step 11). Nothing is
+ * duplicated into a second parameter; the way back IS the score.
+ */
+const railPlaceHref = computed(() => {
+  const geoId = currentCounty.value?.id;
+  if (!geoId) return "";
+  const params = new URLSearchParams({
+    geoid: geoId,
+    from: route.fullPath,
+    fromTitle: state.layers.countyLabel(geoId) || "the map",
+  });
+  return `/place?${params.toString()}`;
+});
 
 /**
  * P5-71 / P5-74: "Show a layer on the map" ticks off the first-run checklist

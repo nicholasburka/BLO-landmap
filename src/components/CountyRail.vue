@@ -8,6 +8,7 @@
       'county-rail--walk': mode === 'walk',
       'county-rail--inspect': mode === 'inspect',
       'county-rail--collapsed': collapsed,
+      'county-rail--inline': placement === 'inline',
     }"
     role="complementary"
     :aria-label="`County ${surface}`"
@@ -157,11 +158,23 @@
         </li>
       </ul>
 
-      <button
-        class="rail-details"
-        type="button"
-        @click="$emit('view-details')"
-      >View full details ▸</button>
+      <div class="rail-exits">
+        <!-- DP-D3: everything about this county, not just what is drawn. The
+             rail's own link, rather than a stop at the modal first: the modal
+             is "the layers that are on, bigger", and the place report is the
+             other question. -->
+        <RouterLink
+          v-if="placeHref"
+          class="rail-place"
+          data-testid="county-rail-place"
+          :to="placeHref"
+        >Place report →</RouterLink>
+        <button
+          class="rail-details"
+          type="button"
+          @click="$emit('view-details')"
+        >View full details ▸</button>
+      </div>
 
       <!-- Find land for sale: contextual CTA. Hidden until the parent
            wires `landSearch` (so a rail in a context without listings
@@ -386,6 +399,31 @@ const props = defineProps<{
   /** "walk" — multi-county tour with prev/next/rank.
    *  "inspect" — single-county glance, X to close. */
   mode: 'walk' | 'inspect'
+  /**
+   * DP-D3 (DW-6): where this rail is mounted.
+   *
+   * `'fixed'` (the default) is the public map's: pinned to the viewport over
+   * a full-screen map. `'inline'` is inside a `MapPane`'s own box — no
+   * viewport offsets and no `z-index` of its own, so it rides the pane's
+   * stacking context and scrolls with the page the pane is on.
+   *
+   * The set page could not mount this component unedited for exactly this
+   * reason: a `position: fixed` panel over an in-flow table hangs in the
+   * middle of the screen whatever the reader scrolls to, which is why
+   * `SetCountyDrawer` exists. This prop is what retires that reason.
+   */
+  placement?: 'fixed' | 'inline'
+  /**
+   * DP-D3/DP-D4: the place report for the county on screen, when the host
+   * has one to offer.
+   *
+   * A string rather than a GEOID because the two hosts carry different
+   * things in it: the public map puts its own URL in `from=`, which after
+   * DP-A6 holds the layers, weights and directions this rail's numbers were
+   * read under, and that is how `/place`'s "Show on map" can reopen on the
+   * score the reader came from rather than the default index.
+   */
+  placeHref?: string
   /** Walk-mode only — ignored in inspect mode. */
   rank?: number
   total?: number
@@ -769,6 +807,27 @@ function formatRank(n: number): string {
   animation: rail-slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/**
+ * DP-D3 (DW-6): the same rail, inside a pane's box.
+ *
+ * Every viewport offset is dropped and nothing is stacked above the page:
+ * the rail fills the box its host positions it in, so it scrolls with the
+ * page the pane is on instead of hanging over it. The slide-in goes too —
+ * it is an overlay's entrance, and this one is part of the panel.
+ */
+.county-rail--inline {
+  position: static;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  width: 100%;
+  max-height: 100%;
+  z-index: auto;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  animation: none;
+}
+
 .rail-eyebrow {
   font-family: var(--blo-font-display, 'Fraunces', serif);
   font-size: var(--blo-text-micro);
@@ -1102,6 +1161,28 @@ function formatRank(n: number): string {
 .rail-stat--expanded .rail-stat-info {
   color: var(--blo-ink-soft, #2a2a2a);
   opacity: 1;
+}
+
+/* DP-D3: the two ways out of a county — its place report and the full
+   details — on one line, so neither reads as the only one. */
+.rail-exits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rail-place {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--blo-ink, #111);
+  text-decoration: none;
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 999px;
+}
+.rail-place:hover {
+  border-color: var(--blo-stone-soft, #9a948e);
 }
 
 .rail-details {
@@ -1614,6 +1695,16 @@ function formatRank(n: number): string {
   }
   .county-rail--collapsed .rail-header-county {
     display: inline-block;
+  }
+  /* DP-D3: a phone's rail is a sheet pinned to the bottom of the screen.
+     An inline one is not — it is a block of the pane, and the override has
+     to be repeated inside the breakpoint or the sheet's offsets win. */
+  .county-rail--inline {
+    right: auto;
+    left: auto;
+    bottom: auto;
+    width: 100%;
+    max-height: 100%;
   }
 }
 </style>

@@ -433,3 +433,94 @@ describe('MapPane — the address search (DW-4)', () => {
     expect((window as unknown as { __bloMap?: unknown }).__bloMap).toBeUndefined()
   })
 })
+
+/**
+ * DP-D3 (DW-6) — the county rail, in the pane.
+ *
+ * The rail is a panel with no opinions: it is handed a county's name, its
+ * score and a formatted row per measure, and the public map built all three
+ * inline. That is why the set page could not mount the component and grew a
+ * drawer of its own. Here the pane builds them from its OWN state, so the
+ * rail answers for the map it is standing on and not for the public map.
+ */
+describe('MapPane — the county rail inside it (DP-D3)', () => {
+  /** Click a county on the pane's canvas, the way the canvas does. */
+  async function clickCounty(w: ReturnType<typeof paneWith>, geoId: string): Promise<void> {
+    await w.findComponent(MapCanvas).vm.$emit('county-click', geoId)
+    // The rail is deferred (nine views mount this component; one has asked
+    // for the rail), so await the same specifier it defers on and then settle
+    // on microtasks — a sleep here would be timing Vite's transform.
+    await import('@/components/CountyRail.vue')
+    for (let i = 0; i < 20 && !w.find('[data-testid="county-rail"]').exists(); i++) {
+      await flushPromises()
+    }
+  }
+
+  it('opens no rail at all unless the host asked for one', async () => {
+    const w = paneWith()
+    await settleCanvas()
+    await clickCounty(w, '13121')
+    expect(w.find('[data-testid="map-pane-rail"]').exists()).toBe(false)
+    // The host still hears the press — that is not the rail's to take away.
+    expect(w.emitted('county-click')?.[0]).toEqual(['13121'])
+  })
+
+  it('opens on a clicked county, with this pane’s own layers as its stats', async () => {
+    state.layers.demographic.value = ['pct_Black']
+    const w = paneWith({ countyRail: true })
+    await settleCanvas()
+    await clickCounty(w, '13121')
+
+    const rail = w.get('[data-testid="map-pane-rail"]')
+    // Inline, never the public map's fixed overlay.
+    expect(rail.get('[data-testid="county-rail"]').classes()).toContain('county-rail--inline')
+    // The county is named from this map's own county file…
+    expect(rail.text()).toContain('Fulton County')
+    // …and the stat is the layer THIS pane has on, formatted and valued from
+    // the pane's own state rather than handed in by the page.
+    expect(rail.text()).toContain('Percent Black')
+    expect(rail.text()).toContain('44.50%')
+    // The host hears the same press.
+    expect(w.emitted('county-click')?.[0]).toEqual(['13121'])
+  })
+
+  it('offers the place report, and takes the host’s own link when it has one', async () => {
+    const w = paneWith({ countyRail: true })
+    await settleCanvas()
+    await clickCounty(w, '13121')
+    expect(w.get('[data-testid="county-rail-place"]').attributes('href')).toBe('/place?geoid=13121')
+
+    const carried = paneWith({
+      countyRail: true,
+      placeHref: (geoId: string) => `/place?geoid=${geoId}&from=%2F%3Flayers%3Dpct_Black`,
+    })
+    await settleCanvas()
+    await clickCounty(carried, '13121')
+    expect(carried.get('[data-testid="county-rail-place"]').attributes('href')).toBe(
+      '/place?geoid=13121&from=%2F%3Flayers%3Dpct_Black',
+    )
+  })
+
+  it('closes on the rail’s own ×, leaving the pane open', async () => {
+    const w = paneWith({ countyRail: true })
+    await settleCanvas()
+    await clickCounty(w, '13121')
+
+    await w.get('.rail-exit').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="map-pane-rail"]').exists()).toBe(false)
+    expect(w.find('[data-testid="map-pane"]').exists()).toBe(true)
+  })
+
+  it('positions the rail inside the pane’s box, not over the viewport', () => {
+    const css = readStyles('src/components/MapPane.vue')
+    const rule = ruleFor(css, '.pane-rail')
+    expect(rule).toContain('position: absolute')
+    // Below this width `useMapPane` closes the pane; an expanded one would
+    // still have a rail, and a 320 px panel over a 360 px canvas is the map
+    // replaced by a list.
+    const narrow = mediaBlock(css, 1023)
+    expect(narrow).toContain('.pane-rail')
+    expect(narrow).toContain('display: none')
+  })
+})

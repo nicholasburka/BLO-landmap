@@ -17,6 +17,7 @@ import {
   type InternalLayerManifestEntry,
 } from '@/lib/internalLayers'
 import {
+  carriedScore,
   useShowOnMap,
   type MapSelection,
   type ShowOnMap,
@@ -586,5 +587,74 @@ describe('useShowOnMap — a focused record is the frame (DP-A9)', () => {
     map.state.layers.pointData.value = { 'internal-orgs': points([[-90, 29], [-88, 31]]) }
     await map.sync()
     expect(map.fit.value).toEqual({ bbox: [-90, 29, -88, 31] })
+  })
+})
+
+/**
+ * DP-D4 — the score a reader arrived with.
+ *
+ * A place report opened from the map reopened its own pane on the default
+ * index, so a reader who had spent ten minutes weighting broadband against
+ * hospitals clicked one county and lost the weighting (walkthrough B, step
+ * 11). Nothing had to be invented: the map writes its layers, weights and
+ * directions into its own URL (DP-A6), and MW-3's `from=` already carries
+ * that URL — the way back IS the score. These pin that reading, and pin that
+ * a reader with no score to lose gets today's behaviour.
+ */
+describe('carriedScore — the custom score behind a ?from= link (DP-D4)', () => {
+  it('reads the layers, the weights and the directions out of the way back', () => {
+    const from = '/?layers=internal-flood,pct_Black&weights=internal-flood:8,pct_Black:3&dirs=internal-flood:l'
+    expect(carriedScore(from)).toEqual({
+      layers: ['internal-flood', 'pct_Black'],
+      weights: [
+        { layerId: 'internal-flood', weight: 8, direction: 'lower_better' },
+        { layerId: 'pct_Black', weight: 3 },
+      ],
+    })
+  })
+
+  it('gives an unweighed layer the same default the scoring engine does', () => {
+    expect(carriedScore('/?layers=pct_Black,life_expectancy')?.weights).toEqual([
+      { layerId: 'pct_Black', weight: 5 },
+      { layerId: 'life_expectancy', weight: 5 },
+    ])
+  })
+
+  it('answers null when there is no score to restore', () => {
+    // No `from` at all: a report reached from the nav, a search or a bare link.
+    expect(carriedScore('')).toBeNull()
+    expect(carriedScore(undefined)).toBeNull()
+    // A way back with no query, or a query that names no layers — a reader
+    // who came from a library page has a page to return to and no weighting.
+    expect(carriedScore('/library/flood')).toBeNull()
+    expect(carriedScore('/?fit=13121')).toBeNull()
+  })
+
+  it('refuses a `from` that is not a same-origin path', () => {
+    // The same shape `isSafeOriginPath` vouches for. A page that read a query
+    // off an absolute URL would be taking its state from another origin.
+    expect(carriedScore('https://example.com/?layers=pct_Black')).toBeNull()
+    expect(carriedScore('//example.com/?layers=pct_Black')).toBeNull()
+    expect(carriedScore('javascript:alert(1)?layers=pct_Black')).toBeNull()
+  })
+
+  it('is what a pane opens on: the carried layers, under the carried weights', async () => {
+    mockedManifest.mockResolvedValue([COUNTY_LAYER])
+    const score = carriedScore('/?layers=internal-flood,pct_Black&weights=internal-flood:9,pct_Black:1')
+    const map = await host({
+      layers: () => score?.layers ?? ['combined_scores_v2'],
+      weights: () => score?.weights ?? null,
+      only: () => ['13121'],
+    })
+    map.open()
+    await flushPromises()
+    await nextTick()
+
+    expect(map.state.query.scoring.value).toEqual([
+      { layerId: 'pct_Black', weight: 1, direction: 'higher_better' },
+      { layerId: 'internal-flood', weight: 9, direction: 'higher_better' },
+    ])
+    // Framed on the county the report is about, not on the nation.
+    expect(map.state.query.only.value).toEqual(['13121'])
   })
 })

@@ -60,7 +60,7 @@
         :focus="focus"
         :focus-geo-id="focusGeoId"
         @ready="onReady"
-        @county-click="emit('county-click', $event)"
+        @county-click="onCountyClick"
         @counties-ready="emit('counties-ready')"
       />
       <!-- P9-10: what a host wants ON the map rather than under it — the
@@ -81,6 +81,33 @@
            navigator: the table is the row list there). -->
       <div v-if="$slots.navigator" class="pane-navigator" data-testid="pane-navigator">
         <slot name="navigator" />
+      </div>
+      <!-- DP-D3 (DW-6): the county rail, in the pane. Its own box rather
+           than the `navigator` slot's: a host mounts both (a record list and
+           a clicked county are two different answers), and a rail that only
+           exists while a county is selected cannot share a slot with a list
+           that is always there.
+
+           Gated on a county being SELECTED and nothing else — never on the
+           canvas being ready or styled (2660bb1: `isStyleLoaded()` is false
+           for a while after the map can be clicked, and a rail gated on it
+           opens empty or not at all). A geoid is only ever here because the
+           canvas emitted a click, so presence IS the gate. -->
+      <div v-if="countyRail && railGeoId" class="pane-rail" :data-testid="`${testid}-rail`">
+        <CountyRail
+          placement="inline"
+          mode="inspect"
+          visible
+          :county-name="railCountyName"
+          state-name=""
+          :score="railScore.score"
+          :score-scale="railScore.scale"
+          :score-rank="railScore.rank"
+          :stats="railStats"
+          :current-geo-id="railGeoId"
+          :place-href="railPlaceHref"
+          @exit="railGeoId = ''"
+        />
       </div>
     </div>
   </aside>
@@ -115,6 +142,7 @@
  */
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { MapLayerState, MapQueryState, MapDataStore } from '@/composables/useMapState'
+import { countyScoreOf, countyStatsOf } from '@/composables/useMapState'
 import type { MapFitRequest } from '@/components/MapCanvas.vue'
 import type { MapFocus } from '@/lib/mapDeepLinks'
 import type { ToolContext } from '@/lib/mapTools'
@@ -122,6 +150,10 @@ import MapAddressSearch from '@/components/MapAddressSearch.vue'
 import { useAddressSearch } from '@/composables/useAddressSearch'
 
 const MapCanvas = defineAsyncComponent(() => import('@/components/MapCanvas.vue'))
+/* DP-D3: loaded on demand for the same reason the canvas is — nine views
+   mount this component, and the rail (with its Add-to-set control) is markup
+   only one of them has asked for so far. */
+const CountyRail = defineAsyncComponent(() => import('@/components/CountyRail.vue'))
 
 const props = withDefaults(
   defineProps<{
@@ -170,6 +202,23 @@ const props = withDefaults(
      * to search against.
      */
     addressSearch?: boolean
+    /**
+     * DP-D3 (DW-6): mount the public map's own county rail inside this pane.
+     *
+     * Off by default, and a host opts in — a pane opened on one record or on
+     * one place has nothing a county rail would answer, and a rail nobody
+     * asked for is a panel over the map. The rail is fed from THIS pane's
+     * state (`countyStatsOf`, `countyScoreOf` over the same `layers`/`query`
+     * every other thing in here reads), so it says what this map is drawing
+     * and not what the public map is.
+     */
+    countyRail?: boolean
+    /**
+     * DP-D3: where the rail's "Place report" goes, by GEOID. Defaults to
+     * `/place?geoid=<geoid>`; a host with a way back worth carrying passes
+     * its own (see `CountyRail.placeHref`).
+     */
+    placeHref?: (geoId: string) => string
   }>(),
   {
     data: undefined,
@@ -183,6 +232,8 @@ const props = withDefaults(
     label: 'Map',
     closeLabel: 'Close the map',
     addressSearch: false,
+    countyRail: false,
+    placeHref: undefined,
   },
 )
 
@@ -217,6 +268,55 @@ const effectiveFit = computed(() => search.fit.value ?? props.fit)
 function onAddressFound(place: { center: [number, number]; geoId: string | null }): void {
   emit('address-found', { geoId: place.geoId, countyLabel: search.label.value, center: place.center })
 }
+
+// --- DP-D3 (DW-6): the county rail, inside the pane -------------------------
+//
+// The rail is a panel with no opinions: whoever shows one hands it a county's
+// name, its score and a formatted row per measure. The public map built those
+// inline, which is why the set page could not mount the component and grew a
+// drawer of its own instead. Here they come from `countyStatsOf` and
+// `countyScoreOf` over THIS pane's `layers`/`query` — the same two objects
+// `PaneLens` reads — so the rail answers for the map it is standing on.
+//
+// `county-click` still reaches the host either way: a host may want to react
+// to the same press (highlight its row, say which county) and must not have
+// to choose between its own behaviour and the rail.
+
+/** The county the rail is open on. '' is closed, which is also the state the
+ *  rail's own × returns it to. */
+const railGeoId = ref('')
+
+function onCountyClick(geoId: string): void {
+  if (props.countyRail) railGeoId.value = geoId
+  emit('county-click', geoId)
+}
+
+/** "Acadia Parish, LA" — the one label this map knows how to make. The rail's
+ *  separate `stateName` line stays empty rather than being guessed at: the
+ *  abbreviation is already in the name, and a second, fuller state name is a
+ *  fact the pane's state does not carry. */
+const railCountyName = computed(() => props.layers.countyLabel(railGeoId.value))
+
+const railStats = computed(() => countyStatsOf(props.layers, railGeoId.value))
+const railScore = computed(() => countyScoreOf(props.layers, props.query, railGeoId.value))
+
+/** DP-D3: the place report for the county on screen. A host's own builder
+ *  first — it may have a way back worth carrying (DP-D4) — and otherwise the
+ *  plain report. */
+const railPlaceHref = computed(() =>
+  railGeoId.value
+    ? (props.placeHref?.(railGeoId.value) ?? `/place?geoid=${encodeURIComponent(railGeoId.value)}`)
+    : '',
+)
+
+/* A pane closed and reopened on something else must not come back with
+   yesterday's county in it. */
+watch(
+  () => props.countyRail,
+  on => {
+    if (!on) railGeoId.value = ''
+  },
+)
 
 /** MW-1: expanded, the header says which page's map this is — the pane is
  *  the whole content area now, so "Sites" alone would not say it is a map. */
@@ -454,11 +554,30 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   overflow-y: auto;
 }
 
+/* DP-D3: the county rail's box — top-right of the canvas, where the public
+   map keeps its own rail, and inside this pane rather than over the viewport.
+   The rail itself is `position: static` in here (`placement="inline"`), so
+   this box is the only thing that positions it and the panel scrolls with the
+   page the pane is on. */
+.pane-rail {
+  position: absolute;
+  top: 10px;
+  right: 46px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(20rem, calc(100% - 56px));
+  overflow-y: auto;
+}
+
 /* Under the pane's own breakpoint there is no pane at all (`useMapPane`
    closes it), but an expanded pane on a narrow window would still have one —
    and a 320 px panel over a 360 px canvas is the map replaced by a list. */
 @media (max-width: 1023px) {
-  .pane-navigator {
+  .pane-navigator,
+  .pane-rail {
     display: none;
   }
 }

@@ -24,7 +24,7 @@ import { fetchWorkingSet } from '@/lib/workingSets'
 import { useAuth } from '@/composables/useAuth'
 import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
-import { useShowOnMap } from '@/composables/useShowOnMap'
+import { carriedScore, useShowOnMap } from '@/composables/useShowOnMap'
 import type { MapOrigin } from '@/lib/mapDeepLinks'
 import {
   addReportToPage,
@@ -275,11 +275,32 @@ const mapRoute = {
  *  already. */
 const { internalUser } = useAuth()
 
+/**
+ * DP-D4: the score this reader arrived with.
+ *
+ * A reader who weighted broadband against hospitals, clicked a county and
+ * pressed Place report was handed a pane showing the default index — the
+ * custom score was gone (walkthrough B, step 11). The map writes its layers,
+ * weights and directions into its own URL (DP-A6) and the rail's link carries
+ * that URL as `from=`, so the weighting is already in this page's query; this
+ * reads it out. Null for a report reached any other way, which is every
+ * reader who has no score to lose.
+ */
+const carried = computed(() => carriedScore(typeof route.query.from === 'string' ? route.query.from : ''))
+
 const map = useShowOnMap({
   // The index around the place, framed on its county — what the old `/?fit=`
   // link showed. Scoring every layer the report covers at once drew a blend
   // nobody asked for and a fifteen-name headline (seen live 2026-12-05).
-  layers: () => (report.value?.county ? ['combined_scores_v2'] : []),
+  //
+  // DP-D4: unless the reader came from a map with a score of their own, in
+  // which case that is what "Show on map" reopens — the same layers under the
+  // same weights, framed on this county rather than on the nation.
+  layers: () => {
+    if (!report.value?.county) return []
+    return carried.value ? carried.value.layers : ['combined_scores_v2']
+  },
+  weights: () => carried.value?.weights ?? null,
   fit: () => (report.value?.county ? { geoIds: [report.value.county.geoid] } : null),
 }, { route: mapRoute })
 

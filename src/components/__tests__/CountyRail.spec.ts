@@ -318,3 +318,91 @@ describe('CountyRail — where a number came from (DP-A9.4)', () => {
     expect(ruleFor(styles, '.rail-stat-info:focus-visible')).toContain('outline')
   })
 })
+
+/**
+ * DP-D3 (DW-6) — the same rail, inside a pane.
+ *
+ * The set page grew `SetCountyDrawer` because this component could not be
+ * mounted unedited: `position: fixed` with viewport offsets hangs a panel in
+ * the middle of the screen whatever an in-flow table is scrolled to. The
+ * `placement` prop is what retires that reason, so these tests pin the
+ * override — and pin that the fixed default is unchanged, which is the half
+ * nothing else would catch.
+ */
+describe('CountyRail — mounted inside a pane (DP-D3)', () => {
+  const INLINE = {
+    visible: true,
+    mode: 'inspect' as const,
+    countyName: 'Acadia Parish, LA',
+    stateName: '',
+    score: 61.2,
+    scoreScale: 100 as const,
+    stats: [{ layerId: 'internal-broadband', name: 'Broadband access', value: '71.0%' }],
+    currentGeoId: '22001',
+  }
+
+  const stubs = { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }
+
+  it('takes the inline class only when the host asks for it', () => {
+    const fixed = mount(CountyRail, { props: INLINE, global: { stubs } })
+    expect(fixed.get('[data-testid="county-rail"]').classes()).not.toContain('county-rail--inline')
+    fixed.unmount()
+
+    const inline = mount(CountyRail, {
+      props: { ...INLINE, placement: 'inline' as const },
+      global: { stubs },
+    })
+    expect(inline.get('[data-testid="county-rail"]').classes()).toContain('county-rail--inline')
+    inline.unmount()
+  })
+
+  it('drops every fixed offset for an inline mount, at both widths', () => {
+    const css = readStyles('src/components/CountyRail.vue')
+
+    // The default is still the public map's overlay.
+    const fixed = ruleFor(css, '.county-rail')
+    expect(fixed).toContain('position: fixed')
+    expect(fixed).toContain('z-index: 25')
+
+    // Inline is positioned by the box its host puts it in, and nothing else:
+    // no viewport offsets, no stacking context, no overlay entrance.
+    const inline = ruleFor(css, '.county-rail--inline')
+    expect(inline).toContain('position: static')
+    expect(inline).toContain('z-index: auto')
+    expect(inline).toContain('animation: none')
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      expect(inline).toContain(`${side}: auto`)
+    }
+
+    // A phone's rail is a sheet pinned to the bottom of the screen; the
+    // override has to be repeated inside the breakpoint or those offsets win.
+    const phone = mediaBlock(css, 768)
+    expect(ruleFor(phone, '.county-rail--inline')).toContain('width: 100%')
+  })
+
+  it('offers the place report only when the host hands it one, and keeps the href whole', () => {
+    const none = mount(CountyRail, { props: INLINE, global: { stubs } })
+    expect(none.find('[data-testid="county-rail-place"]').exists()).toBe(false)
+    none.unmount()
+
+    // The public map puts its own URL in `from=`, which is what lets the
+    // report reopen on this score rather than the default index (DP-D4).
+    const href = '/place?geoid=22001&from=%2F%3Flayers%3Dinternal-broadband&fromTitle=Acadia+Parish%2C+LA'
+    const w = mount(CountyRail, { props: { ...INLINE, placeHref: href }, global: { stubs } })
+    const link = w.get('[data-testid="county-rail-place"]')
+    expect(link.text()).toContain('Place report')
+    expect(link.attributes('href')).toBe(href)
+    w.unmount()
+  })
+
+  it('keeps walk mode out of an inspect rail, however it is placed', () => {
+    const w = mount(CountyRail, {
+      props: { ...INLINE, placement: 'inline' as const },
+      global: { stubs },
+    })
+    // The prev/next footer is walk mode's and only walk mode's.
+    expect(w.text()).not.toContain('Next')
+    expect(w.find('.rail-nav').exists()).toBe(false)
+    w.unmount()
+  })
+})
