@@ -10,9 +10,11 @@ import {
   matchesFilter,
   matchesQuery,
   NONE_VALUE,
+  queryNames,
   queryValue,
   readBrowseReturn,
   readStoredChoice,
+  relevanceRank,
   rememberBrowseReturn,
   resolveChoice,
   writeStoredChoice,
@@ -345,6 +347,77 @@ describe('matchedFields (DP-A9)', () => {
         'water',
       ),
     ).toEqual(['name'])
+  })
+})
+
+/**
+ * DP-C7: does a plain-word search name a whole value out of a vocabulary —
+ * "water" names the Water topic; "water rights" names none of them, because
+ * that is not what any entry is called.
+ */
+describe('queryNames (DP-C7)', () => {
+  const TOPICS: GroupKey[] = [
+    { id: 'water', label: 'Water' },
+    { id: 'land', label: 'Land' },
+    { id: 'economic', label: 'Jobs and income' },
+  ]
+
+  it('matches the whole query against a vocabulary entry’s id', () => {
+    expect(queryNames('water', TOPICS)).toBe('water')
+  })
+
+  it('matches the whole query against a vocabulary entry’s label, case-insensitively', () => {
+    expect(queryNames('Jobs and Income', TOPICS)).toBe('economic')
+    expect(queryNames('JOBS AND INCOME', TOPICS)).toBe('economic')
+  })
+
+  it('matches nothing when the query is a substring, or more words than the name', () => {
+    expect(queryNames('water rights', TOPICS)).toBe('')
+    expect(queryNames('wat', TOPICS)).toBe('')
+  })
+
+  it('matches nothing for an empty or blank query', () => {
+    expect(queryNames('', TOPICS)).toBe('')
+    expect(queryNames('   ', TOPICS)).toBe('')
+  })
+
+  it('trims surrounding space before comparing', () => {
+    expect(queryNames('  water  ', TOPICS)).toBe('water')
+  })
+})
+
+/**
+ * DP-C7: "title hits first, then description, then tags/columns" — the rank
+ * is just the index of the first field (in the row's own reading order)
+ * that answered the search.
+ */
+describe('relevanceRank (DP-C7)', () => {
+  const FIELDS = [
+    { label: 'name', text: 'Water wells' },
+    { label: 'description', text: 'Groundwater levels by county' },
+    { label: 'publisher', text: 'USGS' },
+    { label: 'tags', text: 'water groundwater' },
+  ]
+
+  it('ranks a title hit ahead of a description hit', () => {
+    expect(relevanceRank(FIELDS, 'wells')).toBe(0)
+    expect(relevanceRank([FIELDS[1], FIELDS[0]], 'water')).toBe(0)
+  })
+
+  it('ranks by the first field that answers, not by how many do', () => {
+    // "water" is in the title, the description AND the tags; the title wins.
+    expect(relevanceRank(FIELDS, 'water')).toBe(0)
+    // "groundwater" is only in the description and the tags; description wins.
+    expect(relevanceRank(FIELDS, 'groundwater')).toBe(1)
+  })
+
+  it('ranks after every field when nothing matched, or there is no query', () => {
+    expect(relevanceRank(FIELDS, 'transmission')).toBe(FIELDS.length)
+    expect(relevanceRank(FIELDS, '')).toBe(FIELDS.length)
+  })
+
+  it('is case-insensitive, like the search itself', () => {
+    expect(relevanceRank(FIELDS, 'WELLS')).toBe(0)
   })
 })
 

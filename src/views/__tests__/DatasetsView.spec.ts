@@ -1117,7 +1117,10 @@ describe('ordering by newest data (DW-9)', () => {
 
   it('defaults to catalog order, with no order= in the URL', async () => {
     const w = await mountAt('/datasets?readiness=held')
-    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('')
+    // DP-C7: "Catalog order" keeps a real id now (it has to, to survive a
+    // search where the DEFAULT is Relevance instead) — but a plain visit
+    // with no search still opens on it, and still writes no `order=`.
+    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('catalog')
     expect(rowTitles(w)).toEqual(DATED.map(entry => entry.title))
     expect(router.currentRoute.value.query.order).toBeUndefined()
   })
@@ -1150,7 +1153,131 @@ describe('ordering by newest data (DW-9)', () => {
     const w = await mountAt('/datasets?readiness=held&order=newest')
     expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('newest')
     const again = await mountAt('/datasets?readiness=held')
-    expect((again.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('')
+    expect((again.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('catalog')
+  })
+})
+
+/**
+ * DP-C7: "ordering gains Relevance (default while a search is active: title
+ * hits first, then description, then tags/columns)" — so an 18-hit search
+ * is no longer read in whatever order the catalog happens to list it, with
+ * no separate control to find. Grouping by publisher stays exactly the
+ * choice it always was.
+ */
+describe('ordering by relevance while searching (DP-C7)', () => {
+  const SEARCH: CatalogEntry[] = [
+    // The query only answers in its description.
+    e({ slug: 'parcels', title: 'Parcel records', category: 'land', meta: { description: 'Includes water rights.' } }),
+    // The query is right there in the title.
+    e({ slug: 'wells', title: 'Water wells', category: 'environment' }),
+    // The query answers in a tag only.
+    e({ slug: 'budget', title: 'County budget lines', category: 'strategy', tags: ['water'] }),
+  ]
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(SEARCH))
+
+  it('defaults to Relevance — title hits first — the instant a search is active, with no order= written', async () => {
+    const w = await mountAt('/datasets?q=water')
+    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('relevance')
+    expect(router.currentRoute.value.query.order).toBeUndefined()
+    expect(rowTitles(w)).toEqual(['Water wells', 'Parcel records', 'County budget lines'])
+  })
+
+  it('keeps grouping by publisher available as a choice, unaffected by the default order', async () => {
+    const w = await mountAt('/datasets?q=water&group=organization')
+    // Still grouped — Relevance only changed the ORDER inside/between groups.
+    expect(w.findAll('[data-testid="browse-group"]').length).toBeGreaterThan(0)
+    expect((w.get('[data-testid="group-select"]').element as HTMLSelectElement).value).toBe('organization')
+  })
+
+  it('an explicit pick survives — including explicitly going back to Catalog order while still searching', async () => {
+    const w = await mountAt('/datasets?q=water')
+    await w.get('[data-testid="order-select"]').setValue('catalog')
+    await flushPromises()
+    expect(router.currentRoute.value.query.order).toBe('catalog')
+    expect(rowTitles(w)).toEqual(SEARCH.map(entry => entry.title))
+    // Still true after the route round-trips the explicit choice back in.
+    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('catalog')
+  })
+
+  it('reverts to the Relevance default once the search is cleared and the pick was never explicit', async () => {
+    const w = await mountAt('/datasets?q=water')
+    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('relevance')
+    await w.get('[data-testid="datasets-search"]').setValue('')
+    await flushPromises()
+    expect((w.get('[data-testid="order-select"]').element as HTMLSelectElement).value).toBe('catalog')
+  })
+})
+
+/**
+ * DP-C6: the archive spread fronts the browser. `land` and `water` are used
+ * here on purpose — neither is one of the public map's own categories
+ * (`topicForLayerCategory` names none for them), so the real layer registry
+ * this page also lists (`publicLayers()`, never mocked) cannot add to
+ * either cell and the counts below are exact.
+ */
+describe('the archive spread (DP-C6)', () => {
+  const SPREAD_CATALOG: CatalogEntry[] = [
+    e({ slug: 'land-plots', title: 'Land plots by county', category: 'land', meta: { layer: { geometry: 'county' } } }),
+    e({ slug: 'land-sites', title: 'Land sites', category: 'land', meta: { layer: { geometry: 'point' } } }),
+    e({ slug: 'water-wells', title: 'Water well locations', category: 'water', meta: { layer: { geometry: 'point' } } }),
+    // Filed under Water, but drawn nowhere — must not count in any cell.
+    e({ slug: 'water-notes', title: 'Water notes', category: 'water' }),
+  ]
+
+  beforeEach(() => mockedCatalog.mockResolvedValue(SPREAD_CATALOG))
+
+  it('shows the full grid with nothing filtered, its cell counts matching the rows that draw', async () => {
+    const w = await mountAt('/datasets')
+    expect(w.find('[data-testid="spread-grid"]').exists()).toBe(true)
+    expect(w.find('[data-testid="spread-toggle"]').exists()).toBe(false)
+    expect(w.get('[data-testid="spread-cell-land-county"]').text().trim()).toBe('1')
+    expect(w.get('[data-testid="spread-cell-land-point"]').text().trim()).toBe('1')
+    expect(w.get('[data-testid="spread-cell-water-county"]').text().trim()).toBe('0')
+    expect(w.get('[data-testid="spread-cell-water-point"]').text().trim()).toBe('1')
+  })
+
+  it('collapses to one line the instant a search or a filter is active', async () => {
+    const w = await mountAt('/datasets?q=land')
+    expect(w.find('[data-testid="spread-grid"]').exists()).toBe(false)
+    expect(w.get('[data-testid="spread-toggle"]').text()).toContain('The archive at a glance')
+  })
+
+  it('a press on the collapsed line peeks at the grid without touching the filter', async () => {
+    const w = await mountAt('/datasets?q=land')
+    await w.get('[data-testid="spread-toggle"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="spread-grid"]').exists()).toBe(true)
+    expect(router.currentRoute.value.query.q).toBe('land')
+  })
+
+  it('clicking a cell applies the topic AND the geometry, and the resulting count matches the cell', async () => {
+    const w = await mountAt('/datasets')
+    await w.get('[data-testid="spread-cell-water-point"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.topic).toBe('water')
+    expect(router.currentRoute.value.query.geometry).toBe('point')
+    expect(w.get('[data-testid="result-count"]').text()).toBe('1 dataset')
+    expect(rowTitles(w)).toEqual(['Water well locations'])
+  })
+
+  it('clicking a topic label applies only the topic, leaving geometry open', async () => {
+    const w = await mountAt('/datasets')
+    await w.get('[data-testid="spread-topic-land"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.topic).toBe('land')
+    expect(router.currentRoute.value.query.geometry).toBeUndefined()
+    expect(rowTitles(w).sort()).toEqual(['Land plots by county', 'Land sites'])
+  })
+
+  it('is a removable pill once a cell has narrowed the geometry', async () => {
+    const w = await mountAt('/datasets')
+    await w.get('[data-testid="spread-cell-water-point"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="active-filter-geometry"]').text()).toBe('Points ✕')
+    await w.get('[data-testid="active-filter-geometry"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.geometry).toBeUndefined()
   })
 })
 
@@ -1366,33 +1493,64 @@ describe('returning to the finder (DP-A5)', () => {
 })
 
 /**
- * DP-A9 item 6: the topic chip said `Water · 6` over a search that said 18,
- * and nothing on the page explained the gap — the search reads every field a
- * row has and the topic is one curated value.
+ * DP-C7 (finishing DP-A9 item 6): the Water topic chip said `6` over a
+ * search that said 18, and nothing on the page explained the gap, or let a
+ * reader jump straight to the six. The sentence now needs no topic chip
+ * chosen first — it reads the plain word itself.
  */
-describe('explaining a search (DP-A9)', () => {
+describe('explaining a search (DP-C7)', () => {
   const WATER: CatalogEntry[] = [
-    e({ slug: 'wells', title: 'Water wells', category: 'environment' }),
-    e({ slug: 'quality', title: 'Drinking water quality', category: 'environment' }),
-    // Filed under Land, but its description mentions water: a hit the topic
-    // facet cannot show.
+    // Filed under the Water topic itself.
+    e({ slug: 'wells', title: 'Water wells', category: 'water' }),
+    e({ slug: 'quality', title: 'Drinking water quality', category: 'water' }),
+    // Filed under Land, but its description mentions water — a hit the
+    // Water topic itself does not hold.
     e({ slug: 'parcels', title: 'Parcel records', category: 'land', meta: { description: 'Includes water rights.' } }),
   ]
 
   beforeEach(() => mockedCatalog.mockResolvedValue(WATER))
 
-  it('says both counts when a search and a topic are both in force', async () => {
-    const w = await mountAt('/datasets?q=water&topic=environment')
-    expect(w.get('[data-testid="result-count"]').text()).toBe('2 datasets')
+  it('says both counts and offers the topic chip the instant the query names one — no chip need be chosen first', async () => {
+    const w = await mountAt('/datasets?q=water')
+    // No topic filter is applied yet, so every mention still shows.
+    expect(w.get('[data-testid="result-count"]').text()).toBe('3 datasets')
     expect(w.get('[data-testid="result-explain"]').text()).toBe('3 mention “water” · 2 are about it')
+    const chip = w.get('[data-testid="search-topic-chip"]')
+    expect(chip.text()).toBe('Water')
+    expect(chip.attributes('aria-pressed')).toBe('false')
   })
 
-  it('says nothing when there is no gap to explain, or no topic chosen', async () => {
-    const all = await mountAt('/datasets?q=water')
-    expect(all.find('[data-testid="result-explain"]').exists()).toBe(false)
-    // A topic that holds every hit needs no sentence.
-    const none = await mountAt('/datasets?topic=environment')
-    expect(none.find('[data-testid="result-explain"]').exists()).toBe(false)
+  it('says only the mention count when the plain word names no topic', async () => {
+    const w = await mountAt('/datasets?q=parcel')
+    expect(w.get('[data-testid="result-explain"]').text()).toBe('1 mention “parcel”')
+    expect(w.find('[data-testid="search-topic-chip"]').exists()).toBe(false)
+  })
+
+  it('never names a topic for a MULTI-word query, even one that contains the topic’s own word', async () => {
+    const w = await mountAt('/datasets?q=water+rights')
+    expect(w.find('[data-testid="search-topic-chip"]').exists()).toBe(false)
+    // Still the plain mention count — "water rights" matches only the one
+    // row whose description has both words.
+    expect(w.get('[data-testid="result-explain"]').text()).toBe('1 mention “water rights”')
+  })
+
+  it('pressing the offered chip applies the topic; pressing again lifts it', async () => {
+    const w = await mountAt('/datasets?q=water')
+    await w.get('[data-testid="search-topic-chip"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.topic).toBe('water')
+    expect(w.get('[data-testid="result-count"]').text()).toBe('2 datasets')
+    expect(w.get('[data-testid="search-topic-chip"]').attributes('aria-pressed')).toBe('true')
+
+    await w.get('[data-testid="search-topic-chip"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.topic).toBeUndefined()
+  })
+
+  it('says nothing at all when there is no search', async () => {
+    const w = await mountAt('/datasets')
+    expect(w.find('[data-testid="result-explain"]').exists()).toBe(false)
+    expect(w.find('[data-testid="search-topic-chip"]').exists()).toBe(false)
   })
 
   it('names the field a hit matched in', async () => {
@@ -1403,7 +1561,10 @@ describe('explaining a search (DP-A9)', () => {
         r.find('[data-testid="row-matched"]').exists() ? r.get('[data-testid="row-matched"]').text() : '',
       ]),
     )
-    expect(lines['Water wells']).toBe('matched in: name')
+    // Filed under the Water topic itself now, so "topic" answers too — the
+    // row's own category text ("water Water") carries the word as well as
+    // its title.
+    expect(lines['Water wells']).toBe('matched in: name, topic')
     expect(lines['Parcel records']).toBe('matched in: description')
   })
 

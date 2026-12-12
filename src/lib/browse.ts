@@ -289,6 +289,46 @@ export function matchedFields(fields: readonly { label: string; text: string }[]
 }
 
 /**
+ * DP-C7: does a plain-word search name one whole value out of a vocabulary —
+ * its id or its label, matched as the WHOLE (trimmed) query, never a
+ * substring? "water" names a vocabulary entry `{ id: 'water', label: 'Water' }`;
+ * "water rights" names none, because that is not what the entry is called.
+ *
+ * Generic over any `GroupKey` vocabulary — this module still knows nothing
+ * about what a dataset or a topic is — so the one caller that cares (the
+ * datasets browser, matching against the taxonomy's topics) hands in its own
+ * list and reads back the id, or `''` when the query names none of them.
+ */
+export function queryNames(query: string, vocabulary: readonly GroupKey[]): string {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return ''
+  const hit = vocabulary.find(entry => entry.id.toLowerCase() === needle || entry.label.toLowerCase() === needle)
+  return hit?.id ?? ''
+}
+
+/**
+ * DP-C7: a row's place in RELEVANCE order — the index of the first of its
+ * `matchedFields`-style fields that answers the search, so "title hits
+ * first, then description, then tags/columns" falls straight out of the
+ * order a caller already hands its fields in (`DatasetsView`'s own
+ * `searchFields`: name, description, publisher, topic, type, …, tags).
+ *
+ * Lower sorts first. A row with no text at all, or a query with no words,
+ * ranks after every field — `fields.length` — so `Array.prototype.sort`'s
+ * stability keeps catalog order among rows that tie (nothing matched, or two
+ * rows matched in the same field), which is DW-9's own rule for its sort.
+ */
+export function relevanceRank(fields: readonly { label: string; text: string }[], query: string): number {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return fields.length
+  for (let i = 0; i < fields.length; i++) {
+    const text = fields[i].text?.toLowerCase() ?? ''
+    if (text && words.some(word => text.includes(word))) return i
+  }
+  return fields.length
+}
+
+/**
  * DP-A5: where a browse list was when somebody left it.
  *
  * "← Datasets" was a hard link to `/datasets`, so coming back off an entry

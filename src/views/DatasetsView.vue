@@ -67,9 +67,11 @@ import {
   matchesAnyFilter,
   matchesFilter,
   matchesQuery,
+  queryNames,
   queryValue,
   readBrowseReturn,
   readStoredChoice,
+  relevanceRank,
   rememberBrowseReturn,
   resolveChoice,
   writeStoredChoice,
@@ -77,6 +79,8 @@ import {
   type Facet,
   type GroupKey,
 } from '@/lib/browse'
+import ArchiveSpread from '@/components/ArchiveSpread.vue'
+import { SPREAD_GEOMETRIES, type SpreadGeometry, type SpreadRow } from '@/lib/archiveSpread'
 import {
   coverageChipsOf,
   coverageGroupOf,
@@ -120,7 +124,7 @@ import {
   PUBLIC_LAYER_COVERAGE,
   PUBLIC_LAYER_SHAPE,
 } from '@/lib/publicLayers'
-import { topicForLayerCategory, topicLabel } from '@/config/taxonomy'
+import { topicForLayerCategory, topicLabel, TOPIC_IDS } from '@/config/taxonomy'
 import { MAP_BADGE, OUR_ARCHIVE_LABEL, PUBLIC_MAP_LABEL, ROW_LABELS, WHERE_CHOICES, whereLabel, type WhereId } from '@/config/browseLabels'
 import { friendlyError } from '@/lib/errors'
 import { coversBucketId, coversBuckets, coversEndYear, coversLabel, layerDatesOf, publishedLabel, resolveDates } from '@/lib/dataDates'
@@ -138,15 +142,40 @@ const GROUP_IDS = GROUPS.map(g => g.id)
 const DEFAULT_GROUP = 'organization'
 
 /**
- * DW-9: the result order, beside the grouping. `''` is today's behaviour
- * (catalog order) and is the one value `browseQuery` never writes, so a
- * plain visit to the page has no `order=` in its URL.
+ * DW-9/DP-C7: the result order, beside the grouping.
+ *
+ * `catalog` is today's behaviour and, like every value equal to the current
+ * DEFAULT, is never written to the URL (`defaultOrderFor`, below) — a plain
+ * visit to the page with no search has no `order=` in it. `relevance` is
+ * DP-C7's addition and IS the default the moment a search is active: an
+ * 18-hit search was scattering across eleven publisher headings with no way
+ * to tell which hit was the good one, and ordering title-matches first (then
+ * description, then everything else) is the fix that does not also force a
+ * regrouping — "Grouped by: Publisher" stays exactly the choice it always
+ * was.
+ *
+ * `catalog` keeps a real id (not `''`) so an explicit pick of it can be told
+ * apart from "nothing chosen yet" even while a search makes `relevance` the
+ * default — see `defaultOrderFor`.
  */
 const ORDER_OPTIONS = [
-  { id: '', label: 'Catalog order' },
+  { id: 'catalog', label: 'Catalog order' },
+  { id: 'relevance', label: 'Relevance' },
   { id: 'newest', label: 'Newest data first' },
 ]
 const ORDER_IDS = ORDER_OPTIONS.map(o => o.id)
+
+/** DP-C7: which order applies when nobody has chosen one — `relevance`
+ *  while a search is active, `catalog` otherwise. The one function both
+ *  `applyRoute` (reading a link) and the write-back watcher (deciding what
+ *  counts as "nothing to write") call, so they cannot drift apart. */
+function defaultOrderFor(hasQuery: boolean): string {
+  return hasQuery ? 'relevance' : 'catalog'
+}
+
+/** DP-C7: the taxonomy's topics, as the one vocabulary `queryNames` checks a
+ *  plain-word search against — built once, not per keystroke. */
+const TOPIC_VOCAB: GroupKey[] = TOPIC_IDS.map(id => ({ id, label: topicLabel(id) }))
 
 /** What a row is, whatever it came from. */
 interface DatasetRow {
@@ -159,6 +188,16 @@ interface DatasetRow {
   readiness: 'held' | 'indexed' | 'layers'
   /** A held dataset that is also drawn on the map. */
   hasLayer: boolean
+  /**
+   * DP-C6/DP-C7: which of the four geometries this row draws as — `''` for
+   * a row that does not draw at all. Read off the manifest's own layer block
+   * (`county` when it does not say, `LibraryEntryView`'s own default) for a
+   * held dataset, always `county` for a public map layer (every one of them
+   * is a value per county — `PUBLIC_LAYER_SHAPE`'s own comment). The archive
+   * spread's cells and its geometry facet both read this one field, so a
+   * cell's count and the list it opens cannot disagree.
+   */
+  geometry: SpreadGeometry | ''
   organization: string
   organizationLabel: string
   topic: string
@@ -275,17 +314,53 @@ const workingSet = ref('')
 /** DW-9: one Covers bucket id (`coversBuckets`'/`coversBucketId`'s ids), or
  *  `none` for a row with no covers date at all. */
 const covers = ref('')
+/** DP-C6: one of the archive spread's four geometries, or `''` for no
+ *  narrowing. Not its own chip row — the spread's cells are the one way to
+ *  it today — but still a filter, so it still rides in the URL and shows as
+ *  a removable pill like every other one. */
+const geometry = ref('')
 const group = ref(DEFAULT_GROUP)
-/** DW-9: '' is catalog order (today's behaviour); 'newest' sorts by
- *  `coversYear` descending before grouping. Not remembered per browser —
- *  only the grouping is (Nick asked for that one; this ticket does not
- *  extend it). */
-const order = ref('')
+/**
+ * DW-9/DP-C7: the EXPLICIT order choice — from a link, or a press of the
+ * control. `''` means "nothing chosen", which is what lets `order` below
+ * fall through to whatever `defaultOrderFor` says for the search that is
+ * active RIGHT NOW. A real id here (including `catalog`, which keeps its own
+ * id rather than reusing `''`) is what lets picking "Catalog order" survive
+ * even while a search would otherwise default to Relevance — `''` can only
+ * ever mean "unset", never "the reader chose this".
+ */
+const explicitOrder = ref('')
+/**
+ * DW-9/DP-C7: `catalog` is today's behaviour; `newest` sorts by
+ * `coversYear` descending before grouping; `relevance` (DP-C7) sorts by
+ * which field a search hit answered in, title first — and is the DEFAULT
+ * the instant a search is active, so an 18-hit search is no longer read in
+ * whatever order the catalog happens to list it.
+ *
+ * A COMPUTED, not a plain ref: typing into the search box must flip the
+ * default to `relevance` on the spot, not wait for a route round-trip.
+ */
+const order = computed(() => (ORDER_IDS.includes(explicitOrder.value) ? explicitOrder.value : defaultOrderFor(!!q.value)))
 /** P6-5: not a chip — a link. The attention panel's rows open this page
  *  narrowed to one queue, and the only way out of it is Clear. */
 const attention = ref('')
 
 // --- The rows ----------------------------------------------------------------
+
+/**
+ * DP-C6: which of the four geometries a held dataset's layer block draws as.
+ * `county` is the fallback when the block does not say, the same default
+ * `LibraryEntryView`'s own layer summary already uses — so a reading here
+ * and the one on the entry's own Map tab cannot disagree.
+ */
+function layerGeometryOf(entry: Pick<CatalogEntry, 'meta'>): SpreadGeometry {
+  const raw = entry.meta?.layer
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const geometry = (raw as Record<string, unknown>).geometry
+    if (geometry === 'point' || geometry === 'line' || geometry === 'state') return geometry
+  }
+  return 'county'
+}
 
 /** A held dataset or an indexed source, as a row. */
 function rowForEntry(entry: CatalogEntry): DatasetRow {
@@ -324,6 +399,7 @@ function rowForEntry(entry: CatalogEntry): DatasetRow {
     badge: held ? OUR_ARCHIVE_LABEL : SOURCE_BADGE,
     readiness: held ? 'held' : 'indexed',
     hasLayer,
+    geometry: hasLayer ? layerGeometryOf(entry) : '',
     organization: organizationOf(entry),
     organizationLabel,
     topic: topicId,
@@ -380,6 +456,9 @@ function rowForLayer(layer: ReturnType<typeof publicLayers>[number]): DatasetRow
     badge: PUBLIC_MAP_LABEL,
     readiness: 'layers',
     hasLayer: true,
+    // DP-C6: every public layer is a value per county (`PUBLIC_LAYER_SHAPE`'s
+    // own comment) — never point, line or state.
+    geometry: 'county',
     organization: layerOrganization(layer),
     organizationLabel,
     topic: topicId,
@@ -437,6 +516,37 @@ const allRows = computed<DatasetRow[]>(() => [
   ...publicLayers().map(rowForLayer),
 ])
 
+/**
+ * DP-C6: every row this page knows about that draws, reduced to the three
+ * facts the archive spread reads — off `allRows`, not `visibleRows`: the
+ * grid only shows while nothing is filtered (`hasFilters` is false below),
+ * at which point the two sets are the same rows anyway, and reading the
+ * wider one keeps the grid honest the instant a filter is cleared.
+ *
+ * `row.hasLayer` — not `row.readiness === 'held'` — is deliberately the
+ * gate: a public map layer draws too, and its topic and geometry are the
+ * same two things the cells and the geometry filter compare a row against.
+ * Counting only the archive's own datasets here would make a cell's number
+ * disagree with what clicking it turns up the moment a topic the map itself
+ * covers (People, Jobs and income, Housing, …) also has a public layer —
+ * which is exactly the thing DP-C7 says a count must never do.
+ */
+const spreadRows = computed<SpreadRow[]>(() =>
+  allRows.value
+    .filter(row => row.hasLayer)
+    .map(row => ({ topic: row.topic, geometry: row.geometry, coversYear: row.coversYear })),
+)
+
+/** DP-C6: a cell applies both facets at once; a topic label applies only
+ *  the topic, leaving whatever geometry (if any) was already chosen. */
+function onSpreadCell(topicId: string, geometryId: SpreadGeometry): void {
+  topic.value = topicId
+  geometry.value = geometryId
+}
+function onSpreadTopic(topicId: string): void {
+  topic.value = topicId
+}
+
 // --- Filtering ---------------------------------------------------------------
 
 /** Where a row lives is one thing. "Public map" is the registry's own layers;
@@ -463,27 +573,37 @@ function passes(row: DatasetRow, skip: string): boolean {
   if (skip !== 'workingSet' && !matchesAnyFilter(row.workingSetIds, workingSet.value)) return false
   // DW-9: one bucket, the same convention as every other single-valued row.
   if (skip !== 'covers' && !matchesFilter(byCovers(row).id, covers.value)) return false
+  // DP-C6: the archive spread's own filter — a row that does not draw at
+  // all never matches a chosen geometry, the same "''" convention.
+  if (skip !== 'geometry' && !matchesFilter(row.geometry, geometry.value)) return false
   return true
 }
 
 const visibleRows = computed(() => allRows.value.filter(row => passes(row, '')))
 
 /**
- * DW-9: "Newest data first" — a stable sort by `coversYear` descending,
- * unknown last, applied BEFORE grouping so a group's own rows read
- * newest-first too. `Array.prototype.sort` has been a stable sort since
- * ES2019, which is what "ties keep catalog order" relies on: two rows with
- * the same year, or both unknown, come back in the order `visibleRows`
- * already had them.
+ * DW-9/DP-C7: "Newest data first" and "Relevance" — both a stable sort
+ * applied BEFORE grouping so a group's own rows read in that order too.
+ * `Array.prototype.sort` has been a stable sort since ES2019, which is what
+ * "ties keep catalog order" relies on for both: two rows with the same year
+ * (or both unknown), or two rows that matched in the same field (or neither
+ * matched at all), come back in the order `visibleRows` already had them.
  */
 const orderedRows = computed(() => {
-  if (order.value !== 'newest') return visibleRows.value
-  return [...visibleRows.value].sort((a, b) => {
-    if (a.coversYear === b.coversYear) return 0
-    if (a.coversYear === null) return 1
-    if (b.coversYear === null) return -1
-    return b.coversYear - a.coversYear
-  })
+  if (order.value === 'newest') {
+    return [...visibleRows.value].sort((a, b) => {
+      if (a.coversYear === b.coversYear) return 0
+      if (a.coversYear === null) return 1
+      if (b.coversYear === null) return -1
+      return b.coversYear - a.coversYear
+    })
+  }
+  if (order.value === 'relevance') {
+    return [...visibleRows.value].sort(
+      (a, b) => relevanceRank(a.searchFields, q.value) - relevanceRank(b.searchFields, q.value),
+    )
+  }
+  return visibleRows.value
 })
 
 /**
@@ -744,25 +864,52 @@ const showNeedsALook = computed(() => isNeedsALookKey(attention.value) && isAdmi
 const showDetails = computed(() => detailsOn.value || !!attention.value)
 
 /**
- * DP-A9: why the topic chip is smaller than the search.
+ * DP-C7: why the topic chip is smaller than the search.
  *
  * Searching "water" returned eighteen rows while the Topic row offered
  * `Water · 6`, and nothing on the page said why — the search reads every
- * field a row has, the topic is one curated value, and a reader has no way to
- * know that from two numbers. So when a search AND a topic are both in force,
- * the result line says both counts in one sentence.
+ * field a row has, the topic is one curated value. So whenever a search is
+ * active the result line names how many rows it found; when the plain-word
+ * query itself IS a topic's id or label ("water" names the Water topic;
+ * "water rights" names none), it also says how many of those are actually
+ * filed under it, and offers that topic as a chip right beside the sentence.
  *
- * `passes(row, 'topic')` is the rows the search left with the topic filter
- * lifted — the same function the chips are counted from, so the two numbers
- * cannot disagree with the chip that produced them.
+ * `mention` is `passes(row, 'topic')` — the rows the search (and every OTHER
+ * filter) leaves with the topic chip itself lifted, the same function the
+ * Topic facet is counted from, so this can never disagree with it. `about`
+ * is counted off that same set, which is deliberate: the sentence explains
+ * what the SEARCH WORD means, not whatever topic chip the reader happens to
+ * have chosen separately.
  */
-const searchTopicNote = computed(() => {
-  if (!q.value || !topic.value) return ''
-  const mention = allRows.value.filter(row => passes(row, 'topic')).length
-  const about = visibleRows.value.length
-  if (mention === about) return ''
-  return `${mention} mention “${q.value}” · ${about} ${about === 1 ? 'is' : 'are'} about it`
+const searchTopicMatch = computed(() => (q.value ? queryNames(q.value, TOPIC_VOCAB) : ''))
+
+interface SearchExplain {
+  text: string
+  topicId: string
+  topicLabel: string
+}
+
+const searchExplain = computed<SearchExplain | null>(() => {
+  if (!q.value) return null
+  const mentionRows = allRows.value.filter(row => passes(row, 'topic'))
+  const mention = mentionRows.length
+  const topicId = searchTopicMatch.value
+  if (!topicId) return { text: `${mention} mention “${q.value}”`, topicId: '', topicLabel: '' }
+  const about = mentionRows.filter(row => row.topic === topicId).length
+  return {
+    text: `${mention} mention “${q.value}” · ${about} ${about === 1 ? 'is' : 'are'} about it`,
+    topicId,
+    topicLabel: topicLabel(topicId),
+  }
 })
+
+/** The spread's own chip beside the explain sentence: apply the topic it
+ *  names, or lift it again on a second press. */
+function toggleSearchTopic(): void {
+  const id = searchExplain.value?.topicId
+  if (!id) return
+  topic.value = topic.value === id ? '' : id
+}
 
 /** DP-A9: which of a matching row's fields the search found its words in —
  *  "matched in: description". Only while there is a search: with no query
@@ -796,6 +943,15 @@ const activePills = computed(() => {
   if (workingSet.value) {
     pills.push({ key: 'workingSet', label: labelFor(workingSetFacets.value, workingSet.value), clear: () => (workingSet.value = '') })
   }
+  // DP-C6: the archive spread's own filter has no chip row of its own, so
+  // this pill is the only place its words and its way out live.
+  if (geometry.value) {
+    pills.push({
+      key: 'geometry',
+      label: SPREAD_GEOMETRIES.find(g => g.id === geometry.value)?.label ?? geometry.value,
+      clear: () => (geometry.value = ''),
+    })
+  }
   return pills
 })
 
@@ -810,6 +966,7 @@ const hasFilters = computed(
       coverage.value ||
       covers.value ||
       workingSet.value ||
+      geometry.value ||
       attention.value
     ),
 )
@@ -820,6 +977,7 @@ function clearFilters(): void {
   organization.value = ''
   topic.value = ''
   type.value = ''
+  geometry.value = ''
   coverage.value = ''
   covers.value = ''
   workingSet.value = ''
@@ -844,6 +1002,8 @@ function applyRoute(): void {
   // open the fold the same way a publisher or a type chip already does.
   covers.value = queryValue(route.query, 'covers')
   workingSet.value = queryValue(route.query, 'workingSet')
+  // DP-C6: the spread's cells write this one, same as any other filter.
+  geometry.value = queryValue(route.query, 'geometry')
   attention.value = queryValue(route.query, 'attention')
   if (organization.value || type.value || coverage.value || covers.value || workingSet.value) moreOpen.value = true
   group.value = resolveChoice(
@@ -852,10 +1012,13 @@ function applyRoute(): void {
     GROUP_IDS,
     DEFAULT_GROUP,
   )
-  // DW-9: a link wins, like every other filter — but only a recognised value;
-  // anything else is today's catalog order rather than a silent 404.
+  // DW-9/DP-C7: a link wins, like every other filter — but only a recognised
+  // value; anything else is "nothing explicit", which is what lets `order`
+  // fall through to the DEFAULT for whatever `q` this same route named above
+  // (`relevance` while it searches, `catalog` otherwise) rather than a
+  // silent 404.
   const fromUrl = queryValue(route.query, 'order')
-  order.value = ORDER_IDS.includes(fromUrl) ? fromUrl : ''
+  explicitOrder.value = ORDER_IDS.includes(fromUrl) ? fromUrl : ''
 }
 
 applyRoute()
@@ -863,7 +1026,7 @@ watch(() => route.query, applyRoute)
 
 // Writing back is `replace`, not `push`: narrowing a list is not a place in
 // history, and a Back press should leave the page rather than undo a chip.
-watch([q, readiness, organization, topic, type, coverage, covers, workingSet, attention, group, order], () => {
+watch([q, readiness, organization, topic, type, coverage, covers, workingSet, geometry, attention, group, explicitOrder], () => {
   void router.replace({
     query: browseQuery({
       q: q.value,
@@ -874,9 +1037,15 @@ watch([q, readiness, organization, topic, type, coverage, covers, workingSet, at
       coverage: coverage.value,
       covers: covers.value,
       workingSet: workingSet.value,
+      geometry: geometry.value,
       attention: attention.value,
       group: group.value,
-      order: order.value,
+      // DP-C7: ONLY an explicit pick is written — a plain visit, and a
+      // search that is happy with the relevance default, both keep a bare
+      // `order=`-less URL. An explicit pick (including explicitly picking
+      // "Catalog order" WHILE a search is active) still survives a reload,
+      // because `catalog` keeps its own id rather than reusing `''`.
+      order: explicitOrder.value,
     }),
   })
 })
@@ -891,7 +1060,7 @@ function pickGroup(next: string): void {
 /** DW-9: not remembered — only the grouping is. A link that names an order
  *  is a visit to read it that way, same as every other filter. */
 function pickOrder(next: string): void {
-  order.value = ORDER_IDS.includes(next) ? next : ''
+  explicitOrder.value = ORDER_IDS.includes(next) ? next : ''
 }
 
 // --- Loading -----------------------------------------------------------------
@@ -1003,6 +1172,18 @@ onMounted(async () => {
         </p>
       </header>
 
+      <!-- DP-C6: the spread fronts the browser — full grid while nothing is
+           narrowed, one line once a search or a filter is, so it orients a
+           reader without being something to read past on every visit. -->
+      <ArchiveSpread
+        v-if="!loading && !error"
+        :rows="spreadRows"
+        :now="now"
+        :collapsed="hasFilters"
+        @select-cell="onSpreadCell"
+        @select-topic="onSpreadTopic"
+      />
+
       <input
         v-model="q"
         type="search"
@@ -1102,11 +1283,24 @@ onMounted(async () => {
         <span class="result-count blo-type-meta" data-testid="result-count">
           {{ visibleRows.length }} {{ visibleRows.length === 1 ? 'dataset' : 'datasets' }}
         </span>
-        <!-- DP-A9: a search reads every field a row has; a topic is one
-             curated value. Two numbers that far apart need the sentence. -->
-        <span v-if="searchTopicNote" class="result-explain blo-type-meta" data-testid="result-explain">
-          {{ searchTopicNote }}
+        <!-- DP-C7: a search reads every field a row has; a topic is one
+             curated value. Whenever a search is active this says how many
+             hits it found, and — only when the plain word IS a topic's own
+             name — how many of them are actually filed under it, with that
+             topic offered right here as a chip. -->
+        <span v-if="searchExplain" class="result-explain blo-type-meta" data-testid="result-explain">
+          {{ searchExplain.text }}
         </span>
+        <button
+          v-if="searchExplain?.topicId"
+          type="button"
+          class="pill search-topic-chip"
+          :aria-pressed="topic === searchExplain?.topicId"
+          data-testid="search-topic-chip"
+          @click="toggleSearchTopic"
+        >
+          {{ searchExplain?.topicLabel }}
+        </button>
         <GroupBy
           :model-value="group"
           :options="GROUPS"
@@ -1526,6 +1720,20 @@ onMounted(async () => {
   border: 1px solid var(--blo-ink);
   border-radius: 999px;
   cursor: pointer;
+}
+
+/* DP-C7: an OFFER, not yet an active filter — outline until pressed, then
+   reads exactly like every other active pill above. */
+.search-topic-chip {
+  color: var(--blo-green-deep, #1f7a2e);
+  background: #ffffff;
+  border-color: var(--blo-green-deep, #1f7a2e);
+}
+
+.search-topic-chip[aria-pressed='true'] {
+  color: #ffffff;
+  background: var(--blo-green-deep, #1f7a2e);
+  border-color: var(--blo-green-deep, #1f7a2e);
 }
 
 
