@@ -52,6 +52,7 @@ import {
   runWorkingSetComposite,
 } from '../services/workingSetComposite.js'
 import { PublicLayerError } from '../services/publicLayerValues.js'
+import { HoldError, holdSetAsDataset } from '../services/holdDataset.js'
 import { INTERNAL_LAYER_ID_PREFIX, listInternalLayers } from '../services/internalLayers.js'
 import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { type: 'json' }
 import siteLayerRegistry from '../prompt/siteLayers.generated.json' with { type: 'json' }
@@ -695,6 +696,82 @@ router.get('/api/working-sets/:slug/composite', async (req, res) => {
     res.json({ slug: set.slug, indices: await listWorkingSetComposites(set.slug) })
   } catch (err: any) {
     console.error('[working-sets] composite list failed:', err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Hold the set's county table as a dataset (DP-D1).
+ *
+ * The review's Move 3, finished: the table stops being a readout of the set
+ * and becomes a thing in the library — it draws, it is filed under a topic,
+ * the chat can find it, and another set's index can take it as a term.
+ *
+ * Three refusals, each a thing the person can act on at the moment they are
+ * told:
+ *
+ *  - **a draft is a 409** that says to publish the set first. A dataset has no
+ *    private state, so holding a draft would publish somebody's working copy
+ *    sideways (DP-B1's whole point, from the other side).
+ *  - **a name already in the library is a 409 naming it.** No `-2` suffix: the
+ *    slug of a dataset other people will cite is not something to invent
+ *    quietly on their behalf.
+ *  - **a column that is not in the table is a 400 naming it**, the way the
+ *    composite refuses a term the set does not hold.
+ *
+ * Owner or admin, like every other write to a set — and audited, because this
+ * one adds a row to the team's library.
+ */
+router.post('/api/working-sets/:slug/hold', async (req, res) => {
+  if (unavailable(res)) return
+  try {
+    // DP-B1: scope before the service, which resolves a set by slug with no
+    // notion of who asked. A draft that is not the caller's reads as missing.
+    const set = await scopedSet(req, res, req.params.slug)
+    if (!set) return
+    const actor = actorOf(res)
+    if (!(actor.role === 'admin' || (set.savedById !== null && set.savedById === actor.id))) {
+      res.status(403).json({ error: 'That is not yours to hold as a dataset.' })
+      return
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const user = res.locals.internalUser
+    const held = await holdSetAsDataset({
+      set: set.slug,
+      name: typeof body.name === 'string' ? body.name : '',
+      whatItAnswers: typeof body.whatItAnswers === 'string' ? body.whatItAnswers : '',
+      columns: body.columns,
+      primary: body.primary,
+      by: user?.username ?? 'unknown',
+      byId: user?.id ?? null,
+    })
+    void writeAudit({
+      userId: user?.id ?? null,
+      actor: user?.username ?? 'unknown',
+      action: 'workingset.hold',
+      target: set.slug,
+      detail: {
+        dataset: held.dataset,
+        title: held.title,
+        category: held.category,
+        rows: held.rows,
+        columns: held.columns,
+        primary: held.primary,
+      },
+    })
+    res.status(201).json(held)
+  } catch (err: any) {
+    if (err instanceof HoldError || err instanceof PublicLayerError) {
+      res.status(err instanceof HoldError ? err.status : 400).json({ error: err.message })
+      return
+    }
+    // The tabular reader's own refusals are already sentences with statuses,
+    // and reworded here they would only become vaguer.
+    if (err?.name === 'TabularError' && typeof err.status === 'number') {
+      res.status(err.status).json({ error: err.message })
+      return
+    }
+    console.error('[working-sets] hold failed:', err?.message || err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

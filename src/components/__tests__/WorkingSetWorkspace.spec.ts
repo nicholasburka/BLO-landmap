@@ -2294,3 +2294,82 @@ describe('the lifecycle controls on the set page (DP-B2)', () => {
     w.unmount()
   })
 })
+
+/**
+ * DP-D1: holding the county table as a dataset, and the one map link that
+ * still dead-ended.
+ *
+ * The hold form's own behaviour is `HoldAsDatasetForm.spec.ts`; what is
+ * judged here is the wiring the set page owns — who the control is offered
+ * to, which standing it is offered on, and the layer topics the form's
+ * filing sentence reads.
+ */
+describe('Hold as dataset, from the set page (DP-D1)', () => {
+  const auth = useAuth()
+
+  afterEach(() => {
+    auth.internalUser.value = null
+  })
+
+  it('offers the owner of a published set the Write on the Counties tab', async () => {
+    auth.internalUser.value = { username: 'maria', role: 'internal' }
+    const published: WorkingSetDetailRow = { ...detail(), status: 'published', owner: 'maria' }
+    mockedSet.mockResolvedValue(published)
+    const w = await mountAt(mapView())
+    await switchTo(w, 'counties')
+    expect(w.get('[data-testid="counties-hold"]').text()).toBe('Hold as dataset')
+
+    // And the form opens on the set's own columns, with the layer's topic
+    // read off the manifest — so the sentence can say where it will be filed.
+    await w.get('[data-testid="counties-hold"]').trigger('click')
+    expect(w.get('[data-testid="hold-summary"]').text()).toContain('A new dataset in the library')
+    // Prefilled with the set's name: the table IS the set's answer.
+    expect((w.get('[data-testid="hold-name"]').element as HTMLInputElement).value).toBe('Memphis redevelopment')
+    w.unmount()
+  })
+
+  it('tells a draft to publish first, and the Publish control is on the page to go to', async () => {
+    auth.internalUser.value = { username: 'maria', role: 'internal' }
+    const draft: WorkingSetDetailRow = { ...detail(), status: 'draft', owner: 'maria' }
+    mockedSet.mockResolvedValue(draft)
+    const w = await mountAt(mapView())
+    await switchTo(w, 'counties')
+    expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
+    expect(w.get('[data-testid="counties-hold-publish-first"]').text()).toBe('Publish the set first')
+    // The control it points at is in the header, with the id it jumps to.
+    expect(w.find('#set-lifecycle [data-testid="set-publish"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('offers nothing to somebody else’s reader', async () => {
+    auth.internalUser.value = { username: 'sam', role: 'internal' }
+    const somebodyElses: WorkingSetDetailRow = { ...detail(), status: 'published', owner: 'maria' }
+    mockedSet.mockResolvedValue(somebodyElses)
+    const w = await mountAt(mapView())
+    await switchTo(w, 'counties')
+    expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
+    expect(w.find('[data-testid="counties-hold-publish-first"]').exists()).toBe(false)
+    w.unmount()
+  })
+})
+
+/**
+ * DP-A4's leftover: `/?set=` carried no `from=`.
+ *
+ * Every other map link in the app carries MW-3's pair (`mapUrlForLayers`), so
+ * the public map can offer a way back. This one did not, which made it the
+ * single hop in the loop that dead-ended — a reader who opened the set on the
+ * full map had the browser's Back and nothing else.
+ */
+describe('the full-map link keeps the way back (DP-A4 leftover)', () => {
+  it('carries from and fromTitle beside the set', async () => {
+    stubViewportWidth(820)
+    const w = await mountAt(mapView())
+    await settleMap()
+    const href = w.get('[data-testid="map-too-narrow"] a').attributes('href')
+    expect(href).toBe(
+      '/?set=memphis-redevelopment&from=%2Fsets%2Fmemphis-redevelopment&fromTitle=Memphis+redevelopment',
+    )
+    w.unmount()
+  })
+})

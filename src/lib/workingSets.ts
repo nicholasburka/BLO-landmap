@@ -45,6 +45,9 @@
 
 import { internalFetch } from './apiBase'
 import { invalidateCatalogCache, type CatalogEntry } from './libraryCatalog'
+// DP-D1: the filing rule mirrors the server's, so it reads the same
+// vocabulary — a word that is not a topic is not a vote.
+import { isTopic } from '@/config/taxonomy'
 // DP-A4: the same cell quoting the explorer's own CSV uses, formula guard
 // included — a county called `=SUM(A1)` is not a thing, but a method sentence
 // starting with a minus sign is, and one escaping rule is better than two.
@@ -1590,6 +1593,111 @@ export function absoluteLink(path: string): string {
   } catch {
     return path
   }
+}
+
+// --- DP-D1: the county table, held as a dataset ----------------------------
+
+/** What the form sends. `columns: 'all'` is the default the checkboxes start
+ *  on; `primary` is the one the map will draw. */
+export interface HoldAsDatasetInput {
+  name: string
+  whatItAnswers: string
+  columns: 'all' | string[]
+  primary: string
+}
+
+/** What came back: the new entry, and the two places to go from it. */
+export interface HeldDataset {
+  dataset: string
+  href: string
+  rows: number
+  columns: number
+  title: string
+  /** The topic it was filed under — the server's answer, which is what the
+   *  success line reports rather than the form's prediction. */
+  category: string
+  /** The layer id it draws as, for "Show on map". */
+  layerId: string
+  /** The column the layer draws, by its name in the file. */
+  primary: string
+}
+
+/**
+ * The filing rule, mirrored from the server (`dominantTopic` in
+ * `server/src/services/holdDataset.ts`).
+ *
+ * Here so the form can say what will happen — *"filed under Infrastructure"* —
+ * before it happens. The server is still the authority: the success line
+ * reports the `category` that came back, so a prediction that was wrong is
+ * corrected by the thing it was predicting rather than left standing.
+ *
+ * A strict majority of the columns that have a topic at all, because that is
+ * what "obvious" can mean without picking a side: six water layers and one
+ * housing layer is a water dataset; three and three is a composite.
+ */
+export function dominantTopic(topics: readonly (string | null | undefined)[]): string {
+  const counts = new Map<string, number>()
+  let total = 0
+  for (const topic of topics) {
+    if (!topic || !isTopic(topic)) continue
+    counts.set(topic, (counts.get(topic) ?? 0) + 1)
+    total++
+  }
+  if (!total) return 'composite'
+  let best = ''
+  let most = 0
+  for (const [topic, n] of counts) {
+    if (n > most) {
+      best = topic
+      most = n
+    }
+  }
+  return most * 2 > total ? best : 'composite'
+}
+
+/**
+ * What holding will write, in one sentence, before the press.
+ *
+ * Every consequence a Write owes a reader: that it goes in the LIBRARY (not
+ * into this set), how big it will be, where it will be filed, what it will
+ * say it came from — and the one thing about the numbers that a derived table
+ * must never get wrong, which is that an absence stays an absence.
+ */
+export function holdSummaryLine(input: { rows: number; columns: number; topicLabel: string }): string {
+  const rows = `${input.rows.toLocaleString()} ${input.rows === 1 ? 'row' : 'rows'}`
+  const columns = `${input.columns.toLocaleString()} ${input.columns === 1 ? 'column' : 'columns'}`
+  return (
+    `A new dataset in the library, ${rows}, ${columns}, filed under ${input.topicLabel}, ` +
+    'with this set as its source. Blank stays blank.'
+  )
+}
+
+/**
+ * Hold the set's county table as a dataset (DP-D1).
+ *
+ * A **published** set only — a draft answers 409 saying to publish it first,
+ * and the control says so rather than offering a press that can only refuse.
+ * A name already in the library answers 409 naming what holds it; both arrive
+ * as the server's own sentence, because both are things the person can fix in
+ * the form they are still looking at.
+ *
+ * The catalog cache is dropped afterwards: the library has a new entry, and
+ * the finder, ⌘K and the set's own layer list all read that cache.
+ */
+export async function holdSetAsDataset(slug: string, input: HoldAsDatasetInput): Promise<HeldDataset> {
+  const res = await internalFetch(`/api/working-sets/${encodeURIComponent(slug)}/hold`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: input.name,
+      whatItAnswers: input.whatItAnswers,
+      columns: input.columns,
+      primary: input.primary,
+    }),
+  })
+  if (!res.ok) throw new Error(await errorMessage(res, `That table could not be held as a dataset (${res.status})`))
+  invalidateCatalogCache()
+  return (await res.json()) as HeldDataset
 }
 
 // --- DP-B5: the current set, and what goes into it --------------------------

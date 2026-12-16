@@ -41,7 +41,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import MapPane from '@/components/MapPane.vue'
-import type { MapFocus } from '@/lib/mapDeepLinks'
+import { MAX_ORIGIN_TITLE_LENGTH, type MapFocus } from '@/lib/mapDeepLinks'
 import SetCountyTable, { type SetColumnControls } from '@/components/SetCountyTable.vue'
 import SetDatasetList from '@/components/SetDatasetList.vue'
 import SetLifecycleControls from '@/components/SetLifecycleControls.vue'
@@ -50,7 +50,9 @@ import IndexCompareCard from '@/components/IndexCompareCard.vue'
 import LayerAnalysisCard from '@/components/LayerAnalysisCard.vue'
 import IndexWeightEditor from '@/components/IndexWeightEditor.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
+import { useAuth } from '@/composables/useAuth'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
+import { isTopic } from '@/config/taxonomy'
 import { contextCell } from '@/lib/countyJoin'
 import { initCountyLookup } from '@/lib/countyLookup'
 import { compareIndices, shiftLineOf } from '@/lib/indexCompare'
@@ -84,6 +86,12 @@ import {
   // that plus what can be DONE to it.
   type WorkingSetDetailRow,
   holdsLine,
+  // DP-D1: who may hold the table as a dataset — the same owner-or-admin rule
+  // the lifecycle controls draw their verbs from.
+  mayManageSet,
+  setWorkspaceHref,
+  statusOf,
+  type HeldDataset,
 } from '@/lib/workingSets'
 import type { ScoringQueryLayer } from '@/types/mapTypes'
 
@@ -509,7 +517,9 @@ function isCountyLayerId(layerId: string): boolean {
 
 const analysableLayers = computed(() => {
   const ids = set.value?.layers ?? []
-  const county = ids.filter(isCountyLayerId).map(id => ({ id, name: layerName(id) }))
+  const county = ids
+    .filter(isCountyLayerId)
+    .map(id => ({ id, name: layerName(id), topic: topicForLayer(id) }))
   const held = new Set(county.map(choice => choice.id))
   const definitions = map.state.layers.internalDefinitions.value
   const rolled = map.state.layers.pointDefinitions.value
@@ -518,10 +528,28 @@ const analysableLayers = computed(() => {
       const rollup = defaultRollupOf(definitions, def.id)
       // A set may already name the measure itself, in which case it is
       // above and offering it twice would be two columns of one number.
-      return rollup && !held.has(rollup.id) ? [{ id: rollup.id, name: rollup.name }] : []
+      return rollup && !held.has(rollup.id)
+        ? [{ id: rollup.id, name: rollup.name, topic: topicForLayer(rollup.id) }]
+        : []
     })
   return [...county, ...rolled]
 })
+
+/**
+ * DP-C1's subject for one layer id, from whichever manifest describes it.
+ *
+ * A held layer (and a roll-up, which inherits its parent's) carries `topic`
+ * on the layer manifest; a public registry layer's `category` already speaks
+ * the taxonomy's vocabulary (DP-C4). Null when nobody has filed it — the same
+ * meaning the field has everywhere else. Read by the hold form, which says
+ * what the new dataset will be filed under before it is written.
+ */
+function topicForLayer(layerId: string): string | null {
+  const definition = map.state.layers.internalDefinitions.value.find(def => def.id === layerId)
+  if (definition) return definition.topic ?? null
+  const category = LAYER_REGISTRY[layerId]?.category ?? ''
+  return isTopic(category) ? category : null
+}
 
 /**
  * RU-4: the measures this page reads, loaded.
@@ -1195,6 +1223,37 @@ function jumpTo(id: string): void {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+/** DP-D1: whether this reader may hold the table as a dataset. The server
+ *  decides for real; this is what decides whether the control is drawn. */
+const { internalUser } = useAuth()
+const mayHold = computed(() => (set.value ? mayManageSet(set.value, internalUser.value) : false))
+
+/** Where the set stands, through the ONE tolerant reader (`statusOf`): a row
+ *  that does not say is published, because that is what every set was before
+ *  the lifecycle shipped. Reading `set.status` raw here would have made the
+ *  hold control read a pre-DP-B1 set as a draft. */
+const setStatus = computed(() => (set.value ? statusOf(set.value) : 'published'))
+
+/**
+ * The public map, opened on this set, with the way back to this page.
+ *
+ * DP-A4 shipped this link carrying `?set=` alone, so the map it opened had no
+ * back strip — the one hop in the loop that dead-ended. `from`/`fromTitle`
+ * are MW-3's pair and are built exactly as `mapUrlForLayers` builds them:
+ * the path is a safe relative one (`/sets/<slug>`) and the title is trimmed
+ * to the same cap the parser reads, so the strip renders rather than being
+ * dropped for a title that was too long.
+ */
+const fullMapHref = computed(() => {
+  const s = set.value
+  if (!s) return '/'
+  const params = new URLSearchParams({ set: s.slug })
+  params.set('from', setWorkspaceHref(s.slug))
+  const title = s.name.trim().slice(0, MAX_ORIGIN_TITLE_LENGTH)
+  if (title) params.set('fromTitle', title)
+  return `/?${params.toString()}`
+})
+
 /** What the set holds, in counts — the same sentence shape its catalog row
  *  uses, so the two cannot disagree. */
 const holds = computed(() => {
@@ -1315,7 +1374,9 @@ onMounted(async () => {
              know it is a draft nobody else can see. A change re-reads the set
              (`reloadSet`), which is what keeps the pill, the share link and
              the layer list from disagreeing after a publish. -->
-        <SetLifecycleControls :set="set" @changed="reloadSet" @deleted="reloadSet" />
+        <!-- DP-D1: the id is the target of the Counties tab's "Publish the set
+             first", which is the one control that can only be pressed here. -->
+        <SetLifecycleControls id="set-lifecycle" :set="set" @changed="reloadSet" @deleted="reloadSet" />
         <!-- P7-6: in the HEADER, which is outside both interface panes, so a
              reader on the data interface is told too. Inside the explorer a
              derived column is indistinguishable from a county-context one, and
@@ -1514,7 +1575,7 @@ onMounted(async () => {
                link is still how this view is shared, and still works. -->
           <p v-else class="state-note" data-testid="map-too-narrow">
             There is not room for a map here.
-            <RouterLink :to="`/?set=${set.slug}`">Open it on the full map</RouterLink>.
+            <RouterLink :to="fullMapHref">Open it on the full map</RouterLink>.
             <!-- P9-10/P9-11: the layer list, the address search, the free
                  analyses and the comparison all live with the map and all
                  read the county data it loads, so they go when it goes. They
@@ -1680,6 +1741,8 @@ onMounted(async () => {
           :set-name="set.name"
           :set-slug="set.slug"
           :controls-for="columnControls"
+          :set-status="setStatus"
+          :can-hold="mayHold"
           @rerun="rerunFromTable"
           @weigh="weighFromTable"
           @rename="renameFromTable"
@@ -1687,6 +1750,8 @@ onMounted(async () => {
           @draw="drawFromTable"
           @look-at="lookAtFromTable"
           @show-on-map="showCountyOnMap"
+          @publish-first="jumpTo('set-lifecycle')"
+          @held="reloadSet"
         />
         <p v-if="rerunError" class="state-note error" data-testid="counties-rerun-error">{{ rerunError }}</p>
         <p v-if="columnError" class="state-note error" data-testid="counties-column-error">{{ columnError }}</p>

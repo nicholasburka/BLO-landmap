@@ -343,3 +343,61 @@ describe('what the table already got right', () => {
     expect(w.get('[data-testid="counties-empty"]').text()).toContain('no county layers')
   })
 })
+
+// --- DP-D1: holding the table as a dataset -----------------------------------
+
+/**
+ * The control's two states, and who sees either.
+ *
+ * The rule (decided 2026-12-11): holding is offered on a PUBLISHED set only,
+ * because a dataset has no private state — so on a draft the control says to
+ * publish the set first rather than offering a press that can only refuse.
+ */
+describe('Hold as dataset, beside Download CSV (DP-D1)', () => {
+  it('offers the Write on a published set', async () => {
+    const w = await mountTable({ setStatus: 'published', canHold: true })
+    const hold = w.get('[data-testid="counties-hold"]')
+    expect(hold.text()).toBe('Hold as dataset')
+    // A Write, not a Show: it writes a row into the team's library.
+    expect(hold.classes()).toContain('blo-act--write')
+    expect(w.find('[data-testid="counties-hold-publish-first"]').exists()).toBe(false)
+    // It sits beside the file, which is the other thing you can do with the
+    // whole table.
+    expect(w.get('[data-testid="counties-line"]').text()).toContain('Download CSV')
+  })
+
+  it('tells a draft to publish first, and sends the reader to the control that does it', async () => {
+    const w = await mountTable({ setStatus: 'draft', canHold: true })
+    expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
+    const first = w.get('[data-testid="counties-hold-publish-first"]')
+    expect(first.text()).toBe('Publish the set first')
+    await first.trigger('click')
+    expect(w.emitted('publish-first')).toHaveLength(1)
+    // And it does not open the form anyway.
+    expect(w.find('[data-testid="hold-form"]').exists()).toBe(false)
+  })
+
+  it('offers nothing to a reader who may not hold it', async () => {
+    const w = await mountTable({ setStatus: 'published', canHold: false })
+    expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
+    expect(w.find('[data-testid="counties-hold-publish-first"]').exists()).toBe(false)
+  })
+
+  it('opens the form on the table’s own columns, index first', async () => {
+    const w = await mountTable({ setStatus: 'published', canHold: true })
+    await w.get('[data-testid="counties-hold"]').trigger('click')
+    // `get` throws when it is not there, which is the assertion.
+    const form = w.get('[data-testid="hold-form"]')
+    // The index is the derived column; the layer column is the roll-up.
+    expect(form.findAll('[data-testid^="hold-col-"]').map(c => c.get('.hold-col-name').text())).toEqual([
+      'Flood risk index',
+      'Hospitals per county',
+    ])
+    // The sentence counts the counties the chosen columns actually cover —
+    // Shelby and DeSoto from the index, Fulton and DeSoto from the layer.
+    expect(w.get('[data-testid="hold-summary"]').text()).toContain('3 rows, 2 columns')
+    // Cancel puts it away.
+    await w.get('[data-testid="hold-cancel"]').trigger('click')
+    expect(w.find('[data-testid="hold-form"]').exists()).toBe(false)
+  })
+})

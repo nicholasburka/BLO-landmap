@@ -1956,3 +1956,154 @@ describe('the chat reads the lifecycle (DP-B8)', () => {
     expect(got.whatItAnswers).toBeTruthy()
   })
 })
+
+// --- DP-D1: hold the county table as a dataset -------------------------------
+
+describe('POST /api/working-sets/:slug/hold', () => {
+  const WELLS_CSV = ['GEOID,violations', '47157,3', '28033,0', '13121,12'].join('\n')
+  const LEAD_CSV = ['GEOID,lead_pct', '47157,4.5', '13121,1.25'].join('\n')
+
+  function countyMeta(title: string, file: string, valueKey: string) {
+    return {
+      title,
+      status: 'published',
+      category: 'water',
+      dates: { covers: '2023' },
+      layer: {
+        geometry: 'county',
+        name: title,
+        file,
+        geoKey: 'GEOID',
+        valueKey,
+        dataType: 'count',
+        unit: 'violations',
+        direction: 'lower_better',
+      },
+    }
+  }
+
+  /** A PUBLISHED set of two county layers — holding is offered on a published
+   *  set alone, so every happy-path test here starts from one. */
+  async function waterSet(auth: { cookie: string; csrf: string }, over: Record<string, unknown> = {}) {
+    fake.seed('library/datasets/wells/meta.json', JSON.stringify(countyMeta('Well violations', 'wells.csv', 'violations')))
+    fake.seed('library/datasets/wells/wells.csv', WELLS_CSV)
+    fake.seed('library/datasets/lead/meta.json', JSON.stringify(countyMeta('Lead exceedances', 'lead.csv', 'lead_pct')))
+    fake.seed('library/datasets/lead/lead.csv', LEAD_CSV)
+    await reindexCatalog()
+    clearTabularCache()
+    clearAnalysisInputMemo()
+    return makePublishedSet(auth, {
+      name: 'Drinking water pressure',
+      datasets: ['wells', 'lead'],
+      layers: ['internal-wells', 'internal-lead'],
+      sites: null,
+      ...over,
+    })
+  }
+
+  const BODY = {
+    name: 'Water pressure by county',
+    whatItAnswers: 'Which counties have the worst drinking water',
+    columns: 'all',
+    primary: 'internal-wells',
+  }
+
+  it('writes the dataset, files it, and says where it lives', async () => {
+    const auth = await login()
+    const slug = await waterSet(auth)
+
+    const res = await post(auth, `/api/working-sets/${slug}/hold`, BODY)
+    expect(res.status).toBe(201)
+    expect(res.body).toMatchObject({
+      dataset: 'water-pressure-by-county',
+      href: '/library/water-pressure-by-county',
+      rows: 3,
+      columns: 2,
+      category: 'water',
+      layerId: 'internal-water-pressure-by-county',
+    })
+
+    // It is in the library, as a dataset, with the set in its lineage.
+    const entry = await get(auth, '/api/library/catalog/water-pressure-by-county')
+    expect(entry.status).toBe(200)
+    expect(entry.body.entry.kind).toBe('dataset')
+    expect(entry.body.entry.meta.lineage.source).toBe(`set:${slug}`)
+
+    // And it DRAWS: the layer manifest the map reads carries it as a county
+    // layer under its topic, without a full reindex.
+    const layers = await get(auth, '/api/layers/internal')
+    const own = layers.body.layers.find((l: any) => l.id === 'internal-water-pressure-by-county')
+    expect(own).toMatchObject({ geometry: 'county', topic: 'water' })
+
+    // The audit row, as the composite leaves one.
+    const rows = await libraryQuery(`SELECT target, detail FROM library_audit WHERE action = 'workingset.hold'`)
+    expect(rows.rows).toHaveLength(1)
+    expect(rows.rows[0].target).toBe(slug)
+    expect(rows.rows[0].detail).toMatchObject({
+      dataset: 'water-pressure-by-county',
+      rows: 3,
+      columns: 2,
+      primary: 'well_violations',
+    })
+  })
+
+  it('refuses a draft with a 409 that says to publish it first', async () => {
+    const auth = await login()
+    await waterSet(auth, { name: 'Published twin' })
+    const draft = await makeSet(auth, {
+      name: 'My sketch',
+      datasets: ['wells'],
+      layers: ['internal-wells'],
+      sites: null,
+    })
+    const res = await post(auth, `/api/working-sets/${draft}/hold`, BODY)
+    expect(res.status).toBe(409)
+    expect(res.body.error).toContain('publish it first')
+    // Nothing was written and nothing audited.
+    expect((await get(auth, '/api/library/catalog/water-pressure-by-county')).status).toBe(404)
+    expect((await libraryQuery(`SELECT id FROM library_audit WHERE action = 'workingset.hold'`)).rows).toEqual([])
+  })
+
+  it('refuses a name the library already holds, naming it', async () => {
+    const auth = await login()
+    const slug = await waterSet(auth)
+    const res = await post(auth, `/api/working-sets/${slug}/hold`, { ...BODY, name: 'Wells' })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toContain('“Well violations” is already in the library at “wells”')
+  })
+
+  it('refuses a column the table does not have', async () => {
+    const auth = await login()
+    const slug = await waterSet(auth)
+    const res = await post(auth, `/api/working-sets/${slug}/hold`, {
+      ...BODY,
+      columns: ['internal-nope'],
+      primary: 'internal-nope',
+    })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toContain('is not a county column of this set')
+  })
+
+  it('is the owner’s or an admin’s, and nobody else’s', async () => {
+    const maria = await login()
+    const slug = await waterSet(maria)
+
+    const sam = await login('sam')
+    const refused = await post(sam, `/api/working-sets/${slug}/hold`, BODY)
+    expect(refused.status).toBe(403)
+    expect(refused.body.error).toContain('not yours')
+
+    const ada = await login('ada')
+    const allowed = await post(ada, `/api/working-sets/${slug}/hold`, { ...BODY, name: 'Admin’s copy' })
+    expect(allowed.status).toBe(201)
+  })
+
+  it('404s a set that is not there, and needs a session and the CSRF token', async () => {
+    const auth = await login()
+    expect((await post(auth, '/api/working-sets/no-such-set/hold', BODY)).status).toBe(404)
+    expect((await request(app).post('/api/working-sets/x/hold').send(BODY)).status).toBe(401)
+    const slug = await waterSet(auth)
+    const noCsrf = await request(app).post(`/api/working-sets/${slug}/hold`).set('Cookie', auth.cookie).send(BODY)
+    expect(noCsrf.status).toBe(403)
+  })
+})

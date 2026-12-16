@@ -33,6 +33,9 @@ import {
   reportedLayers,
   setCountyCsv,
   setCountyCsvFilename,
+  dominantTopic,
+  holdSetAsDataset,
+  holdSummaryLine,
   NO_WORKING_SET_LABEL,
   progressLine,
   holdsLine,
@@ -1223,5 +1226,78 @@ describe('the layers a change reported (DP-A1)', () => {
 
   it('drops anything in the list that is not an id', () => {
     expect(reportedLayers({ adoptedLayers: ['a', '', 3, null] } as never, 'adoptedLayers')).toEqual(['a'])
+  })
+})
+
+// --- DP-D1: the county table, held as a dataset -----------------------------
+
+describe('the filing rule a hold predicts (DP-D1)', () => {
+  it('takes a strict majority of the columns that have a topic, and nothing less', () => {
+    expect(dominantTopic(['water', 'water', 'housing'])).toBe('water')
+    expect(dominantTopic(['water', 'housing'])).toBe('composite')
+    expect(dominantTopic(['water', 'water', 'housing', 'housing'])).toBe('composite')
+    // A derived column carries no topic, and an index alone is a composite.
+    expect(dominantTopic([null, undefined])).toBe('composite')
+    expect(dominantTopic([])).toBe('composite')
+    expect(dominantTopic(['infrastructure', null, null])).toBe('infrastructure')
+    // A word the taxonomy does not know is not a vote.
+    expect(dominantTopic(['water', 'made-up', 'made-up'])).toBe('water')
+  })
+})
+
+describe('what holding says it will do', () => {
+  it('names the library, the size, the filing and the blanks', () => {
+    expect(holdSummaryLine({ rows: 3233, columns: 7, topicLabel: 'Infrastructure' })).toBe(
+      'A new dataset in the library, 3,233 rows, 7 columns, filed under Infrastructure, ' +
+        'with this set as its source. Blank stays blank.',
+    )
+  })
+
+  it('counts one row and one column in the singular', () => {
+    expect(holdSummaryLine({ rows: 1, columns: 1, topicLabel: 'Water' })).toContain('1 row, 1 column,')
+  })
+})
+
+describe('holdSetAsDataset', () => {
+  const mockedFetch = vi.mocked(internalFetch)
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+  beforeEach(() => {
+    mockedFetch.mockReset()
+  })
+
+  const INPUT = {
+    name: 'Water pressure by county',
+    whatItAnswers: 'Which counties have the worst water',
+    columns: 'all' as const,
+    primary: 'internal-wells',
+  }
+
+  it('posts the name, the line, the columns and the drawn one to the set’s own route', async () => {
+    mockedFetch.mockResolvedValue(
+      json({ dataset: 'water-pressure-by-county', href: '/library/water-pressure-by-county', rows: 3, columns: 2 }),
+    )
+    const held = await holdSetAsDataset('drinking-water', INPUT)
+    expect(mockedFetch).toHaveBeenCalledWith('/api/working-sets/drinking-water/hold', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(INPUT),
+    })
+    expect(held.dataset).toBe('water-pressure-by-county')
+  })
+
+  it('throws the server’s own sentence — a draft, and a name already taken', async () => {
+    mockedFetch.mockResolvedValue(json({ error: '“Sketch” is a draft — publish it first.' }, 409))
+    await expect(holdSetAsDataset('sketch', INPUT)).rejects.toThrow(/publish it first/)
+
+    mockedFetch.mockResolvedValue(json({ error: '“Wells” is already in the library at “wells”.' }, 409))
+    await expect(holdSetAsDataset('drinking-water', INPUT)).rejects.toThrow(/already in the library/)
+  })
+
+  it('encodes the slug rather than trusting it', async () => {
+    mockedFetch.mockResolvedValue(json({ dataset: 'x', href: '/library/x', rows: 0, columns: 1 }))
+    await holdSetAsDataset('a b', INPUT)
+    expect(mockedFetch).toHaveBeenCalledWith('/api/working-sets/a%20b/hold', expect.anything())
   })
 })

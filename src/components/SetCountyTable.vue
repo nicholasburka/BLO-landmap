@@ -28,7 +28,41 @@
         <button type="button" class="blo-act" data-testid="counties-download" @click="download">
           Download CSV
         </button>
+        <!-- DP-D1: the Write beside the Show. Holding writes a row into the
+             team's library, which is a different order of consequence from a
+             file on somebody's disk — so it is `--write`, and on a DRAFT it
+             is not offered at all: a dataset has no private state, so the
+             honest control is the one that says to publish the set first. -->
+        <template v-if="canHold && setSlug">
+          <button
+            v-if="setStatus === 'published' && !holdOpen"
+            type="button"
+            class="blo-act blo-act--write"
+            data-testid="counties-hold"
+            @click="holdOpen = true"
+          >Hold as dataset</button>
+          <button
+            v-else-if="setStatus !== 'published'"
+            type="button"
+            class="blo-act"
+            data-testid="counties-hold-publish-first"
+            @click="emit('publish-first')"
+          >Publish the set first</button>
+        </template>
       </p>
+
+      <!-- DP-D1: the form, under the line that offered it and above the table
+           it is about — a reader checking "is this the table I mean" is
+           looking at both. -->
+      <HoldAsDatasetForm
+        v-if="canHold && setSlug && holdOpen && setStatus === 'published'"
+        :set-slug="setSlug"
+        :set-name="setName || 'This working set'"
+        :columns="holdChoices"
+        :count-rows="countRows"
+        @held="onHeld"
+        @cancel="holdOpen = false"
+      />
 
       <!-- DP-A4: a column's own controls, where its column is.
            They rendered only under the Map tab, so a reader looking at the
@@ -235,7 +269,8 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import SetCountyDrawer from '@/components/SetCountyDrawer.vue'
-import { setCountyCsv, setCountyCsvFilename, type DerivedColumn } from '@/lib/workingSets'
+import HoldAsDatasetForm, { type HoldColumnChoice } from '@/components/HoldAsDatasetForm.vue'
+import { setCountyCsv, setCountyCsvFilename, type DerivedColumn, type HeldDataset } from '@/lib/workingSets'
 import { getCountyByGeoId } from '@/lib/countyLookup'
 import { readable } from '@/lib/layerStats'
 
@@ -274,8 +309,10 @@ export interface SetColumnControls {
 }
 
 const props = defineProps<{
-  /** The set's analysable layers: county layers, and point layers as counts. */
-  layers: { id: string; name: string }[]
+  /** The set's analysable layers: county layers, and point layers as counts.
+   *  `topic` is DP-C1's subject, carried so the hold form can say what the
+   *  dataset will be filed under before it is written. */
+  layers: { id: string; name: string; topic?: string | null }[]
   /** The set's derived columns, values and all. */
   columns: DerivedColumn[]
   /** Values for one layer id, and whether they have landed yet (RU-4). */
@@ -287,6 +324,14 @@ const props = defineProps<{
   setSlug?: string
   /** DP-A4: one derived column's controls, as the Map tab works them out. */
   controlsFor?: (columnId: string) => SetColumnControls | null
+  /** DP-D1: the set's standing. Holding is offered on a published set alone;
+   *  on a draft the control says to publish it first. */
+  setStatus?: 'draft' | 'published' | 'archived'
+  /** DP-D1: whether this reader may hold it — the same owner-or-admin rule
+   *  the lifecycle controls use, worked out by the host that knows who is
+   *  asking. With no permission there is no control, rather than a press
+   *  that can only be refused. */
+  canHold?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -301,6 +346,12 @@ const emit = defineEmits<{
   'look-at': [layerId: string]
   /** Open the map on one county, framed. */
   'show-on-map': [geoId: string]
+  /** DP-D1: a draft cannot be held, so the control sends the reader to the
+   *  Publish control instead. */
+  'publish-first': []
+  /** DP-D1: the table was written into the library as a dataset. The host
+   *  re-reads the layer manifest so the new layer draws. */
+  held: [HeldDataset]
 }>()
 
 interface Col {
@@ -317,6 +368,12 @@ interface Col {
   kind: 'layer' | 'derived'
   /** DP-A4: the method sentence, for the file's title lines. */
   method: string
+  /** DP-C1: what this column is about. Null on a derived column, which
+   *  answers to no dataset's subject. */
+  topic: string | null
+  /** A 0-100 score the set computed, rather than a measurement read out of a
+   *  file — what the hold form offers first and draws by default. */
+  isIndex: boolean
 }
 
 const cols = computed<Col[]>(() => [
@@ -329,6 +386,8 @@ const cols = computed<Col[]>(() => [
       loading: got.loading === true,
       kind: 'layer' as const,
       method: '',
+      topic: layer.topic ?? null,
+      isIndex: false,
     }
   }),
   ...props.columns.map(column => ({
@@ -338,6 +397,10 @@ const cols = computed<Col[]>(() => [
     loading: false,
     kind: 'derived' as const,
     method: column.method,
+    topic: null,
+    // An index declares which end of its scale is good, which is what makes
+    // it a layer; `rerun.type` is where the set records that (P7-8).
+    isIndex: column.rerun?.type === 'composite' || column.unit === 'index',
   })),
 ])
 
@@ -557,6 +620,44 @@ onBeforeUnmount(() => {
   if (objectUrl) URL.revokeObjectURL(objectUrl)
   objectUrl = ''
 })
+
+// --- DP-D1: the table, held as a dataset -----------------------------------
+
+/** Whether the form is open. One form, under the line that offered it. */
+const holdOpen = ref(false)
+
+/** The columns the form offers — the table's own, so what a reader ticks is
+ *  what they are looking at. */
+const holdChoices = computed<HoldColumnChoice[]>(() =>
+  cols.value.map(col => ({
+    id: col.id,
+    name: col.name,
+    kind: col.kind,
+    isIndex: col.isIndex,
+    topic: col.topic,
+  })),
+)
+
+/**
+ * How many counties a set of columns covers between them.
+ *
+ * The form's sentence has to agree with the table above it, so the count is
+ * THIS table's rows and not a number the server would work out later: a row
+ * is a county any chosen column has a number for.
+ */
+function countRows(columnIds: readonly string[]): number {
+  if (!columnIds.length) return 0
+  const byCol = valuesByCol.value
+  const geoIds = new Set<string>()
+  for (const id of columnIds) for (const geoId of Object.keys(byCol[id] ?? {})) geoIds.add(geoId)
+  return geoIds.size
+}
+
+/** Held. The form keeps its success line (the two links are the point), so
+ *  this only passes the news up for the manifest re-read. */
+function onHeld(dataset: HeldDataset): void {
+  emit('held', dataset)
+}
 
 function download(): void {
   const csv = setCountyCsv({
