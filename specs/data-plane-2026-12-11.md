@@ -139,6 +139,21 @@ facet exists in the finder's URL and the spread's cells but has no chip row
 yet; the spread counts everything that draws, public layers included, so a
 cell's count equals what clicking it shows.
 
+## Phase D shipped 2026-12-15
+
+394c4f6 (Save as an index from the map; CountyRail inline in the pane, fed
+from the pane's own state through one shared reader of a county's numbers;
+the place report reopens the pane with the score it came from, carried in
+`?from=`), the hold commit (DP-D1: a published set's county table held as a
+dataset that draws and files under its topic), and RU-6 (68 measure
+descriptions on 10 held tables, pushed 2026-12-12). Deviations: Save as an
+index adopts any term layer the set lacks before posting (the route refuses
+unknown terms); a draft set cannot be held — publish first; the composite's
+"column exists" case is a 400, shown as its sentence. Still open from the
+review: "Add this county" to a set (a set has no places list), the geometry
+chip row in the finder, and the `listInternalLayers()` cold-start cost.
+Needs `railway up`: profile, lifecycle, hold and chat-tool routes, topics.
+
 ## Tracks for phase A (2026-12-11), by file ownership
 
 1. Server + chat: DP-A1 (server half), DP-A8, DP-B1, DP-B8 — libraryWorkingSets,
