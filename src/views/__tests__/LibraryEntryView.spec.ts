@@ -2112,6 +2112,31 @@ describe('LibraryEntryView — one pane for the whole page (MW-2)', () => {
     expect(w.findComponent(MapPane).props('focus')).toBeNull()
   })
 
+  /** DP-D3: a county layer's pane carries the county rail; a point layer's
+   *  does not (its popup is the detail). Wired here and not on DatasetView's
+   *  own pane, which this page never renders — the browser pass of
+   *  2026-12-15 clicked Andrew County and got no rail. */
+  it('hands the pane the county rail for a county layer, and not for points', async () => {
+    stubViewportWidth(1280)
+    mockedEntry.mockResolvedValue(
+      entry({
+        slug: 'drinking-water',
+        title: 'Drinking water',
+        meta: { description: 'Violations.', layer: { geometry: 'county', name: 'Drinking water by county', description: '' }, mentionedBy: [] },
+        files: [{ key: 'library/datasets/drinking-water/water.csv', size: 100 }, { key: 'library/datasets/drinking-water/meta.json', size: 10 }],
+      }),
+    )
+    const county = await mountAt('/library/drinking-water?tab=map')
+    await settleMap()
+    expect(county.findComponent(MapPane).props('countyRail')).toBe(true)
+    county.unmount()
+
+    mockedEntry.mockResolvedValue(entry())
+    const points = await mountAt('/library/organizations?tab=map')
+    await settleMap()
+    expect(points.findComponent(MapPane).props('countyRail')).toBe(false)
+  })
+
   it('opens the Map tab on the pane by default, with the Lens for an internal user', async () => {
     stubViewportWidth(1280)
     const w = await mountAt('/library/organizations?tab=map')

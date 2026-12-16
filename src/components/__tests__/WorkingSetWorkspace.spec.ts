@@ -99,6 +99,7 @@ import { indexDraftKey, readIndexDraft } from '@/lib/indexDraft'
 import { sharedManifest, clearInternalLayerCache, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import WorkingSetWorkspace from '../WorkingSetWorkspace.vue'
 import MapPane from '@/components/MapPane.vue'
+import SetCountyTable from '@/components/SetCountyTable.vue'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 import { stubCountyDataFetch, type CountyDataFetchStub } from '@/testing/countyData'
 import { resetCountyDataCache } from '@/composables/useMapData'
@@ -454,6 +455,19 @@ describe('a deep link to either interface', () => {
     expect(w.get('[data-interface="counties"]').attributes('aria-selected')).toBe('true')
     expect(w.findComponent(MapPane).exists()).toBe(false)
     expect(w.find('[data-testid="set-counties"]').exists()).toBe(true)
+  })
+
+  /** The Counties table's layer columns come from the registry, which only
+   *  the layer manifest fills — and until 2026-12-15 only the Map tab's pane
+   *  asked for it, so a reader landing here saw the index and none of the
+   *  set's layers. The mount asks now. */
+  it('loads the layer manifest on a direct visit, so the table has the set’s layers', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    expect(mockedManifest).toHaveBeenCalled()
+    expect(w.findComponent(MapPane).exists()).toBe(false)
+    const table = w.findComponent(SetCountyTable)
+    expect(table.exists()).toBe(true)
+    expect(table.props('layers').map((l: { id: string }) => l.id)).toContain('internal-sites')
   })
 
   it('degrades a hand-edited tab rather than breaking the page', async () => {

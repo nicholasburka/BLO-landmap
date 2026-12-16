@@ -1315,6 +1315,16 @@ onMounted(async () => {
   void initCountyLookup().catch(() => {})
   const slug = props.slug
   try {
+    // The layer manifest is asked for here and not awaited: `analysableLayers`
+    // reads the registry, which only the manifest fills, and until DP-D1's
+    // browser pass that fill happened only when the Map tab mounted its pane
+    // — a reader landing on ?tab=counties saw the index and none of the
+    // set's seven layers (2026-12-15). Not awaited, because the page opens on
+    // the set's own two reads and the layer list says "loading" while the
+    // manifest is in flight (DP-A3); promise-cached, so the pane's own later
+    // call costs nothing. The registry fill re-runs `analysableLayers`
+    // through `internalDefinitions`.
+    void map.state.loadInternalLayers().catch(() => undefined)
     // Both at once: the set's members and its stored columns are two reads of
     // one object and neither waits on the other.
     const [detail, stored] = await Promise.all([fetchWorkingSet(slug), fetchWorkingSetColumns(slug)])

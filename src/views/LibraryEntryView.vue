@@ -1937,6 +1937,7 @@ async function reloadEntry(): Promise<void> {
             :expanded="map.expanded.value"
             :title="layerSummary?.name ?? ''"
             :address-search="!!internalUser"
+            :county-rail="layerSummary?.geometry === 'county'"
             label="This layer on the map"
             @close="setTab('overview')"
             @expand="map.expand()"
