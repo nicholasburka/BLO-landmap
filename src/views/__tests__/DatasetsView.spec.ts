@@ -1279,6 +1279,65 @@ describe('the archive spread (DP-C6)', () => {
     await flushPromises()
     expect(router.currentRoute.value.query.geometry).toBeUndefined()
   })
+
+  it('says what it is: a caption, "Dataset types:", and an icon and a meaning on each type (RF-2)', async () => {
+    const w = await mountAt('/datasets')
+    expect(w.get('[data-testid="spread-caption"]').text()).toContain('Columns are dataset types; the bar is the years covered.')
+    const heads = w.get('.spread-grid').findAll('.spread-corner, .spread-head')
+    expect(heads.map(h => h.text())).toEqual(['Dataset types:', 'County', 'Points', 'Lines', 'State', 'Data years'])
+    const county = w.get('[data-testid="spread-head-county"]')
+    expect(county.attributes('title')).toBe('one number per county')
+    expect(county.attributes('aria-label')).toBe('County: one number per county')
+    for (const id of ['county', 'point', 'line', 'state']) {
+      expect(w.get(`[data-testid="spread-head-${id}"] svg`).attributes('stroke')).toBe('currentColor')
+    }
+  })
+
+  describe('the data-years bar (RF-2)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-08T12:00:00Z'))
+      mockedCatalog.mockResolvedValue([
+        e({ slug: 'wells', title: 'Wells', category: 'water', dates: { covers: '2025' }, meta: { layer: { geometry: 'point' } } }),
+        // Drawn nowhere, and still one of the subject's 2025 datasets.
+        e({ slug: 'notes', title: 'Water notes', category: 'water', dates: { covers: '2025' } }),
+        e({ slug: 'mains', title: 'Water mains', category: 'water', dates: { covers: '2015' }, meta: { layer: { geometry: 'line' } } }),
+        e({ slug: 'undated', title: 'Undated water', category: 'water' }),
+        e({ slug: 'plots', title: 'Plots', category: 'land', dates: { covers: '2025' } }),
+      ])
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('explains itself on the header, in the legend and on hover', async () => {
+      const w = await mountAt('/datasets')
+      expect(w.get('[data-testid="spread-head-years"]').attributes('title')).toContain('oldest to newest; grey is not stated')
+      expect(w.findAll('.spread-legend-item').map(i => i.text())).toEqual(['Older', '2020–2023', '2024', '2025', '2026', 'Not stated'])
+      expect(w.get('[data-testid="spread-vintage-water"]').attributes('title')).toBe('Older: 1 · 2025: 2 · Not stated: 1')
+      // Nothing in a period, nothing to press.
+      expect(w.find('[data-testid="spread-vintage-water-2026"]').exists()).toBe(false)
+    })
+
+    it('a segment applies the topic AND the period, and opens exactly as many as it counted', async () => {
+      const w = await mountAt('/datasets')
+      const segment = w.get('[data-testid="spread-vintage-water-2025"]')
+      expect(segment.attributes('aria-label')).toMatch(/data years 2025: 2 datasets$/)
+      await segment.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toMatchObject({ topic: 'water', covers: '2025' })
+      expect(w.get('[data-testid="result-count"]').text()).toBe('2 datasets')
+      expect(rowTitles(w).sort()).toEqual(['Water notes', 'Wells'])
+    })
+
+    it('the grey segment opens the rows with no data years', async () => {
+      const w = await mountAt('/datasets')
+      await w.get('[data-testid="spread-vintage-water-none"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toMatchObject({ topic: 'water', covers: 'none' })
+      expect(rowTitles(w)).toEqual(['Undated water'])
+    })
+  })
 })
 
 /**
