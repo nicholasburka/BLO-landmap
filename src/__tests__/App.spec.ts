@@ -305,7 +305,7 @@ describe('App header (P5-65 one name per thing)', () => {
   /** The `<h1>` in the header, whatever it currently says. */
   const title = (w: Awaited<ReturnType<typeof mountApp>>) => w.get('.site-title').text()
 
-  it('says "BLO Knowledge base" on every internal surface the cutover left', async () => {
+  it('says "BLO Knowledge Base" on every internal surface the cutover left', async () => {
     userRef.value = { username: 'phd', role: 'internal' }
     const w = await mountApp('/kb')
     for (const path of [
@@ -326,7 +326,7 @@ describe('App header (P5-65 one name per thing)', () => {
     ]) {
       await router.push(path)
       await flushPromises()
-      expect(title(w), path).toBe('BLO Knowledge base')
+      expect(title(w), path).toBe('BLO Knowledge Base')
     }
     w.unmount()
   })

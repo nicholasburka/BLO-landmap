@@ -59,7 +59,7 @@ const inKnowledgeBase = computed(() => !!internalUser.value && INTERNAL_PATHS.te
 // the one internal page that genuinely belongs to the person, not the library.
 const OWN_PAGES = /^\/(account)(\/|$)/
 const inLibrary = computed(() => inKnowledgeBase.value && !OWN_PAGES.test(route.path))
-const siteTitle = computed(() => (inKnowledgeBase.value ? 'BLO Knowledge base' : 'U.S. Livability Index'))
+const siteTitle = computed(() => (inKnowledgeBase.value ? 'BLO Knowledge Base' : 'U.S. Livability Index'))
 // One <h1> per page (UX audit 2026-11-27, finding 9; open since the 2026-10-09
 // coherence review). Every page but two has a title of its own — About and
 // login included — so the site's name is a <p> there. The two without one
