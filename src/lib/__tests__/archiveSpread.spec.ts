@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildArchiveSpread, SPREAD_GEOMETRIES, SPREAD_VINTAGE_NONE_LABEL, type SpreadRow } from '../archiveSpread'
+import { buildArchiveSpread, spreadVintageBuckets, SPREAD_GEOMETRIES, SPREAD_VINTAGE_NONE_LABEL, type SpreadRow } from '../archiveSpread'
 import { TOPICS } from '@/config/taxonomy'
 
 /**
@@ -39,13 +39,32 @@ describe('buildArchiveSpread (DP-C6)', () => {
     expect(economic.total).toBe(0)
   })
 
-  it('excludes a row that does not draw at all, however it is tagged', () => {
+  it('leaves a row that does not draw out of every cell, and one with no topic out of everything', () => {
     const rows: SpreadRow[] = [
       { topic: 'water', geometry: '', coversYear: 2024 },
       { topic: '', geometry: 'county', coversYear: 2024 },
     ]
     const spread = buildArchiveSpread(rows, NOW)
     expect(spread.every(row => row.total === 0)).toBe(true)
+    // RF-2: the undrawn row is still in its topic's bar, because topic +
+    // Covers — what pressing the segment applies — finds it.
+    const inBars = spread.flatMap(row => row.vintage.filter(bar => bar.count > 0).map(bar => [row.topicId, bar.id, bar.count]))
+    expect(inBars).toEqual([['water', '2024', 1]])
+  })
+
+  it('draws the bar oldest to newest with Not stated last (RF-2)', () => {
+    expect(spreadVintageBuckets(NOW).map(b => b.id)).toEqual(['older', '2020-2023', '2024', '2025', '2026', 'none'])
+    const water = buildArchiveSpread([], NOW).find(row => row.topicId === 'water')!
+    expect(water.vintage.map(bar => bar.id)).toEqual(spreadVintageBuckets(NOW).map(b => b.id))
+  })
+
+  it('says what each dataset type is (RF-2)', () => {
+    expect(SPREAD_GEOMETRIES.map(g => [g.label, g.meaning])).toEqual([
+      ['County', 'one number per county'],
+      ['Points', 'individual sites'],
+      ['Lines', 'pipelines and transmission'],
+      ['State', 'one number per state'],
+    ])
   })
 
   it('every geometry id SPREAD_GEOMETRIES names is a key of every cell map', () => {
@@ -73,7 +92,7 @@ describe('buildArchiveSpread (DP-C6)', () => {
     expect(water.vintage.reduce((sum, bar) => sum + bar.count, 0)).toBe(water.total)
   })
 
-  it('every cell and the vintage total both sum to the row’s own total', () => {
+  it('for a topic whose rows all draw, the cells and the bar both sum to the total', () => {
     const rows: SpreadRow[] = [
       { topic: 'health', geometry: 'county', coversYear: 2024 },
       { topic: 'health', geometry: 'line', coversYear: null },

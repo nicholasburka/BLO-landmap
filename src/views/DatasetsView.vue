@@ -517,24 +517,26 @@ const allRows = computed<DatasetRow[]>(() => [
 ])
 
 /**
- * DP-C6: every row this page knows about that draws, reduced to the three
+ * DP-C6: every row this page knows about, reduced to the three
  * facts the archive spread reads — off `allRows`, not `visibleRows`: the
  * grid only shows while nothing is filtered (`hasFilters` is false below),
  * at which point the two sets are the same rows anyway, and reading the
  * wider one keeps the grid honest the instant a filter is cleared.
  *
- * `row.hasLayer` — not `row.readiness === 'held'` — is deliberately the
- * gate: a public map layer draws too, and its topic and geometry are the
+ * A row's `geometry` — `''` unless `hasLayer`, whatever its `readiness` — is
+ * deliberately what puts it in a cell: a public map layer draws too, and its topic and geometry are the
  * same two things the cells and the geometry filter compare a row against.
  * Counting only the archive's own datasets here would make a cell's number
  * disagree with what clicking it turns up the moment a topic the map itself
  * covers (People, Jobs and income, Housing, …) also has a public layer —
  * which is exactly the thing DP-C7 says a count must never do.
+ *
+ * RF-2: rows that do not draw are passed too. They are in no cell, but they
+ * are in the data-years bar, because topic + Covers — what a segment
+ * applies — finds them.
  */
 const spreadRows = computed<SpreadRow[]>(() =>
-  allRows.value
-    .filter(row => row.hasLayer)
-    .map(row => ({ topic: row.topic, geometry: row.geometry, coversYear: row.coversYear })),
+  allRows.value.map(row => ({ topic: row.topic, geometry: row.geometry, coversYear: row.coversYear })),
 )
 
 /** DP-C6: a cell applies both facets at once; a topic label applies only
@@ -545,6 +547,12 @@ function onSpreadCell(topicId: string, geometryId: SpreadGeometry): void {
 }
 function onSpreadTopic(topicId: string): void {
   topic.value = topicId
+}
+/** RF-2: a bar segment applies its row's topic and its period — the Covers
+ *  facet's own value, "Not stated" included. */
+function onSpreadVintage(topicId: string, coversId: string): void {
+  topic.value = topicId
+  covers.value = coversId
 }
 
 // --- Filtering ---------------------------------------------------------------
@@ -1182,6 +1190,7 @@ onMounted(async () => {
         :collapsed="hasFilters"
         @select-cell="onSpreadCell"
         @select-topic="onSpreadTopic"
+        @select-vintage="onSpreadVintage"
       />
 
       <input

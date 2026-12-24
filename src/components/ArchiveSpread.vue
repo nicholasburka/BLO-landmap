@@ -3,7 +3,7 @@
  * DP-C6: the archive's spread, fronting the datasets browser.
  *
  * One compact table: a row per topic (taxonomy order), a column per
- * geometry a held layer can draw as, and an inline vintage bar per row. It
+ * geometry a held layer can draw as, and an inline data-years bar per row. It
  * answers "what do we actually have, and in what shape" before a reader has
  * typed anything — and once they have (a search, any chip), it steps back to
  * one line, because the grid is an orientation device, not something to read
@@ -14,15 +14,26 @@
  * component only draws the arithmetic `lib/archiveSpread.ts` already did and
  * emits what was pressed, so a cell's count and the list it opens can never
  * disagree (DP-C7).
+ *
+ * RF-2: it also says what it is — a caption, "Dataset types:" ahead of the
+ * type columns, an icon and a one-line meaning on each, and a legend for the
+ * bar, whose segments are pressable like the counts.
  */
 import { computed, ref, watch } from 'vue'
+import { NONE_VALUE } from '@/lib/browse'
 import {
   buildArchiveSpread,
+  spreadVintageBuckets,
+  SPREAD_CAPTION,
   SPREAD_COLLAPSED_LABEL,
   SPREAD_GEOMETRIES,
+  SPREAD_TYPES_LABEL,
+  SPREAD_YEARS_LABEL,
+  SPREAD_YEARS_MEANING,
   type SpreadGeometry,
   type SpreadRow,
   type SpreadTopicRow,
+  type SpreadVintageBar,
 } from '@/lib/archiveSpread'
 
 const props = defineProps<{
@@ -39,6 +50,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'select-cell': [topicId: string, geometry: SpreadGeometry]
   'select-topic': [topicId: string]
+  /** RF-2: `coversId` is the Covers facet's own value for the segment. */
+  'select-vintage': [topicId: string, coversId: string]
 }>()
 
 const spread = computed<SpreadTopicRow[]>(() => buildArchiveSpread(props.rows, props.now))
@@ -68,6 +81,31 @@ function vintageTitle(topic: SpreadTopicRow): string {
     .map(bar => `${bar.label}: ${bar.count}`)
     .join(' · ')
 }
+
+/** Only the periods with something in them: a zero-width segment is a button
+ *  nobody can see or press. */
+function drawnBars(topic: SpreadTopicRow): SpreadVintageBar[] {
+  return topic.vintage.filter(bar => bar.count > 0)
+}
+
+function segmentLabel(topic: SpreadTopicRow, bar: SpreadVintageBar): string {
+  const when = bar.id === NONE_VALUE ? 'data years not stated' : `data years ${bar.label}`
+  return `Show ${topic.label}, ${when}: ${bar.count} ${bar.count === 1 ? 'dataset' : 'datasets'}`
+}
+
+const buckets = computed(() => spreadVintageBuckets(props.now))
+
+/** A period's colour, the same in the bar and its legend: one green, paler
+ *  the older the data, and grey for "not stated". */
+const segmentColors = computed<Record<string, string>>(() => {
+  const dated = buckets.value.filter(bucket => bucket.id !== NONE_VALUE)
+  const colors: Record<string, string> = { [NONE_VALUE]: '#c9c4bc' }
+  dated.forEach((bucket, index) => {
+    const strength = Math.round(30 + (70 * index) / Math.max(1, dated.length - 1))
+    colors[bucket.id] = `color-mix(in srgb, var(--blo-green-deep, #1f7a2e) ${strength}%, #ffffff)`
+  })
+  return colors
+})
 </script>
 
 <template>
@@ -85,54 +123,94 @@ function vintageTitle(topic: SpreadTopicRow): string {
       <span class="spread-caret" aria-hidden="true">{{ showGrid ? '▴' : '▾' }}</span>
     </button>
 
-    <div v-if="showGrid" id="archive-spread-grid" class="spread-scroll" data-testid="spread-grid">
-      <div class="spread-grid" role="table" aria-label="Held datasets by topic and geometry, with their vintage">
-        <span class="spread-cell spread-corner" aria-hidden="true"></span>
-        <span v-for="geometry in SPREAD_GEOMETRIES" :key="`head-${geometry.id}`" class="spread-cell spread-head" role="columnheader">
-          {{ geometry.label }}
-        </span>
-        <span class="spread-cell spread-head" role="columnheader">Vintage</span>
-
-        <template v-for="topic in spread" :key="topic.topicId">
-          <button
-            type="button"
-            class="spread-cell spread-topic"
-            role="rowheader"
-            :title="topic.label"
-            :aria-label="`Show ${topic.label} datasets`"
-            :data-testid="`spread-topic-${topic.topicId}`"
-            @click="emit('select-topic', topic.topicId)"
-          >
-            {{ topic.label }}
-          </button>
-          <button
-            v-for="geometry in SPREAD_GEOMETRIES"
-            :key="`${topic.topicId}-${geometry.id}`"
-            type="button"
-            class="spread-cell spread-count"
-            :class="{ 'spread-count--zero': topic.cells[geometry.id] === 0 }"
-            :aria-label="cellLabel(topic, geometry)"
-            :data-testid="`spread-cell-${topic.topicId}-${geometry.id}`"
-            @click="emit('select-cell', topic.topicId, geometry.id)"
-          >
-            {{ topic.cells[geometry.id] }}
-          </button>
+    <div v-if="showGrid" id="archive-spread-grid">
+      <p class="spread-caption" data-testid="spread-caption">{{ SPREAD_CAPTION }}</p>
+      <div class="spread-scroll" data-testid="spread-grid">
+        <div class="spread-grid" role="table" aria-label="Datasets by subject and dataset type, with the years their data covers">
+          <span class="spread-cell spread-corner" data-testid="spread-types-label">{{ SPREAD_TYPES_LABEL }}</span>
           <span
-            class="spread-cell spread-vintage"
-            :title="vintageTitle(topic)"
-            :aria-label="`Vintage for ${topic.label}: ${vintageTitle(topic) || 'nothing drawn'}`"
-            :data-testid="`spread-vintage-${topic.topicId}`"
+            v-for="geometry in SPREAD_GEOMETRIES"
+            :key="`head-${geometry.id}`"
+            class="spread-cell spread-head"
+            role="columnheader"
+            :title="geometry.meaning"
+            :aria-label="`${geometry.label}: ${geometry.meaning}`"
+            :data-testid="`spread-head-${geometry.id}`"
           >
-            <span
-              v-for="bar in topic.vintage"
-              :key="bar.id"
-              class="spread-vintage-seg"
-              :class="{ 'spread-vintage-seg--none': bar.id === 'none' }"
-              :style="{ flexGrow: bar.count || (topic.total ? 0.0001 : 1) }"
-            ></span>
+            <svg class="spread-icon" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" aria-hidden="true">
+              <!-- A filled square in its outline: one county, coloured in. -->
+              <template v-if="geometry.id === 'county'">
+                <rect x="2" y="2" width="8" height="8" stroke-width="1" />
+                <rect x="4" y="4" width="4" height="4" fill="currentColor" stroke="none" />
+              </template>
+              <circle v-else-if="geometry.id === 'point'" cx="6" cy="6" r="2.5" fill="currentColor" stroke="none" />
+              <path v-else-if="geometry.id === 'line'" d="M2 9.5 10 2.5" stroke-width="1.75" stroke-linecap="round" />
+              <rect v-else x="0.75" y="0.75" width="10.5" height="10.5" stroke-width="1.5" />
+            </svg>
+            {{ geometry.label }}
           </span>
-        </template>
+          <span
+            class="spread-cell spread-head"
+            role="columnheader"
+            :title="SPREAD_YEARS_MEANING"
+            :aria-label="`${SPREAD_YEARS_LABEL}: ${SPREAD_YEARS_MEANING}`"
+            data-testid="spread-head-years"
+          >
+            {{ SPREAD_YEARS_LABEL }}
+          </span>
+
+          <template v-for="topic in spread" :key="topic.topicId">
+            <button
+              type="button"
+              class="spread-cell spread-topic"
+              role="rowheader"
+              :title="topic.label"
+              :aria-label="`Show ${topic.label} datasets`"
+              :data-testid="`spread-topic-${topic.topicId}`"
+              @click="emit('select-topic', topic.topicId)"
+            >
+              {{ topic.label }}
+            </button>
+            <button
+              v-for="geometry in SPREAD_GEOMETRIES"
+              :key="`${topic.topicId}-${geometry.id}`"
+              type="button"
+              class="spread-cell spread-count"
+              :class="{ 'spread-count--zero': topic.cells[geometry.id] === 0 }"
+              :aria-label="cellLabel(topic, geometry)"
+              :data-testid="`spread-cell-${topic.topicId}-${geometry.id}`"
+              @click="emit('select-cell', topic.topicId, geometry.id)"
+            >
+              {{ topic.cells[geometry.id] }}
+            </button>
+            <span
+              class="spread-cell spread-vintage"
+              role="group"
+              :title="vintageTitle(topic)"
+              :aria-label="`Data years for ${topic.label}: ${vintageTitle(topic) || 'no datasets'}`"
+              :data-testid="`spread-vintage-${topic.topicId}`"
+            >
+              <button
+                v-for="bar in drawnBars(topic)"
+                :key="bar.id"
+                type="button"
+                class="spread-vintage-seg"
+                :style="{ flexGrow: bar.count, '--seg-color': segmentColors[bar.id] }"
+                :aria-label="segmentLabel(topic, bar)"
+                :data-testid="`spread-vintage-${topic.topicId}-${bar.id}`"
+                @click="emit('select-vintage', topic.topicId, bar.id)"
+              ></button>
+            </span>
+          </template>
+        </div>
       </div>
+      <p class="spread-legend" data-testid="spread-legend">
+        <span>{{ SPREAD_YEARS_LABEL }}:</span>
+        <span v-for="bucket in buckets" :key="bucket.id" class="spread-legend-item">
+          <span class="spread-legend-swatch" :style="{ '--seg-color': segmentColors[bucket.id] }" aria-hidden="true"></span>
+          {{ bucket.label }}
+        </span>
+      </p>
     </div>
   </section>
 </template>
@@ -160,6 +238,12 @@ function vintageTitle(topic: SpreadTopicRow): string {
   color: var(--blo-green-deep, #1f7a2e);
 }
 
+.spread-caption {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--blo-stone, #6b6560);
+}
+
 .spread-caret {
   font-size: 11px;
 }
@@ -179,8 +263,8 @@ function vintageTitle(topic: SpreadTopicRow): string {
 
 .spread-grid {
   display: grid;
-  grid-template-columns: minmax(104px, 1fr) repeat(4, 34px) 56px;
-  min-width: 420px;
+  grid-template-columns: minmax(112px, 1fr) repeat(4, 68px) 120px;
+  min-width: 504px;
 }
 
 .spread-cell {
@@ -196,7 +280,9 @@ function vintageTitle(topic: SpreadTopicRow): string {
 .spread-head {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
+  gap: 4px;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--blo-stone, #6b6560);
   background: #ffffff;
@@ -206,8 +292,16 @@ function vintageTitle(topic: SpreadTopicRow): string {
   position: sticky;
   top: 0;
   left: 0;
-  z-index: 2;
+  z-index: 3;
+  justify-content: flex-end;
+  font-weight: 600;
+  color: var(--blo-stone, #6b6560);
+  white-space: nowrap;
   background: #ffffff;
+}
+
+.spread-icon {
+  flex: none;
 }
 
 .spread-topic {
@@ -253,29 +347,53 @@ function vintageTitle(topic: SpreadTopicRow): string {
 }
 
 .spread-vintage {
-  display: flex;
   align-items: stretch;
+  justify-content: flex-start;
   gap: 1px;
-  height: 10px;
-  padding: 0 4px;
+  padding: 0 6px;
 }
 
+/* The press target is the row's full height; the bar drawn in it is not. */
 .spread-vintage-seg {
-  flex-grow: 0.0001;
   flex-basis: 0;
-  min-width: 1px;
-  background: var(--blo-green-deep, #1f7a2e);
-  border-radius: 1px;
+  min-width: 8px;
+  padding: 0;
+  background: linear-gradient(var(--seg-color), var(--seg-color)) center / 100% 10px no-repeat;
+  border: none;
+  cursor: pointer;
 }
 
-.spread-vintage-seg--none {
-  background: var(--blo-cream-deep, #e4dcc8);
+.spread-vintage-seg:hover,
+.spread-vintage-seg:focus-visible {
+  background-size: 100% 16px;
+}
+
+.spread-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--blo-stone, #6b6560);
+}
+
+.spread-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spread-legend-swatch {
+  width: 10px;
+  height: 10px;
+  background: var(--seg-color);
+  border-radius: 1px;
 }
 
 @media (max-width: 640px) {
   .spread-grid {
-    grid-template-columns: minmax(84px, 1fr) repeat(4, 28px) 40px;
-    min-width: 360px;
+    grid-template-columns: minmax(88px, 1fr) repeat(4, 58px) 88px;
+    min-width: 408px;
   }
 
   .spread-cell,
