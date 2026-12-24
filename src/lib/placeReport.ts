@@ -227,6 +227,16 @@ export function reportVerdict(report: PlaceReport, limit = VERDICT_STANDOUTS): R
   return { headline, standouts, rest }
 }
 
+/** How long a cached report stands before the page calls it out of date. The
+ *  server's `REPORT_TTL_DAYS` is the same week. */
+export const REPORT_STALE_DAYS = 7
+
+/** RF-3: a cached copy old enough that the page should lead with Run again.
+ *  A date that cannot be read is not called old. */
+export function isReportStale(report: PlaceReport, now = Date.now()): boolean {
+  return report.cached && now - Date.parse(report.generatedAt) > REPORT_STALE_DAYS * 24 * 60 * 60 * 1000
+}
+
 /**
  * Whether this is today's answer or a copy (P6-26).
  *
@@ -237,6 +247,9 @@ export function reportVerdict(report: PlaceReport, limit = VERDICT_STANDOUTS): R
  * you scan and a date is what you cite.
  */
 export function freshnessPhrase(report: PlaceReport, now = Date.now()): string {
+  // RF-3: past the grace the date is the point, and the page puts Run again
+  // straight after it.
+  if (isReportStale(report, now)) return `Checked ${new Date(report.generatedAt).toLocaleDateString()}`
   const when = relativeTime(report.generatedAt, now)
   if (!report.cached) return when ? `Checked ${when}` : 'Checked just now'
   if (!when) return 'Cached copy'

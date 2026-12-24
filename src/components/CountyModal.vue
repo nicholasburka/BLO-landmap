@@ -61,9 +61,16 @@
           {{ shortlistLabel }}
         </button>
         <!-- P5-58: the same county, checked against every data source. -->
-        <RouterLink class="shortlist-link" :to="placeReportLink" data-testid="modal-place-report">
-          Place report →
-        </RouterLink>
+        <LeaveForPlaceReport v-slot="{ ask }" :to="placeReportLink" :county="placeCounty">
+          <RouterLink
+            class="shortlist-link"
+            :to="placeReportLink"
+            data-testid="modal-place-report"
+            @click.capture="ask"
+          >
+            Place report →
+          </RouterLink>
+        </LeaveForPlaceReport>
         <RouterLink v-if="shortlistCount > 0" class="shortlist-link" to="/compare" data-testid="modal-compare-link">
           Compare {{ shortlistCount }} {{ shortlistCount === 1 ? 'county' : 'counties' }} →
         </RouterLink>
@@ -211,7 +218,8 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
-import { getStateNameFromFips } from '@/config/stateFips'
+import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
+import { getStateNameFromFips, stateCodeForFips } from '@/config/stateFips'
 import { MAX_COMPARE_COUNTIES, addToShortlist, isShortlisted, shortlist } from '@/lib/compare'
 import { useAuth } from '@/composables/useAuth'
 import type {
@@ -366,6 +374,11 @@ const addCounty = () => {
  * logged-out visitor never sees it.
  */
 const placeReportLink = computed(() => `/place?geoid=${encodeURIComponent(props.countyId)}`)
+
+/** RF-3: "Shelby County, TN", for the question asked before leaving. */
+const placeCounty = computed(() =>
+  [props.countyName, stateCodeForFips(props.countyId.substring(0, 2))].filter(Boolean).join(', '),
+)
 
 const isDesktopView = computed(() => window.innerWidth > 768)
 

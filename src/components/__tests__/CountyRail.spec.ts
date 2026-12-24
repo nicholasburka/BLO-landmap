@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import CountyRail from '../CountyRail.vue'
+import LeaveForPlaceReport from '../LeaveForPlaceReport.vue'
 import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 
@@ -393,6 +394,17 @@ describe('CountyRail — mounted inside a pane (DP-D3)', () => {
     expect(link.text()).toContain('Place report')
     expect(link.attributes('href')).toBe(href)
     w.unmount()
+  })
+
+  it('hands the confirm the county and the state, however the host spells them (RF-3)', () => {
+    const named = (over: Record<string, unknown>) =>
+      mount(CountyRail, { props: { ...INLINE, placeHref: '/place?geoid=22001', ...over }, global: { stubs } })
+        .getComponent(LeaveForPlaceReport)
+        .props('county')
+    // A pane's county name already ends in the state…
+    expect(named({})).toBe('Acadia Parish, LA')
+    // …and the public map passes the state separately, in full.
+    expect(named({ countyName: 'Acadia Parish', stateName: 'Louisiana' })).toBe('Acadia Parish, LA')
   })
 
   it('keeps walk mode out of an inspect rail, however it is placed', () => {

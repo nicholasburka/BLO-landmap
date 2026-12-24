@@ -93,4 +93,19 @@ describe('CountyModal — place report (P5-58)', () => {
     expect(link.text()).toContain('Place report')
     expect(link.attributes('href')).toBe('/place?geoid=13121')
   })
+
+  it('asks first, and Escape answers the question rather than closing the modal (RF-3)', async () => {
+    internalUser.value = { username: 'maria', role: 'internal' }
+    await router.push('/')
+    const w = await mountModal('47157')
+    await w.get('[data-testid="modal-place-report"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(document.querySelector('[data-testid="leave-place"]')?.textContent).toContain('Shelby County, TN')
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-testid="leave-place"]')).toBeNull()
+    expect(w.emitted('close')).toBeUndefined()
+  })
 })

@@ -211,6 +211,31 @@ describe('the form', () => {
   })
 })
 
+describe('the way back (RF-3)', () => {
+  const FROM = 'from=%2Flibrary%2Fflood%3Ftab%3Ddata%26q%3Dga&fromTitle=Flood+risk'
+
+  it('returns to exactly the page the reader left, tab and query and all', async () => {
+    const back = (await mountPlace(`geoid=13121&${FROM}`)).get('[data-testid="place-back"]')
+    expect(back.text()).toBe('← Back to Flood risk')
+    expect(back.attributes('href')).toBe('/library/flood?tab=data&q=ga')
+  })
+
+  it('is not there without a from, or with one that leaves the site', async () => {
+    expect((await mountPlace('geoid=13121')).find('[data-testid="place-back"]').exists()).toBe(false)
+    const off = await mountPlace('geoid=13121&from=%2F%2Fevil.example&fromTitle=Home')
+    expect(off.find('[data-testid="place-back"]').exists()).toBe(false)
+  })
+
+  it('survives asking about another place', async () => {
+    const w = await mountPlace(`geoid=13121&${FROM}`)
+    await w.get('[data-testid="place-address"]').setValue('123 Peach St')
+    await w.get('[data-testid="place-form"] form').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.query.address).toBe('123 Peach St')
+    expect(w.get('[data-testid="place-back"]').attributes('href')).toBe('/library/flood?tab=data&q=ga')
+  })
+})
+
 describe('while it runs', () => {
   it('says how many sources it is checking', async () => {
     mockedCatalog.mockResolvedValue(Array.from({ length: 14 }, (_, i) => ({ slug: `s${i}` }) as never))
@@ -508,12 +533,32 @@ describe('the report', () => {
     expect(wrapper.get('[data-testid="place-sub"]').text()).toContain('Fulton County, Georgia')
     expect(wrapper.get('[data-testid="place-sub"]').text()).toContain('5 miles')
 
-    mockedRun.mockResolvedValue({ ...REPORT, cached: true })
+    const generatedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
+    mockedRun.mockResolvedValue({ ...REPORT, generatedAt, cached: true })
     const reopened = await mountPlace('geoid=13121')
     const cached = reopened.get('[data-testid="place-generated"]')
     expect(cached.text()).toContain('Cached copy')
-    expect(cached.text()).toContain(new Date(REPORT.generatedAt).toLocaleDateString())
+    expect(cached.text()).toContain(new Date(generatedAt).toLocaleDateString())
     expect(cached.classes()).toContain('cached')
+    expect(reopened.find('[data-testid="place-rerun-stale"]').exists()).toBe(false)
+  })
+
+  it('says a cached copy over a week old is due, with Run again beside the date (RF-3)', async () => {
+    const generatedAt = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString()
+    mockedRun.mockResolvedValue({ ...REPORT, generatedAt, cached: true })
+    const w = await mountPlace('geoid=13121')
+    expect(w.get('[data-testid="place-sub"]').text().replace(/\s+/g, ' ')).toContain(
+      `Checked ${new Date(generatedAt).toLocaleDateString()} · Run again`,
+    )
+    // One Run again on the page, not two.
+    expect(w.find('[data-testid="place-rerun"]').exists()).toBe(false)
+
+    mockedRun.mockResolvedValue({ ...REPORT, generatedAt: new Date().toISOString() })
+    await w.get('[data-testid="place-rerun-stale"]').trigger('click')
+    await flushPromises()
+    expect(mockedRun).toHaveBeenLastCalledWith({ geoid: '13121', refresh: true }, expect.any(Function))
+    expect(w.find('[data-testid="place-rerun-stale"]').exists()).toBe(false)
+    expect(w.find('[data-testid="place-rerun"]').exists()).toBe(true)
   })
 
   it('leaves out the cards it has nothing for', async () => {

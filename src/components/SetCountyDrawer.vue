@@ -34,7 +34,9 @@
       <!-- A Go, so it is a link: the place report is a page, and Back has to
            work from it. Scoped to this set, which is what makes the report
            read eleven sources instead of forty (P11-8). -->
-      <RouterLink :to="placeHref" class="blo-act" data-testid="set-county-place">Place report →</RouterLink>
+      <LeaveForPlaceReport v-slot="{ ask }" :to="placeHref" :county="name">
+        <RouterLink :to="placeHref" class="blo-act" data-testid="set-county-place" @click.capture="ask">Place report →</RouterLink>
+      </LeaveForPlaceReport>
       <!-- A Show: free, reversible, nobody else sees it. It switches the tab
            and frames the county, which is a change to this screen. -->
       <button type="button" class="blo-act" data-testid="set-county-show-on-map" @click="emit('show-on-map')">
@@ -88,6 +90,7 @@
  */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
 
 const props = defineProps<{
   geoId: string

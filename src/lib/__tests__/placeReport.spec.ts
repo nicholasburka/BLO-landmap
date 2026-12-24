@@ -36,6 +36,7 @@ import {
   freshnessPhrase,
   groupCountLine,
   initialProgress,
+  isReportStale,
   progressNote,
   progressSentence,
   readMapCentre,
@@ -581,13 +582,19 @@ describe('when the report was made (P6-26)', () => {
     expect(phrase).not.toContain('Cached')
   })
 
-  it('distinguishes a re-run past the TTL from a cache read', () => {
+  it('calls a cached copy out of date past a week, and leads with the date (RF-3)', () => {
     // A report older than REPORT_TTL_DAYS is re-run by the server, which
     // answers `cached: false` with today's timestamp — so the header reads as
     // a run rather than as a week-old copy.
     const eightDays = Date.parse('2026-09-14T12:00:00.000Z')
     const stale = { ...REPORT, generatedAt: '2026-09-06T12:00:00.000Z', cached: true }
-    expect(freshnessPhrase(stale, eightDays)).toContain('Cached copy')
+    expect(isReportStale(stale, eightDays)).toBe(true)
+    expect(freshnessPhrase(stale, eightDays)).toBe(`Checked ${new Date(stale.generatedAt).toLocaleDateString()}`)
+    // Exactly a week is still inside it; a live run and an unreadable date
+    // are never "out of date".
+    expect(isReportStale(stale, Date.parse('2026-09-13T12:00:00.000Z'))).toBe(false)
+    expect(isReportStale({ ...stale, cached: false }, eightDays)).toBe(false)
+    expect(isReportStale({ ...stale, generatedAt: 'not a date' }, eightDays)).toBe(false)
     const reran = { ...REPORT, generatedAt: new Date(eightDays).toISOString(), cached: false }
     expect(freshnessPhrase(reran, eightDays)).toBe('Checked just now')
   })
