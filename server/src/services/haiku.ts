@@ -75,7 +75,7 @@ export async function queryHaiku(
   const response = await (client ?? route.client).complete({
     model: route.model,
     maxTokens: route.maxTokens,
-    system: systemPrompt + renderInternalLayersContext(internal),
+    system: systemPrompt + renderInternalLayersContext(internal, { listLayersTool: false }),
     messages: [{ role: 'user', text: userPrompt }],
   })
   provenance.record(response)
@@ -278,7 +278,7 @@ export async function chatHaiku(
   })
   const systemWithContext =
     chatSystemPrompt +
-    renderInternalLayersContext(internal) +
+    renderInternalLayersContext(internal, { listLayersTool: false }) +
     (view ? `\n${view}\n` : '') +
     renderActiveFiltersContext(context, validLayerIdsFor(internal))
   const route = resolveRoute('public_chat')

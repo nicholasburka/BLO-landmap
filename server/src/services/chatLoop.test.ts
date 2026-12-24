@@ -2533,3 +2533,53 @@ describe('the line a set proposal shows (DP-A8)', () => {
     )
   })
 })
+
+/**
+ * RF-4 — the chat keeps the thread.
+ *
+ * The 2026-12-19 transcript: it offered a combined index of broadband and
+ * grid, "lets see the combined index" reset the map to the public BLO
+ * Livability Index, and the correction was met with an invented measure id.
+ */
+describe('the prompt follows the conversation (RF-4)', () => {
+  const prompts = [buildChatSystemPrompt(), buildChatSystemPrompt(null, { map: false })]
+  const bullet = (prompt: string, start: string) => prompt.split('\n').find(line => line.startsWith(`- ${start}`)) ?? ''
+
+  it('says an offer binds, and to re-read the turn that made it', () => {
+    for (const prompt of prompts) {
+      const rule = bullet(prompt, 'An offer binds.')
+      expect(rule).toMatch(/you offered in your previous turn/)
+      expect(rule).toMatch(/Re-read your previous turn/)
+      expect(rule).toMatch(/do it now/)
+      expect(rule).toMatch(/Never substitute something in the library that only shares a word with it/)
+      expect(rule).toMatch(/not the BLO Livability Index/)
+    }
+  })
+
+  it('says to ask once when two readings differ, and not when the conversation settles it', () => {
+    for (const prompt of prompts) {
+      const rule = bullet(prompt, 'Ask when two readings differ.')
+      expect(rule).toMatch(/both a public layer and a held one/)
+      expect(rule).toMatch(/say the two in one sentence and ask which/)
+      expect(rule).toMatch(/One question/)
+      expect(rule).toMatch(/Never ask when one reading is clearly what the conversation has been about/)
+    }
+  })
+
+  it('says an id comes from list_layers or a tool result, and no longer promises a list that is not there', () => {
+    for (const prompt of prompts) {
+      const rule = bullet(prompt, 'Never invent an id.')
+      expect(rule).toMatch(/from list_layers or another tool result/)
+      expect(rule).toMatch(/never from a column name you remember/)
+      // This prompt has never carried the layer list.
+      expect(prompt).not.toMatch(/listed below with their ids/)
+    }
+  })
+
+  it('sits after the rules and before the worked example', () => {
+    const prompt = prompts[0]
+    const at = prompt.indexOf('## Following the conversation')
+    expect(at).toBeGreaterThan(prompt.indexOf('9. You have a map'))
+    expect(at).toBeLessThan(prompt.indexOf(COMPILE_EXAMPLE))
+  })
+})

@@ -401,6 +401,73 @@ describe('list_layers lists the held layers too (CH-1)', () => {
     await expect(getLayer({ id: 'internal-nope' })).rejects.toThrow(/internal-<slug>~<column>/)
   })
 
+  // RF-4: the transcript asked for a column it remembered and was told only
+  // the shape of an id, which it already had right.
+  describe('answers an unknown id with real ones (RF-4)', () => {
+    const measure = (column: string, name: string) =>
+      heldLayer({
+        id: `internal-broadband-county~${column}`,
+        slug: `broadband-county~${column}`,
+        name,
+        valueKey: column,
+        parent: 'internal-broadband-county',
+        origin: 'dataset',
+      })
+    const refusal = async (id: string): Promise<string> =>
+      getLayer({ id }).then(
+        () => '',
+        err => (err as Error).message,
+      )
+
+    beforeEach(() => {
+      listInternalLayers.mockImplementation(async () => [
+        ...HELD,
+        measure('pct_locations_25_3', 'Fixed broadband at 25/3 Mbps'),
+        measure('pct_fiber', 'Fiber availability'),
+        heldLayer({ id: 'internal-energy-burden~index', slug: 'energy-burden~index', name: 'Energy burden', origin: 'working-set' }),
+      ])
+    })
+
+    it('names the dataset’s measures, by id and name, for a measure it does not have', async () => {
+      const said = await refusal('internal-broadband-county~pct_made_up')
+      expect(said).toMatch(/No map layer with the id "internal-broadband-county~pct_made_up"/)
+      expect(said).toContain(
+        'broadband-county has: ~pct_locations_25_3 (Fixed broadband at 25/3 Mbps), ~pct_fiber (Fiber availability)',
+      )
+      expect(said).not.toContain('per_10k')
+      // The same without the prefix, which is how the ticket writes it.
+      expect(await refusal('broadband-county~pct_made_up')).toContain('broadband-county has: ~pct_locations_25_3')
+    })
+
+    it('says so when the column asked for is the dataset’s own layer — the transcript’s id', async () => {
+      const said = await refusal('internal-broadband-county~pct_locations_100_20')
+      expect(said).toContain('use "internal-broadband-county" (Fixed broadband at 100/20 Mbps)')
+      expect(said).toContain('~pct_locations_25_3')
+    })
+
+    it('names a working set’s index columns, and says when a dataset has no measures', async () => {
+      expect(await refusal('internal-energy-burden~score')).toContain('energy-burden has: ~index (Energy burden)')
+      listInternalLayers.mockImplementation(async () => [heldLayer()])
+      expect(await refusal('internal-broadband-county~x')).toContain('broadband-county has no other measures')
+    })
+
+    it('names the nearest held ids for a slug nobody holds, three at most', async () => {
+      expect(await refusal('internal-hospitals-hifld')).toMatch(/nearest held ids are "internal-hospitals"/)
+      expect(await refusal('internal-broadband~pct_fiber')).toMatch(/nearest held ids are "internal-broadband-county"/)
+      listInternalLayers.mockImplementation(async () =>
+        ['a', 'b', 'c', 'd', 'e'].map(x => heldLayer({ id: `internal-schools-${x}`, slug: `schools-${x}`, name: x })),
+      )
+      const nearest = /nearest held ids are ([^.]*)\./.exec(await refusal('internal-schools'))![1]
+      expect(nearest.split(', ')).toHaveLength(3)
+    })
+
+    it('gives county_values the same answer', async () => {
+      await expect(
+        countyValues({ layerId: 'internal-broadband-county~pct_made_up', geoids: ['47157'] }),
+      ).rejects.toThrow(/broadband-county has: ~pct_locations_25_3/)
+    })
+  })
+
   it('says it in list_layers’ own description, so the id shapes are told as well as shown', () => {
     const description = toolNamed('list_layers').description
     expect(description).toContain('internal-<slug>')
