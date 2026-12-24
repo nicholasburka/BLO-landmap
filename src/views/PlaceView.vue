@@ -25,7 +25,7 @@ import { useAuth } from '@/composables/useAuth'
 import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
 import { carriedScore, useShowOnMap } from '@/composables/useShowOnMap'
-import type { MapOrigin } from '@/lib/mapDeepLinks'
+import { parseMapDeepLink, type MapOrigin } from '@/lib/mapDeepLinks'
 import {
   addReportToPage,
   advanceProgress,
@@ -35,6 +35,7 @@ import {
   freshnessPhrase,
   groupCountLine,
   initialProgress,
+  isReportStale,
   mapUrlFor,
   parsePlaceUrl,
   placeErrorMessage,
@@ -87,13 +88,30 @@ const mapCentre = ref(readMapCentre())
 const scopedSet = computed(() => urlState.value.set)
 const scopedSetName = ref('')
 
+/**
+ * RF-3: the page this report was opened from (`?from=&fromTitle=`), read by
+ * the same parser the public map's back strip uses. Null when the link named
+ * none, or named something that is not a path on this site.
+ */
+const origin = computed(
+  () => parseMapDeepLink(route.query as Record<string, string | string[] | null | undefined>).origin,
+)
+
+/** Asking about another place is still the same visit, so the way back rides
+ *  along with it, as the scope does. */
+function push(url: string): void {
+  if (!origin.value) return void router.push(url)
+  const back = new URLSearchParams({ from: origin.value.path, fromTitle: origin.value.title })
+  void router.push(`${url}${url.includes('?') ? '&' : '?'}${back.toString()}`)
+}
+
 function go(next: Parameters<typeof placeUrl>[0]): void {
-  void router.push(placeUrl({ radius: radiusInput.value, set: scopedSet.value, ...next }))
+  push(placeUrl({ radius: radiusInput.value, set: scopedSet.value, ...next }))
 }
 
 /** Leave the set and ask the whole library instead. */
 function clearScope(): void {
-  void router.push(placeUrl({ ...urlState.value, set: '' }))
+  push(placeUrl({ ...urlState.value, set: '' }))
 }
 
 function submitAddress(): void {
@@ -221,6 +239,9 @@ async function run(refresh = false): Promise<void> {
     }
   }
 }
+
+/** RF-3: a cached copy past its week, which the header says and offers to fix. */
+const stale = computed(() => !!report.value && isReportStale(report.value))
 
 const progressLine = computed(() => progressSentence(progress.value))
 const progressSecond = computed(() => progressNote(progress.value, elapsed.value))
@@ -493,6 +514,7 @@ function downloadCsv(): void {
 <template>
   <div class="place-view">
     <div class="place-panel">
+      <RouterLink v-if="origin" :to="origin.path" class="back-link" data-testid="place-back">← Back to {{ origin.title }}</RouterLink>
       <header class="place-header">
         <h1 data-testid="place-heading">Place report</h1>
         <p class="lede">
@@ -596,6 +618,13 @@ function downloadCsv(): void {
             <span class="freshness" :class="{ cached: report.cached }" data-testid="place-generated">
               {{ freshnessPhrase(report) }}
             </span>
+            <!-- RF-3: out of date, so the fix is beside the date. A Write —
+                 it recomputes on the server and replaces the shared copy —
+                 and it stands in for the toolbar's own Run again. -->
+            <template v-if="stale">
+              ·
+              <button type="button" class="blo-act blo-act--write" data-testid="place-rerun-stale" @click="run(true)">Run again</button>
+            </template>
           </p>
         </div>
 
@@ -613,7 +642,7 @@ function downloadCsv(): void {
         </section>
 
         <div class="toolbar">
-          <button type="button" class="tool-btn touch-target" data-testid="place-rerun" :disabled="loading" @click="run(true)">Run again</button>
+          <button v-if="!stale" type="button" class="tool-btn touch-target" data-testid="place-rerun" :disabled="loading" @click="run(true)">Run again</button>
           <button type="button" class="tool-btn touch-target" data-testid="place-save-note" :disabled="savingNote || !!savedNote" @click="saveNote">
             {{ savingNote ? 'Saving…' : 'Save as note' }}
           </button>
@@ -845,6 +874,18 @@ function downloadCsv(): void {
   .place-map-pane {
     display: none;
   }
+}
+
+.back-link {
+  display: inline-block;
+  margin-bottom: 16px;
+  font-size: 14px;
+  color: var(--blo-stone);
+  text-decoration: none;
+}
+
+.back-link:hover {
+  text-decoration: underline;
 }
 
 /* P9-15: one page-title treatment across the app. */

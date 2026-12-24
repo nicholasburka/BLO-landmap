@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 
 /**
@@ -86,6 +86,7 @@ async function mountTable(props: Record<string, unknown> = {}) {
     routes: [
       { path: '/', component: { template: '<div />' } },
       { path: '/place', component: { template: '<div />' } },
+      { path: '/sets/:slug', component: { template: '<div />' } },
     ],
   })
   await router.push('/')
@@ -147,6 +148,25 @@ describe('a row opens its county (DP-A4)', () => {
 
     await w.get('[data-testid="set-county-show-on-map"]').trigger('click')
     expect(w.emitted('show-on-map')).toEqual([['47157']])
+  })
+
+  it('asks before the place report, then carries the set and the way back to this tab (RF-3)', async () => {
+    const w = await mountTable()
+    await router.push('/sets/memphis-redevelopment?tab=counties')
+    await w.findAll('[data-testid="county-row"]').find(r => r.text().includes('Shelby'))!.trigger('click')
+    await w.get('[data-testid="set-county-place"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/sets/memphis-redevelopment')
+    expect(document.querySelector('[data-testid="leave-place"]')?.textContent).toContain('Shelby County, TN')
+
+    document.querySelector<HTMLElement>('[data-testid="leave-place-continue"]')!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/place')
+    expect(router.currentRoute.value.query).toMatchObject({
+      geoid: '47157',
+      set: 'memphis-redevelopment',
+      from: '/sets/memphis-redevelopment?tab=counties',
+    })
   })
 
   it('walks Previous and Next by the CURRENT sort', async () => {

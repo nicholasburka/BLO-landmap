@@ -501,6 +501,24 @@ describe('MapPane — the county rail inside it (DP-D3)', () => {
     )
   })
 
+  it('asks first, naming the county, and stays put until it is answered (RF-3)', async () => {
+    const w = paneWith({ countyRail: true, expanded: true })
+    await settleCanvas()
+    await clickCounty(w, '13121')
+    const router = w.vm.$router
+    const before = router.currentRoute.value.fullPath
+    await w.get('[data-testid="county-rail-place"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-testid="leave-place"]')?.textContent).toContain('Fulton County, GA')
+    expect(router.currentRoute.value.fullPath).toBe(before)
+
+    // Escape answers the question; the expanded pane underneath keeps its size.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-testid="leave-place"]')).toBeNull()
+    expect(w.emitted('minimize')).toBeUndefined()
+  })
+
   it('closes on the rail’s own ×, leaving the pane open', async () => {
     const w = paneWith({ countyRail: true })
     await settleCanvas()

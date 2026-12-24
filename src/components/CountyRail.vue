@@ -163,12 +163,14 @@
              rail's own link, rather than a stop at the modal first: the modal
              is "the layers that are on, bigger", and the place report is the
              other question. -->
-        <RouterLink
-          v-if="placeHref"
-          class="rail-place"
-          data-testid="county-rail-place"
-          :to="placeHref"
-        >Place report →</RouterLink>
+        <LeaveForPlaceReport v-if="placeHref" v-slot="{ ask }" :to="placeHref" :county="placeCounty">
+          <RouterLink
+            class="rail-place"
+            data-testid="county-rail-place"
+            :to="placeHref"
+            @click.capture="ask"
+          >Place report →</RouterLink>
+        </LeaveForPlaceReport>
         <button
           class="rail-details"
           type="button"
@@ -539,6 +541,15 @@ import { computed, ref, watch, nextTick } from 'vue'
 // does — a spec mounts this rail without the router plugin.
 import { RouterLink } from 'vue-router'
 import AddToSetControl from '@/components/AddToSetControl.vue'
+import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
+import { stateCodeFor } from '@/config/stateFips'
+
+/** RF-3: "Fulton County, GA", for the question the place report asks first.
+ *  The public map hands the state over on its own line; a pane's county name
+ *  already ends in it and its `stateName` is empty. */
+const placeCounty = computed(() =>
+  [props.countyName, stateCodeFor(props.stateName) || props.stateName].filter(Boolean).join(', '),
+)
 const scoreScale = computed(() => props.scoreScale ?? 5)
 const scoreLabel = computed(() =>
   props.scoreLabel ?? (props.scoreScale === 100 ? 'Match score' : 'BLO Livability Index'),
