@@ -70,6 +70,55 @@ describe('internal layers prompt context (P5-26)', () => {
     expect(text).not.toContain('Topic:')
   })
 
+  // RF-4: one line per dataset. A measure and a roll-up are ids on their
+  // parent's line, never lines of their own.
+  describe('folds a dataset’s measures and roll-ups into its line (RF-4)', () => {
+    const measure = (parent: typeof county, column: string, origin: 'dataset' | 'rollup' = 'dataset') => ({
+      ...parent, id: `${parent.id}~${column}`, slug: `${parent.slug}~${column}`, geometry: 'county' as const,
+      name: `Name of ${column}`, valueKey: column, parent: parent.id, origin,
+    })
+    const layers = [
+      county, measure(county, 'pct_a'), measure(county, 'pct_b'), measure(county, 'pct_c'),
+      point, measure(point, 'count', 'rollup'), measure(point, 'per_10k', 'rollup'),
+      line, measure(line, 'count', 'rollup'),
+      state,
+    ]
+    const bullets = (text: string) => text.split('\n').filter(l => l.startsWith('- **'))
+    const lineOf = (text: string, id: string) => bullets(text).find(l => l.includes(`(id: \`${id}\`)`))
+
+    it('lists each dataset once, with its measure ids and no measure names', () => {
+      const text = renderInternalLayersContext(layers)
+      expect(bullets(text)).toHaveLength(4)
+      expect(bullets(text).length).toBeLessThan(layers.length / 2)
+      expect(lineOf(text, county.id)).toMatch(/Where the plan should look first\. · \+3 measures: ~pct_a, ~pct_b, ~pct_c$/)
+      expect(text).not.toContain('Name of')
+      expect(lineOf(text, state.id)).not.toMatch(/measure|by county/)
+    })
+
+    it('puts a point or line layer’s roll-ups on its line as "by county"', () => {
+      const text = renderInternalLayersContext(layers)
+      expect(lineOf(text, point.id)).toMatch(/ · by county: ~count, ~per_10k$/)
+      expect(lineOf(text, line.id)).toMatch(/ · by county: ~count$/)
+      expect(renderInternalLayersContext([county, measure(county, 'pct_a')])).toContain('+1 measure: ~pct_a')
+    })
+
+    it('says how to write a folded id in full', () => {
+      expect(renderInternalLayersContext(layers)).toContain('its full id is the line’s id with `~column` straight after it')
+    })
+
+    it('keeps a line for a measure whose dataset is not listed, and for a set’s index', () => {
+      const composite = { ...county, id: 'internal-energy-burden~index', slug: 'energy-burden~index', name: 'Energy burden', origin: 'working-set' as const }
+      const text = renderInternalLayersContext([measure(county, 'pct_a'), composite])
+      expect(lineOf(text, 'internal-target-index~pct_a')).toBeTruthy()
+      expect(lineOf(text, 'internal-energy-burden~index')).toBeTruthy()
+    })
+
+    it('names list_layers as the way to the rest, except where that tool is not offered', () => {
+      expect(renderInternalLayersContext(layers)).toContain('`list_layers(topic=…)`')
+      expect(renderInternalLayersContext(layers, { listLayersTool: false })).not.toMatch(/list_layers|get_layer/)
+    })
+  })
+
   it('internalCountyIds returns every SHADED id — county, and a state layer with a valueKey', () => {
     expect([...internalCountyIds([county, point, line, state])]).toEqual(['internal-target-index'])
     const shaded = { ...state, id: 'internal-supply-laws', slug: 'supply-laws', valueKey: 'homes' }

@@ -110,9 +110,9 @@ afterAll(() => library.cleanup())
 // --- Shape -----------------------------------------------------------------------
 
 describe('the corpus', () => {
-  it('is 40 to 60 hand-written cases with unique ids, in id order', () => {
+  it('is 40 to 65 hand-written cases with unique ids, in id order', () => {
     expect(CASES.length).toBeGreaterThanOrEqual(40)
-    expect(CASES.length).toBeLessThanOrEqual(60)
+    expect(CASES.length).toBeLessThanOrEqual(65)
     expect(new Set(CASES.map(c => c.id)).size).toBe(CASES.length)
     expect(CASES.map(c => c.id)).toEqual([...CASES.map(c => c.id)].sort())
   })

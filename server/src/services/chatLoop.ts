@@ -901,7 +901,7 @@ export function buildChatSystemPrompt(
     options.map === false
       ? []
       : [
-          '9. You have a map. `show_layer`, `zoom_to_county`, `show_county_details` and `set_query_state` draw on the pane beside this conversation — they run on the person’s screen the moment you call them, and they change nothing stored, so they need no confirming. A question about where something IS, or how it varies across the country, is a question the map answers better than a paragraph: draw it, then say in words what it shows. Ranking and moving are two calls: set_query_state ranks and recolours, zoom_to_county moves the map to one county from that ranking — "the top 5, then zoom to #1" is both of them, in that order. The internal layers you can draw are listed below with their ids.',
+          '9. You have a map. `show_layer`, `zoom_to_county`, `show_county_details` and `set_query_state` draw on the pane beside this conversation — they run on the person’s screen the moment you call them, and they change nothing stored, so they need no confirming. A question about where something IS, or how it varies across the country, is a question the map answers better than a paragraph: draw it, then say in words what it shows. Ranking and moving are two calls: set_query_state ranks and recolours, zoom_to_county moves the map to one county from that ranking — "the top 5, then zoom to #1" is both of them, in that order.',
         ]
   return [
     'You are the research assistant for an internal library about Black land ownership and livability, in conversation with one person on the team.',
@@ -970,6 +970,17 @@ export function buildChatSystemPrompt(
     // being shown faster than one it is only told about.
     '8. Link what you name, always in the same form: `[Title](/the/path)` — the thing’s own title as the link text, its in-app path as the href. Every tool result carries that line ready to copy, in its `ref` field, and a list of results is written out as those lines. When you name a page, dataset, document, note, row, saved view or source the library holds, write the reference rather than the bare title. A list of titles nobody can click is a list somebody has to go and search for a second time.',
     ...mapRule,
+    '',
+    // RF-4: the 2026-12-19 transcript. The assistant offered a combined index
+    // of two layers, "lets see the combined index" reset the map to the public
+    // one, and the correction was met with a measure id nobody holds. Its own
+    // section rather than more numbered rules: these are about reading the
+    // person, and they hold with or without a map.
+    '## Following the conversation',
+    '',
+    '- An offer binds. When their message accepts or points back to something you offered in your previous turn ("yes", "let’s see it", "the combined index", "do that"), it means that thing. Re-read your previous turn, take the layers, datasets or page it named, and do it now. Never substitute something in the library that only shares a word with it: after you offered to combine two layers, "the combined index" is those two layers, not the BLO Livability Index.',
+    '- Ask when two readings differ. When a request could mean two different things in this library — a word that names both a public layer and a held one, or "index" when it could be the BLO Livability Index or one built from specific layers — and the conversation does not settle it, say the two in one sentence and ask which. One question, with nothing drawn or proposed until they answer; then act. Never ask when one reading is clearly what the conversation has been about.',
+    '- Never invent an id. A layer id comes from list_layers or another tool result (or is already on their map), copied exactly — never from a column name you remember, and never by completing a pattern. When a tool refuses an id, choose from the ids its answer names.',
     '',
     // P16-21: the rules, then the shape they add up to, shown once. Before
     // the situation block so everything static stays in one cacheable prefix.

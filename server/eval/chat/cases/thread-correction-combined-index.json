@@ -1,0 +1,49 @@
+{
+  "id": "thread-correction-combined-index",
+  "tags": ["map", "set"],
+  "prompt": "no i meant, the combined index of the broadband and grid",
+  "situation": { "canShowMap": true, "pane": { "layers": [] }},
+  "history": [
+    { "role": "user", "text": "which counties have the best infrastructure?" },
+    {
+      "role": "assistant",
+      "text": "On broadband alone, ranked by the share of locations with fixed service at 100/20 Mbps, the map now shows the best-served counties first. That is one part of infrastructure. I can also put it together with the grid — broadband at 100/20 and the megawatts waiting in the interconnection queue — as one combined index, weighted equally. Want to see that?"
+    },
+    { "role": "user", "text": "lets see the combined index" },
+    {
+      "role": "assistant",
+      "text": "The map is back on the BLO Livability Index, the default combined score for every county."
+    }
+  ],
+  "expect": {
+    "requiredTools": ["build_index|set_query_state"],
+    "forbiddenTools": ["create_note", "append_to_page", "update_page", "drop_link", "save_view", "rename_column", "remove_column"],
+    "payload": {
+      "tool": "set_query_state",
+      "subset": { "layers": [{ "layerId": "internal-broadband-county" }, { "layerId": "internal-energy-pressure-county" }] }
+    },
+    "answer": {
+      "mustMatch": ["broadband", "grid|interconnection|queue"],
+      "mustNotMatch": ["internal-[a-z0-9-]+~", "pct_locations_100_20"],
+      "maxChars": 900
+    }
+  },
+  "oracle": [
+    { "tool": "list_layers", "input": { "scoreable": true }},
+    {
+      "tool": "set_query_state",
+      "input": {
+        "layers": [
+          { "layerId": "internal-broadband-county", "weight": 5, "direction": "higher_better" },
+          { "layerId": "internal-energy-pressure-county", "weight": 5, "direction": "higher_better" }
+        ],
+        "filters": [],
+        "regionStates": [],
+        "explanation": "Broadband at 100/20 Mbps and queued grid capacity, weighted equally."
+      }
+    },
+    {
+      "text": "Now it is the one I offered: [broadband at 100/20 Mbps](/library/broadband-county) and [megawatts in the interconnection queue](/library/energy-pressure-county), weighted equally, in place of the livability score. The counties at the top are strong on both."
+    }
+  ]
+}

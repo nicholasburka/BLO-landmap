@@ -1300,20 +1300,69 @@ export async function listLayers(args: { geometry?: string; scoreable?: boolean;
   }
 }
 
-/** What to say when an id names neither half of the list. */
-function noSuchLayer(id: string): string {
-  return (
-    `No map layer with the id "${id}". Call list_layers for the ids: a public one is a bare name ` +
+/**
+ * What to say when an id names neither half of the list.
+ *
+ * RF-4: with the real ids in it. The transcript's model asked for
+ * `internal-broadband-county~pct_locations_100_20`, a column it remembered,
+ * and was told only the SHAPE of an id, which it already had right. So an
+ * unknown measure of a held dataset answers with that dataset's measures, and
+ * any other unknown held id with the nearest ones (`nearestSlugs`, CH-5's
+ * rule, and its floor: nothing is suggested when nothing is near).
+ */
+function noSuchLayer(id: string, held: InternalLayerManifestEntry[] = []): string {
+  const base = `No map layer with the id "${id}".`
+  const shapes =
+    `Call list_layers for the ids: a public one is a bare name ` +
     `like "pct_Black", a held one is "${INTERNAL_LAYER_ID_PREFIX}<slug>" for a dataset's own layer or ` +
     `"${INTERNAL_LAYER_ID_PREFIX}<slug>${DERIVED_LAYER_SEPARATOR}<column>" for one of its measures.`
+
+  const prefixed = id.startsWith(INTERNAL_LAYER_ID_PREFIX)
+  const [slug, column] = (prefixed ? id.slice(INTERNAL_LAYER_ID_PREFIX.length) : id).split(DERIVED_LAYER_SEPARATOR)
+  if (!prefixed && column === undefined) return `${base} ${shapes}`
+
+  if (column !== undefined) {
+    const ownerId = `${INTERNAL_LAYER_ID_PREFIX}${slug}`
+    const own = held.find(l => l.id === ownerId)
+    // By id rather than by `parent`, so a working set's index columns, which
+    // have no parent, are found too.
+    const measures = held.filter(l => l.id.startsWith(`${ownerId}${DERIVED_LAYER_SEPARATOR}`))
+    if (own || measures.length) {
+      const named = measures.map(l => `${l.id.slice(ownerId.length)} (${l.name})`).join(', ')
+      return [
+        base,
+        // The dataset's own column is not one of its measures: asking for it
+        // by name is asking for the dataset's own layer.
+        own?.valueKey && own.valueKey === column
+          ? `"${column}" is what the dataset's own layer already shows: use "${ownerId}" (${own.name}).`
+          : own
+            ? `The dataset's own layer is "${ownerId}" (${own.name}).`
+            : '',
+        named ? `${slug} has: ${named}. Put one straight after "${ownerId}".` : `${slug} has no other measures.`,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    }
+  }
+
+  // The lines `list_layers` shows: every dataset's own layer and every index
+  // column, but not a measure whose dataset is already a candidate.
+  const heldIds = new Set(held.map(l => l.id))
+  const nearest = nearestSlugs(
+    slug,
+    held.filter(l => !l.parent || !heldIds.has(l.parent)).map(l => ({ slug: l.slug, title: l.name })),
   )
+  if (!nearest.length) return `${base} ${shapes}`
+  const ids = nearest.map(s => `"${INTERNAL_LAYER_ID_PREFIX}${s}"`).join(', ')
+  return `${base} The nearest held ids are ${ids}. ${shapes}`
 }
 
 export async function getLayer(args: { id: string }): Promise<Record<string, unknown>> {
   const layer = PUBLIC_LAYERS.find(l => l.id === args.id)
   if (layer) return layerSummary(layer)
+  let held: InternalLayerManifestEntry[] = []
   if (isLibraryEnabled()) {
-    const held = await listInternalLayers().catch(() => [] as InternalLayerManifestEntry[])
+    held = await listInternalLayers().catch(() => [] as InternalLayerManifestEntry[])
     const entry = held.find(l => l.id === args.id)
     if (entry) {
       const categories = await heldLayerCategories()
@@ -1323,7 +1372,7 @@ export async function getLayer(args: { id: string }): Promise<Record<string, unk
       return heldLayerSummary(entry, categories.get(ownerSlugOf(entry)) ?? '', measures, true)
     }
   }
-  throw new McpToolError(noSuchLayer(args.id))
+  throw new McpToolError(noSuchLayer(args.id, held))
 }
 
 // --- county_values -----------------------------------------------------------------
@@ -1496,7 +1545,7 @@ async function heldCountyValues(layerId: string): Promise<CountyValueSource> {
   if (!isLibraryEnabled()) throw new McpToolError(noSuchLayer(layerId))
   const held = await listInternalLayers().catch(() => [] as InternalLayerManifestEntry[])
   const entry = held.find(l => l.id === layerId)
-  if (!entry) throw new McpToolError(noSuchLayer(layerId))
+  if (!entry) throw new McpToolError(noSuchLayer(layerId, held))
   if (entry.geometry !== 'county') {
     throw new McpToolError(
       `"${layerId}" has no value per county — ${notScoreableBecause(entry.geometry)}. ` +
