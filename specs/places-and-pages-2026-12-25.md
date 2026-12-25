@@ -1,6 +1,6 @@
 # Places and pages: a set holds where as well as what, and a page tells it
 
-Status: **draft v0.3, nothing built.** Written 2026-12-25 from a conversation
+Status: **v0.3; Phase A in build from 2026-12-25** (Nick: "We can start building"). Written 2026-12-25 from a conversation
 with Nick about what breaks the library's flow; v0.2 folds in his answers to
 the first draft's questions (see "Decided 2026-12-25"). Ticket ids below
 (`PP-…`) are proposals; sizes are rough.
@@ -275,6 +275,7 @@ three; D3 is deliberately a stub. E is a principle with one stub ticket.
    set>"; or `/compare` redirects into the current set once the reader has
    one. Nick, second pass: some relationship eventually, shape not yet clear.
    Nothing in phases A–C depends on the answer.
-2. The place report after the PP-D3 stub: in place inside the set, or still
-   its own page? (Asked in the first pass; the answer given was about Compare,
-   so this one is still open.)
+2. The place report and sets. Nick, third pass: the report is probably a
+   first-class page of its own, with some relationship to a set still to be
+   thought through. So PP-D3 stays the stub it is — one "In <set>" section
+   and the back strip — and the report is not moved inside the set.
