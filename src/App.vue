@@ -13,6 +13,7 @@ const InternalHeaderTools = defineAsyncComponent(() => import('./components/Inte
 const InternalMobileStyles = defineAsyncComponent(() => import('./components/InternalMobileStyles.vue'))
 import { recordFirstRunVisit } from './lib/firstRun'
 import { useAuth } from './composables/useAuth'
+import { adoptScratch, loadPlaces, placesSet } from './lib/selections'
 
 // Internal-session entry point (phase 5): "Log in" for visitors, the
 // username (→ /account) once authenticated. Logged out, this link is the
@@ -80,10 +81,11 @@ const siteTitleTag = computed(() => (OWN_HEADING_FREE.test(route.path) ? 'h1' : 
 // portalled or nested anywhere and still read it.
 const headerEl = ref<HTMLElement | null>(null)
 const stripEl = ref<HTMLElement | null>(null)
+const noticeEl = ref<HTMLElement | null>(null)
 let chromeSizes: ResizeObserver | null = null
 
 function measureChrome(): void {
-  const height = (headerEl.value?.offsetHeight ?? 0) + (stripEl.value?.offsetHeight ?? 0)
+  const height = [headerEl, stripEl, noticeEl].reduce((sum, el) => sum + (el.value?.offsetHeight ?? 0), 0)
   document.documentElement.style.setProperty('--blo-chrome-height', `${height}px`)
 }
 
@@ -92,11 +94,13 @@ function watchChrome(): void {
   chromeSizes = new ResizeObserver(measureChrome)
   if (headerEl.value) chromeSizes.observe(headerEl.value)
   if (stripEl.value) chromeSizes.observe(stripEl.value)
+  if (noticeEl.value) chromeSizes.observe(noticeEl.value)
   measureChrome()
 }
 
-// The strip comes and goes with the route, so what is being observed changes.
-watch(stripEl, () => watchChrome())
+// The strip comes and goes with the route and the notice with its news, so
+// what is being observed changes.
+watch([stripEl, noticeEl], () => watchChrome())
 onMounted(watchChrome)
 onBeforeUnmount(() => {
   chromeSizes?.disconnect()
@@ -113,9 +117,45 @@ onBeforeUnmount(() => {
 // cannot exist until somebody ran a report. The rest are actions, and the
 // surface that performs one calls completeFirstRunStep.
 const router = useRouter()
-router.afterEach(to => {
+router.afterEach((to, from) => {
   if (internalUser.value) recordFirstRunVisit(to.path, to.query)
+  // Read by now. A map or a comparison rewriting its own query is not leaving.
+  if (noticeWasUp && to.path !== from.path) movedNotice.value = ''
 })
+// Was there a notice when this navigation began? One that went up while a
+// lazy page was still on its way (a cold load, a login) has not been read.
+let noticeWasUp = false
+router.beforeEach(() => {
+  noticeWasUp = movedNotice.value !== ''
+})
+
+// PP-A3: where the reader's places go is session state, so it is loaded here,
+// once, for the badge and every "Add to Places" control. `loadPlaces` waits
+// for `/api/me` itself, and asks nothing for a logged-out visitor.
+onMounted(() => void loadPlaces())
+
+// The shortlist this browser kept moves into the current set as soon as there
+// is one: at boot, or when a set is chosen or started. `placesSet` is null
+// until the session has settled and the set is known, so this cannot run
+// early. Said once, in the shell, because the set may have been chosen on any
+// page. A move that fails says nothing: the shortlist is still there, and the
+// next load tries again.
+const movedNotice = ref('')
+watch(
+  () => placesSet.value?.slug,
+  async slug => {
+    if (!slug) {
+      movedNotice.value = ''
+      return
+    }
+    const { moved, setName } = await adoptScratch()
+    // Not to whoever logs in next.
+    if (moved > 0 && placesSet.value) {
+      movedNotice.value = `${moved} shortlisted ${moved === 1 ? 'county' : 'counties'} moved into Places in ${setName}`
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -166,6 +206,11 @@ router.afterEach(to => {
     <div v-if="inLibrary" ref="stripEl" class="kb-strip" data-testid="kb-strip">
       <KbNav />
     </div>
+
+    <p v-if="movedNotice" ref="noticeEl" class="app-notice" data-testid="places-moved">
+      <span role="status">{{ movedNotice }}</span>
+      <button type="button" class="blo-act" data-testid="places-moved-dismiss" @click="movedNotice = ''">Dismiss</button>
+    </p>
 
     <main>
       <!-- P5-86: no fallback. While a lazy route's chunk is in flight
@@ -243,6 +288,19 @@ nav {
 
 .kb-strip .kb-nav {
   margin-bottom: 0;
+}
+
+.app-notice {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 20px;
+  font-size: var(--blo-text-meta);
+  color: var(--blo-ink);
+  background-color: var(--blo-cream);
+  border-bottom: 1px solid var(--blo-cream-divider);
 }
 
 main {

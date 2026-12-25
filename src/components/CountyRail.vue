@@ -63,6 +63,9 @@
       <div class="rail-county">
         <h2 class="rail-county-name">{{ countyName }}</h2>
         <p v-if="stateName" class="rail-state">{{ stateName }}</p>
+        <!-- PP-A2: beside the name, because it is about the county and not
+             about any one of the numbers below. -->
+        <PlaceToggle v-if="currentGeoId" class="rail-place-toggle" :geo-id="currentGeoId" testid="rail-place-toggle" />
       </div>
 
       <div v-if="score != null" class="rail-score">
@@ -542,6 +545,7 @@ import { computed, ref, watch, nextTick } from 'vue'
 import { RouterLink } from 'vue-router'
 import AddToSetControl from '@/components/AddToSetControl.vue'
 import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
+import PlaceToggle from '@/components/PlaceToggle.vue'
 import { stateCodeFor } from '@/config/stateFips'
 
 /** RF-3: "Fulton County, GA", for the question the place report asks first.
@@ -1172,6 +1176,10 @@ function formatRank(n: number): string {
 .rail-stat--expanded .rail-stat-info {
   color: var(--blo-ink-soft, #2a2a2a);
   opacity: 1;
+}
+
+.rail-place-toggle {
+  margin: 8px 0;
 }
 
 /* DP-D3: the two ways out of a county — its place report and the full

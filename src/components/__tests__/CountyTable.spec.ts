@@ -7,11 +7,12 @@ import type { CountyValueRow } from '@/lib/publicLayers'
 // P5-55: the shortlist column is internal-only, so the session is the switch.
 const internalUser = ref<{ username: string; role: 'internal' } | null>(null)
 vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ internalUser }),
+  useAuth: () => ({ internalUser, internalAuthSettled: ref(true), internalAuthReady: Promise.resolve() }),
   registerLogoutHook: vi.fn(),
 }))
 
 import { MAX_COMPARE_COUNTIES, clearShortlist, shortlist } from '@/lib/compare'
+import { loadPlaces, resetPlacesForTests } from '@/lib/selections'
 import CountyTable from '../CountyTable.vue'
 import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
 
@@ -143,6 +144,7 @@ describe('CountyTable — add to shortlist (P5-55)', () => {
     localStorage.clear()
     clearShortlist()
     internalUser.value = null
+    resetPlacesForTests()
   })
 
   it('shows nothing about shortlists to a logged-out visitor', () => {
@@ -159,6 +161,7 @@ describe('CountyTable — add to shortlist (P5-55)', () => {
 
   it('adds the county GEOID to the shared shortlist and says so', async () => {
     internalUser.value = { username: 'maria', role: 'internal' }
+    await loadPlaces() // App.vue's job
     const w = mountTable()
     // Rows start sorted by name: Anderson County, Texas is first.
     const button = w.findAll('[data-testid="county-shortlist"]')[0]
@@ -166,11 +169,14 @@ describe('CountyTable — add to shortlist (P5-55)', () => {
     await button.trigger('click')
     expect(shortlist.value).toEqual(['48001'])
     expect(w.findAll('[data-testid="county-shortlist"]')[0].text()).toBe('On shortlist')
-    expect(w.findAll('[data-testid="county-shortlist"]')[0].attributes('disabled')).toBeDefined()
+    // PP-A2: and pressing it again takes the county back off.
+    await w.findAll('[data-testid="county-shortlist"]')[0].trigger('click')
+    expect(shortlist.value).toEqual([])
   })
 
   it('stops offering more once the comparison is full, and says why', async () => {
     internalUser.value = { username: 'maria', role: 'internal' }
+    await loadPlaces()
     const w = mountTable()
     for (let i = 0; i < MAX_COMPARE_COUNTIES; i++) shortlist.value = [...shortlist.value, String(20000 + i)]
     await w.vm.$nextTick()
@@ -210,7 +216,7 @@ describe('CountyTable — phone layout (P5-60)', () => {
     expect(ruleFor(TABLE_PHONE, '.sort-btn')).toContain('height: 44px')
     expect(ruleFor(TABLE_PHONE, '.tool-btn')).toContain('min-height: 44px')
     expect(ruleFor(TABLE_PHONE, '.page-size')).toContain('min-height: 44px')
-    expect(ruleFor(TABLE_PHONE, '.shortlist-btn')).toContain('min-height: 44px')
+    // The shortlist button is a `.blo-act`, whose phone target is base.css's.
   })
 
   it('carries the tap-target class on every control it renders', () => {

@@ -49,17 +49,7 @@
            where a shortlist starts. Internal users only — for everyone else
            this row does not exist and the public modal is unchanged. -->
       <div v-if="canShortlist" class="shortlist-row">
-        <button
-          type="button"
-          class="shortlist-add"
-          :class="{ added: shortlistState === 'added' }"
-          :disabled="shortlistState !== 'open'"
-          :title="shortlistState === 'full' ? `A comparison holds at most ${MAX_COMPARE_COUNTIES} counties` : undefined"
-          data-testid="modal-shortlist"
-          @click="addCounty"
-        >
-          {{ shortlistLabel }}
-        </button>
+        <PlaceToggle :geo-id="countyId" testid="modal-shortlist" />
         <!-- P5-58: the same county, checked against every data source. -->
         <LeaveForPlaceReport v-slot="{ ask }" :to="placeReportLink" :county="placeCounty">
           <RouterLink
@@ -71,8 +61,8 @@
             Place report →
           </RouterLink>
         </LeaveForPlaceReport>
-        <RouterLink v-if="shortlistCount > 0" class="shortlist-link" to="/compare" data-testid="modal-compare-link">
-          Compare {{ shortlistCount }} {{ shortlistCount === 1 ? 'county' : 'counties' }} →
+        <RouterLink v-if="placesCount > 0" class="shortlist-link" to="/compare" data-testid="modal-compare-link">
+          Compare {{ compareCount }} →
         </RouterLink>
       </div>
 
@@ -220,7 +210,9 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
 import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
 import { getStateNameFromFips, stateCodeForFips } from '@/config/stateFips'
-import { MAX_COMPARE_COUNTIES, addToShortlist, isShortlisted, shortlist } from '@/lib/compare'
+import PlaceToggle from '@/components/PlaceToggle.vue'
+import { MAX_COMPARE_COUNTIES } from '@/lib/compare'
+import { placesCount } from '@/lib/selections'
 import { useAuth } from '@/composables/useAuth'
 import type {
   CountyDiversityData,
@@ -346,25 +338,16 @@ onMounted(async () => {
   }
 })
 
-// P5-55: the pending comparison shortlist. Nothing here renders for a
-// logged-out visitor, so the public map stays exactly as it was.
+// P5-55, PP-A2: collecting counties. Nothing here renders for a logged-out
+// visitor, so the public map stays exactly as it was.
 const { internalUser } = useAuth()
 const canShortlist = computed(() => !!internalUser.value)
-const shortlistCount = computed(() => shortlist.value.length)
-const shortlistState = computed<'added' | 'full' | 'open'>(() => {
-  if (isShortlisted(props.countyId)) return 'added'
-  return shortlist.value.length >= MAX_COMPARE_COUNTIES ? 'full' : 'open'
+/** A set holds more places than a comparison draws, so the link says so. */
+const compareCount = computed(() => {
+  const n = placesCount.value
+  if (n > MAX_COMPARE_COUNTIES) return `${MAX_COMPARE_COUNTIES} of ${n.toLocaleString()} counties`
+  return n === 1 ? '1 county' : `${n} counties`
 })
-const shortlistLabel = computed(() =>
-  shortlistState.value === 'added'
-    ? 'On shortlist'
-    : shortlistState.value === 'full'
-      ? 'Shortlist full'
-      : 'Add to shortlist',
-)
-const addCounty = () => {
-  addToShortlist(props.countyId)
-}
 
 /**
  * P5-58: this county, run against every data source that covers it. Written
@@ -651,38 +634,13 @@ const getBlackProgressIndexDiff = computed(() => {
   text-decoration: underline;
 }
 
-/* P5-55 shortlist row — same visual language as the knowledge base's
-   pill buttons, so it reads as part of the same product. */
+/* P5-55 shortlist row. */
 .shortlist-row {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
   margin: -4px 0 10px;
-}
-
-.shortlist-add {
-  padding: 5px 12px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--blo-green-deep, #1f7a2e);
-  background: #fff;
-  border: 1px solid var(--blo-cream-divider, #e0d9ca);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.shortlist-add:hover:not(:disabled) {
-  border-color: var(--blo-green-deep, #1f7a2e);
-}
-
-.shortlist-add:disabled {
-  cursor: default;
-}
-
-.shortlist-add.added {
-  color: var(--blo-stone, #6b6560);
 }
 
 .shortlist-link {

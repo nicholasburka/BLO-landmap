@@ -25,8 +25,9 @@ const userRef = ref<{ username: string; role: 'admin' | 'internal' } | null>({
   username: 'maria',
   role: 'internal',
 })
+let authReady: Promise<void> = Promise.resolve()
 vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ internalUser: userRef }),
+  useAuth: () => ({ internalUser: userRef, internalAuthReady: authReady }),
   registerLogoutHook: vi.fn(),
 }))
 
@@ -104,6 +105,24 @@ describe('load', () => {
     expect(mockedPrefs).not.toHaveBeenCalled()
     expect(set.ready.value).toBe(true)
     expect(set.current.value).toBeNull()
+  })
+
+  it('asked before the session is known, waits for it rather than settling on no set', async () => {
+    userRef.value = null
+    let answer = () => {}
+    authReady = new Promise(resolve => (answer = resolve))
+    mockedPrefs.mockResolvedValue({ currentSet: 'infrastructure-access' })
+    mockedRows.mockResolvedValue([row()])
+    const set = useCurrentSet()
+    const loads = [set.load(), set.load()]
+    await Promise.resolve()
+    expect(set.ready.value).toBe(false)
+
+    userRef.value = { username: 'maria', role: 'internal' }
+    answer()
+    await Promise.all(loads)
+    expect(set.current.value?.name).toBe('Infrastructure access')
+    expect(mockedPrefs).toHaveBeenCalledTimes(1)
   })
 
   it('a pref naming a set this reader can no longer see is no current set', async () => {

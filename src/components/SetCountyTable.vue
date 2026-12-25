@@ -154,6 +154,12 @@
                   County<span v-if="sort === ''" class="c-dir">{{ dir === 'asc' ? '▲' : '▼' }}</span>
                 </button>
               </th>
+              <!-- PP-A2: beside the name, so a wide set does not scroll it
+                   out of reach. It names the reader's current set, which is
+                   where a press goes even on another set's page. -->
+              <th v-if="internalUser" scope="col" class="c-place" data-testid="county-place-head" :title="placeHead">
+                <span class="c-place-head">{{ placeHead }}</span>
+              </th>
               <th v-for="col in cols" :key="col.id" scope="col" class="c-num">
                 <span class="c-head">
                   <!-- Sorting stays the header's own gesture: it is the one a
@@ -200,6 +206,9 @@
               @keydown.space.prevent="openRow(row.geoId)"
             >
               <th scope="row" class="c-name">{{ row.name }}</th>
+              <td v-if="internalUser" class="c-place">
+                <PlaceToggle compact :geo-id="row.geoId" :name="row.name" testid="county-place" />
+              </td>
               <td v-for="col in cols" :key="col.id" class="c-num" :class="{ blank: row.cells[col.id] === null }">
                 {{ print(row.cells[col.id], col) }}
               </td>
@@ -269,6 +278,9 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import SetCountyDrawer from '@/components/SetCountyDrawer.vue'
+import PlaceToggle from '@/components/PlaceToggle.vue'
+import { useAuth } from '@/composables/useAuth'
+import { DEFAULT_SELECTION_NAME, placesSet } from '@/lib/selections'
 import HoldAsDatasetForm, { type HoldColumnChoice } from '@/components/HoldAsDatasetForm.vue'
 import { setCountyCsv, setCountyCsvFilename, type DerivedColumn, type HeldDataset } from '@/lib/workingSets'
 import { getCountyByGeoId } from '@/lib/countyLookup'
@@ -353,6 +365,12 @@ const emit = defineEmits<{
    *  re-reads the layer manifest so the new layer draws. */
   held: [HeldDataset]
 }>()
+
+const { internalUser } = useAuth()
+
+const placeHead = computed(() =>
+  placesSet.value ? `${DEFAULT_SELECTION_NAME} in ${placesSet.value.name}` : 'Shortlist',
+)
 
 interface Col {
   id: string
@@ -820,6 +838,24 @@ function download(): void {
 .c-name {
   font-weight: 500;
   color: var(--blo-ink);
+}
+
+.counties-table thead .c-place {
+  padding: 7px 10px;
+}
+
+/* Named after a set, whose name can be a sentence: two lines, narrow, so the
+   column costs the numbers beside it as little as it can. */
+.c-place-head {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 8rem;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  color: var(--blo-stone);
 }
 
 .c-num {

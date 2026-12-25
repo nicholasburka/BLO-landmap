@@ -12,11 +12,12 @@ import { createRouter, createMemoryHistory } from 'vue-router'
  */
 const internalUser = ref<{ username: string; role: 'internal' } | null>(null)
 vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ internalUser }),
+  useAuth: () => ({ internalUser, internalAuthSettled: ref(true), internalAuthReady: Promise.resolve() }),
   registerLogoutHook: vi.fn(),
 }))
 
 import { MAX_COMPARE_COUNTIES, clearShortlist, shortlist } from '@/lib/compare'
+import { loadPlaces, resetPlacesForTests } from '@/lib/selections'
 import CountyModal from '../CountyModal.vue'
 
 const router = createRouter({
@@ -25,6 +26,7 @@ const router = createRouter({
 })
 
 async function mountModal(countyId = '47157') {
+  await loadPlaces() // App.vue's job
   const wrapper = mount(CountyModal, {
     props: { show: true, countyId, countyName: 'Shelby County' },
     global: { plugins: [router] },
@@ -37,6 +39,7 @@ beforeEach(() => {
   localStorage.clear()
   clearShortlist()
   internalUser.value = null
+  resetPlacesForTests()
   // The modal fetches national averages on mount; it already tolerates a
   // failure, so a rejection keeps the test from touching the network.
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))

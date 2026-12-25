@@ -101,7 +101,7 @@ export interface AddResult {
 const NOTHING: AddResult = { line: '', changed: false, adopted: [] }
 
 export function useCurrentSet() {
-  const { internalUser } = useAuth()
+  const { internalUser, internalAuthReady } = useAuth()
 
   /** The current set's row, or null. Null also covers "the pref names a set
    *  this reader can no longer see" — an archived set, or one whose draft was
@@ -121,6 +121,10 @@ export function useCurrentSet() {
    * nothing from. A failed read of a preference must never be a failed page.
    */
   async function load(): Promise<void> {
+    // On a cold load the bar mounts before `/api/me` has answered, and "nobody
+    // is logged in" is not known until it has. Taking it as known left a
+    // signed-in reader with a saved set on "Not working in a set".
+    if (!internalUser.value) await internalAuthReady
     if (loading) return loading
     if (!internalUser.value) {
       ready.value = true
