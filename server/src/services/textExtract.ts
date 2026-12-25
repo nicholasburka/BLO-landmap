@@ -229,12 +229,13 @@ async function extractPdf(
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   // pdf.js takes ownership of the array it is handed, so give it a copy —
   // the caller still needs the Buffer.
-  const doc = await pdfjs.getDocument({
+  const task = pdfjs.getDocument({
     data: new Uint8Array(buffer),
     useSystemFonts: true,
-    // Nothing stored in the library may run script in this process.
-    isEvalSupported: false,
-  }).promise
+    // pdf.js 6 has no `isEvalSupported`: it no longer compiles anything from
+    // a document, so there is nothing to switch off.
+  })
+  const doc = await task.promise
   try {
     const pages: ExtractedPage[] = []
     let chars = 0
@@ -255,7 +256,8 @@ async function extractPdf(
     // is exactly EXTRACT_MAX_PAGES long is complete, not cut off.
     return { pages, truncated: pages.length < doc.numPages }
   } finally {
-    await doc.destroy()
+    // pdf.js 6: the loading task owns the worker and the document.
+    await task.destroy()
   }
 }
 
