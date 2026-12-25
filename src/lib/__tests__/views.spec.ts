@@ -639,6 +639,7 @@ describe('which tab a working set opens on', () => {
   it('reads ?tab= and degrades rather than throwing on a hand-edited link', () => {
     expect(parseSetTab('counties')).toBe('counties')
     expect(parseSetTab('datasets')).toBe('datasets')
+    expect(parseSetTab('places')).toBe('places')
     expect(parseSetTab('map')).toBe('map')
     expect(parseSetTab(['counties'])).toBe('counties')
     expect(parseSetTab('sideways')).toBe('map')

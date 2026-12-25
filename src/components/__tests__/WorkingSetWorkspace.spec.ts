@@ -316,7 +316,7 @@ function paneOnly(w: VueWrapper): string[] | null {
   return w.findComponent(MapPane).props('query').only.value
 }
 
-async function switchTo(w: VueWrapper, iface: 'map' | 'counties' | 'datasets'): Promise<void> {
+async function switchTo(w: VueWrapper, iface: 'map' | 'counties' | 'places' | 'datasets'): Promise<void> {
   await w.get(`[data-interface="${iface}"]`).trigger('click')
   await settleMap()
 }
@@ -2384,6 +2384,103 @@ describe('the full-map link keeps the way back (DP-A4 leftover)', () => {
     expect(href).toBe(
       '/?set=memphis-redevelopment&from=%2Fsets%2Fmemphis-redevelopment&fromTitle=Memphis+redevelopment',
     )
+    w.unmount()
+  })
+})
+
+/** PP-A4: what the page owns of the Places tab. The list itself is
+ *  `SetPlaces.spec.ts`. */
+describe('the Places tab (PP-A4)', () => {
+  const auth = useAuth()
+  const PLACES = { id: 'places', name: 'Finalists', places: ['28033'], live: false, savedAt: '2026-12-25T00:00:00.000Z' }
+
+  beforeEach(() => {
+    auth.internalUser.value = null
+    mockedColumns.mockResolvedValue(columnsBody({ columns: [COLUMN] }))
+    mockedSet.mockResolvedValue(detail({ selections: [PLACES] }))
+  })
+  afterEach(() => {
+    auth.internalUser.value = null
+  })
+
+  const tab = (w: VueWrapper) => w.get('[data-interface="places"]')
+
+  it('opens on a direct visit and counts itself on its label', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
+    expect(tab(w).attributes('aria-selected')).toBe('true')
+    expect(tab(w).text()).toBe('Places 1')
+    expect(w.get('[data-testid="places-name"]').text()).toBe('Finalists')
+    expect(w.get('[data-testid="place-index"]').text()).toContain('6.2')
+    w.unmount()
+  })
+
+  it('is an uncounted tab on a set that holds none', async () => {
+    mockedSet.mockResolvedValue(detail())
+    const w = await mountAt(mapView())
+    expect(tab(w).text()).toBe('Places')
+    await switchTo(w, 'places')
+    expect(router.currentRoute.value.query.tab).toBe('places')
+    expect(w.find('[data-testid="places-empty"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('"Only these" narrows the county table and the map, and either can undo it', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
+    await w.get('[data-testid="places-only"]').setValue(true)
+
+    await switchTo(w, 'counties')
+    const rows = w.findAll('[data-testid="county-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('28033')
+
+    await switchTo(w, 'map')
+    expect(paneOnly(w)).toEqual(['28033'])
+    expect(w.findComponent(MapPane).props('note')).toBe('Only the 1 county in Finalists')
+
+    await w.get('[data-testid="places-filter-clear"]').trigger('click')
+    await settleMap()
+    expect(paneOnly(w)).toBeNull()
+    await switchTo(w, 'counties')
+    expect(w.findAll('[data-testid="county-row"]').length).toBeGreaterThan(1)
+    w.unmount()
+  })
+
+  it('does not offer to hold a filtered table, since holding writes all of it', async () => {
+    auth.internalUser.value = { username: 'maria', role: 'internal' }
+    const row: WorkingSetDetailRow = { ...detail({ selections: [PLACES] }), status: 'published', owner: 'maria' }
+    mockedSet.mockResolvedValue(row)
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    expect(w.find('[data-testid="counties-hold"]').exists()).toBe(true)
+    await switchTo(w, 'places')
+    await w.get('[data-testid="places-only"]').setValue(true)
+    await switchTo(w, 'counties')
+    expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
+    expect(w.get('[data-testid="places-filter-note"]').text()).toContain('takes every county')
+    w.unmount()
+  })
+
+  it('"Show on map" goes to the map, framed on that county', async () => {
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
+    await w.get('[data-testid="place-show-on-map"]').trigger('click')
+    await settleMap()
+    expect(router.currentRoute.value.query.tab).toBeUndefined()
+    expect(w.findComponent(MapPane).props('focusGeoId')).toBe('28033')
+    w.unmount()
+  })
+
+  it.each([
+    ['a colleague, on a published set', 'sam', 'published', true],
+    ['its owner, on an archived one', 'maria', 'archived', false],
+    ['a colleague, on a shared draft', 'sam', 'draft', false],
+    ['its owner, on a draft', 'maria', 'draft', true],
+    ['nobody logged in', null, 'published', false],
+  ] as const)('%s', async (_who, username, status, may) => {
+    auth.internalUser.value = username ? { username, role: 'internal' } : null
+    const row: WorkingSetDetailRow = { ...detail({ selections: [PLACES] }), status, owner: 'maria' }
+    mockedSet.mockResolvedValue(row)
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
+    expect(w.find('[data-testid="place-remove"]').exists()).toBe(may)
+    expect(w.find('[data-testid="places-rename"]').exists()).toBe(may)
     w.unmount()
   })
 })
