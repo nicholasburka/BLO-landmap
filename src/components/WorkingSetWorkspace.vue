@@ -46,9 +46,11 @@ import SetCountyTable, { type SetColumnControls } from '@/components/SetCountyTa
 import SetDatasetList from '@/components/SetDatasetList.vue'
 import SetLifecycleControls from '@/components/SetLifecycleControls.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
+import SetPlaces from '@/components/SetPlaces.vue'
 import IndexCompareCard from '@/components/IndexCompareCard.vue'
 import LayerAnalysisCard from '@/components/LayerAnalysisCard.vue'
 import IndexWeightEditor from '@/components/IndexWeightEditor.vue'
+import { useSetPlaces } from '@/composables/useSetPlaces'
 import { useShowOnMap } from '@/composables/useShowOnMap'
 import { useAuth } from '@/composables/useAuth'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
@@ -118,13 +120,19 @@ const setGone = ref(false)
 
 // --- Which interface -------------------------------------------------------
 
-/** The three tabs, in the order a reader meets them: what it looks like,
- *  what it says, what it is made of. */
-const TABS: { id: SetTab; label: string }[] = [
+/** PP-A4: the counties the set holds. Up here because the tab counts them and
+ *  "Only these" filters two other tabs by them. */
+const setPlaces = useSetPlaces(set)
+const { places, name: placesName, others: otherSelections, error: placesError } = setPlaces
+
+/** The tabs, in the order a reader meets them: what it looks like, what it
+ *  says, which counties it is about, what it is made of. */
+const tabs = computed<{ id: SetTab; label: string }[]>(() => [
   { id: 'map', label: 'Map' },
   { id: 'counties', label: 'Counties' },
+  { id: 'places', label: places.value.length ? `Places ${places.value.length.toLocaleString()}` : 'Places' },
   { id: 'datasets', label: 'Datasets' },
-]
+])
 
 const iface = computed<SetTab>(() => parseSetTab(route.query[SET_TAB_KEY]))
 
@@ -197,6 +205,23 @@ function onShown(payload: { geoIds: string[]; rows: number; total: number; loadi
   shown.value = payload
   if (!payload.loading) subsetSettled.value = true
 }
+
+// --- PP-A4: "Only these" ----------------------------------------------------
+
+const onlyPlaces = ref(false)
+
+/** On, and with something to narrow to: an emptied list filters nothing,
+ *  since an empty `only` means the whole layer. */
+const placesFilter = computed(() => onlyPlaces.value && places.value.length > 0)
+
+/** The counties the map draws as the answer. The places win over an open
+ *  dataset's rows: they are what the reader asked for by name. */
+const drawnOnly = computed(() => (placesFilter.value ? places.value : shown.value.geoIds))
+
+const placesPhrase = computed(() => {
+  const n = places.value.length
+  return `the ${n.toLocaleString()} ${n === 1 ? 'county' : 'counties'} in ${placesName.value}`
+})
 
 /** Which of the set's datasets is open inside the Datasets tab (P11-6), or
  *  '' when the tab is showing its list. */
@@ -333,7 +358,7 @@ const map = useShowOnMap({
   // layer counts. A live preview beats the stored framing, the way it beats
   // everything else.
   weights: () => previewQuery.value ?? framingTerms.value,
-  only: () => shown.value.geoIds,
+  only: () => drawnOnly.value,
 }, { route: mapRoute })
 
 /**
@@ -905,7 +930,7 @@ const focusCounty = ref<string | null>(null)
  *  layer" on that layer's own column header. */
 const analysisFocus = ref('')
 watch(
-  () => shown.value.geoIds.join(','),
+  () => drawnOnly.value.join(','),
   () => {
     clickedGeoId.value = null
   },
@@ -921,6 +946,7 @@ watch(
  * matches.
  */
 const paneNote = computed(() => {
+  if (placesFilter.value) return `Only ${placesPhrase.value}`
   const { geoIds, rows, total } = shown.value
   if (!geoIds.length) return 'Every county in these layers'
   const counties = `${geoIds.length.toLocaleString()} ${geoIds.length === 1 ? 'county' : 'counties'}`
@@ -939,7 +965,7 @@ const paneNote = computed(() => {
  */
 const mapColumns = computed(() =>
   columns.value.map((column, index) => {
-    const range = derivedRange(column, shown.value.geoIds)
+    const range = derivedRange(column, drawnOnly.value)
     const values = joined.value[index]?.values
     return {
       id: column.id,
@@ -1254,6 +1280,49 @@ const fullMapHref = computed(() => {
   return `/?${params.toString()}`
 })
 
+/**
+ * PP-A4: whether this reader may change the places.
+ *
+ * The server's answer, from the two facts the page already reads: a published
+ * set's places are the team's to edit, a draft's are its owner's, and an
+ * archived set is put away. Not `mayManageSet` alone: that is who may publish
+ * or archive, and would show a colleague a list they can add to from the map
+ * and never take from here.
+ */
+const mayEditPlaces = computed(() => {
+  if (!set.value || !internalUser.value || setStatus.value === 'archived') return false
+  return setStatus.value === 'published' || mayManageSet(set.value, internalUser.value)
+})
+
+/** The number beside each place: the index on the map if one is, else the
+ *  set's first index, else its first derived column. */
+const placesIndex = computed(() => {
+  const list = columns.value
+  const pick =
+    list.find(column => column.layerId && column.layerId === drawnIndex.value) ??
+    list.find(column => column.rerun?.type === 'composite' || column.unit === 'index') ??
+    list[0]
+  return pick ? { label: pick.label, values: joined.value[list.indexOf(pick)]!.values } : null
+})
+
+/** Mounted from the first visit on, so an Undo outlives a look at the map. */
+const placesSeen = ref(false)
+watch(iface, tab => (placesSeen.value ||= tab === 'places'), { immediate: true })
+
+/** What the county table is handed. Its rows are the universe plus whatever
+ *  its columns carry, so narrowing it to the places means narrowing both. */
+const tableUniverse = computed(() => (placesFilter.value ? places.value : analysisUniverse.value))
+const tableColumns = computed(() =>
+  placesFilter.value
+    ? columns.value.map(column => ({
+        ...column,
+        values: Object.fromEntries(
+          places.value.filter(geoId => geoId in column.values).map(geoId => [geoId, column.values[geoId]!]),
+        ),
+      }))
+    : columns.value,
+)
+
 /** What the set holds, in counts — the same sentence shape its catalog row
  *  uses, so the two cannot disagree. */
 const holds = computed(() => {
@@ -1427,11 +1496,11 @@ onMounted(async () => {
         </p>
       </header>
 
-      <!-- P11-4: three tabs over one object, each a real query change, so
+      <!-- P11-4: tabs over one object, each a real query change, so
            Back walks them instead of leaving the set. -->
       <nav class="tab-bar strip" role="tablist" aria-label="Tabs" data-testid="interface-switch">
         <button
-          v-for="tab in TABS"
+          v-for="tab in tabs"
           :key="tab.id"
           type="button"
           role="tab"
@@ -1470,6 +1539,23 @@ onMounted(async () => {
         This set names {{ set.missing.length }}
         {{ set.missing.length === 1 ? 'thing' : 'things' }} the library no longer has:
         {{ set.missing.join(', ') }}.
+      </p>
+
+      <!-- PP-A4: said on the tabs it narrows, with the way out, because the
+           control that did it is on another one. -->
+      <p
+        v-if="placesFilter && (iface === 'map' || iface === 'counties')"
+        class="state-note places-filter"
+        data-testid="places-filter-note"
+      >
+        Showing only {{ placesPhrase }}.
+        <button type="button" class="blo-act" data-testid="places-filter-clear" @click="onlyPlaces = false">
+          Show every county
+        </button>
+        <!-- Holding writes the set's whole table, not the rows on screen. -->
+        <span v-if="iface === 'counties' && mayHold" class="state-note-aside">
+          Holding this table as a dataset takes every county, so it is offered with them all showing.
+        </span>
       </p>
 
       <!-- MAP. `v-if` on the pane, never `v-show`: a reader who stays on the
@@ -1745,14 +1831,14 @@ onMounted(async () => {
              handlers for the same reason. -->
         <SetCountyTable
           :layers="analysableLayers"
-          :columns="columns"
+          :columns="tableColumns"
           :values-for="analysisValues"
-          :universe="analysisUniverse"
+          :universe="tableUniverse"
           :set-name="set.name"
           :set-slug="set.slug"
           :controls-for="columnControls"
           :set-status="setStatus"
-          :can-hold="mayHold"
+          :can-hold="mayHold && !placesFilter"
           @rerun="rerunFromTable"
           @weigh="weighFromTable"
           @rename="renameFromTable"
@@ -1765,6 +1851,26 @@ onMounted(async () => {
         />
         <p v-if="rerunError" class="state-note error" data-testid="counties-rerun-error">{{ rerunError }}</p>
         <p v-if="columnError" class="state-note error" data-testid="counties-column-error">{{ columnError }}</p>
+      </section>
+
+      <!-- PP-A4: which counties the set holds, in order. -->
+      <section v-if="placesSeen" v-show="iface === 'places'" class="interface" data-testid="interface-places">
+        <SetPlaces
+          v-model:only="onlyPlaces"
+          :set-slug="set.slug"
+          :name="placesName"
+          :places="places"
+          :others="otherSelections"
+          :error="placesError"
+          :can-edit="mayEditPlaces"
+          :index="placesIndex"
+          :layers="analysableLayers"
+          :values-for="analysisValues"
+          :columns="joined"
+          :change="setPlaces.change"
+          :rename="setPlaces.rename"
+          @show-on-map="showCountyOnMap"
+        />
       </section>
 
       <!-- P11-6: what the set is made of, each one openable in place.

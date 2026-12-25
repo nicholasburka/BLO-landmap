@@ -539,7 +539,7 @@ export function compareViewUrl(state: SavedCompareViewState, slug?: string): str
  * not a route: switching is a `router.replace`, nothing unmounts that holds
  * data, and nothing is fetched twice. A deep link to either opens there.
  */
-export type SetTab = 'map' | 'counties' | 'datasets'
+export type SetTab = 'map' | 'counties' | 'places' | 'datasets'
 
 export const SET_TAB_KEY = 'tab'
 
@@ -559,13 +559,14 @@ export const DEFAULT_SET_TAB: SetTab = 'map'
  * three of them now and they are tabs in the markup already; `data` split
  * into `counties` (the set's numbers per county) and `datasets` (what it is
  * made of), which are the two questions the single Data tab could not answer.
+ * `places` (PP-A4) is the counties the set holds.
  *
  * An unknown value degrades to the default rather than throwing: a
  * hand-edited link should still open the set.
  */
 export function parseSetTab(value: unknown): SetTab {
   const raw = Array.isArray(value) ? value[0] : value
-  if (raw === 'map' || raw === 'counties' || raw === 'datasets') return raw
+  if (raw === 'map' || raw === 'counties' || raw === 'places' || raw === 'datasets') return raw
   return DEFAULT_SET_TAB
 }
 
