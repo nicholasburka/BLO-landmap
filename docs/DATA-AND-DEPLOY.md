@@ -248,13 +248,25 @@ ArcGIS hosts 403 urllib's default user agent — send a real `User-Agent`.
 
 ## 6. Deploy order
 
-**Set flags → restore/push data → merge → DEPLOY THE API → reindex.**
+**Set flags → restore/push data → merge → reindex.**
 
-The API step is the one that gets forgotten, and it is invisible when you do:
-**the `blo-map-api` Railway service has no GitHub connection**, so a merge to
-`main` deploys the **frontend only**. On 2026-10-07 production was found running
-API code from **2026-09-22** — two weeks and two phases behind the frontend —
-because every merge since had only ever rebuilt Netlify.
+**Since 2026-12-25 a merge to `main` deploys the API as well as the frontend.**
+The `blo-map-api` Railway service is connected to this repository (branch
+`main`, Root Directory `/server`), so Railway builds every push to `main`.
+Before that the service had no GitHub connection and only moved on a manual
+`railway up` — on 2026-10-07 production was found running API code from
+2026-09-22, two phases behind the frontend, for exactly that reason.
+
+Two things to know about the automatic deploy:
+
+- **Every push to `main` redeploys the API, including a docs-only one,** and
+  the service has no healthcheck: the old container stops as soon as the new
+  one starts, and the new one syncs the bucket mirror (about three minutes)
+  before it listens. Expect that gap on each merge.
+- **A bad merge goes straight to the API.** Roll back from the Railway
+  dashboard (Deployments → the previous one → Redeploy).
+
+The manual upload still works, for a hotfix that is not on `main`:
 
 ```bash
 cd server && railway up --service blo-map-api --detach   # from server/, not the root
