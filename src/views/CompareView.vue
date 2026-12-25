@@ -24,6 +24,7 @@ import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
 import { useAuth } from '@/composables/useAuth'
+import { DEFAULT_SELECTION_NAME, loadPlaces, places, placesSet } from '@/lib/selections'
 import type { LayerDefinition } from '@/config/layerRegistry'
 import { directionLabel, groupLayers, publicLayers, searchLayers } from '@/lib/publicLayers'
 import { mapUrlForLayers, type MapOrigin } from '@/lib/mapDeepLinks'
@@ -57,9 +58,31 @@ const router = useRouter()
 // --- URL state ---------------------------------------------------------------
 
 const urlState = computed(() => parseCompareUrl(route.query as Record<string, string | string[] | null | undefined>))
-const geoIds = computed(() => urlState.value.counties)
 const layerIds = computed(() => urlState.value.layers)
 const viewSlug = computed(() => urlState.value.view)
+
+// PP-A3: a link that names no counties compares the current set's places, the
+// first twelve in their order. The first change to what is on screen writes
+// them into the URL like any other comparison. With no current set the
+// shortlist is offered below, as it always was.
+void loadPlaces()
+const firstPlaces = computed(() => (placesSet.value ? places.value.slice(0, MAX_COMPARE_COUNTIES) : []))
+/** The reader took the last county out. An empty list is not written to the
+ *  URL, so without this the set's places would come straight back. */
+const emptied = ref(false)
+const geoIds = computed(() =>
+  route.query.counties === undefined && !viewSlug.value && !emptied.value ? firstPlaces.value : urlState.value.counties,
+)
+
+/** Said for as long as it is true: the counties here are the start of a list
+ *  that goes on. */
+const cutShort = computed(() => {
+  const set = placesSet.value
+  if (!set || places.value.length <= MAX_COMPARE_COUNTIES) return ''
+  if (geoIds.value.join() !== firstPlaces.value.join()) return ''
+  const total = places.value.length.toLocaleString()
+  return `Comparing the first ${MAX_COMPARE_COUNTIES} of ${total} counties in ${DEFAULT_SELECTION_NAME} in ${set.name}.`
+})
 
 /** Every change goes through the URL, so Back works and any comparison on
  *  screen can be copied out of the address bar. `replace` keeps the history
@@ -74,7 +97,9 @@ function addCounty(geoId: string): void {
 }
 
 function removeCounty(geoId: string): void {
-  go(geoIds.value.filter(id => id !== geoId), layerIds.value)
+  const left = geoIds.value.filter(id => id !== geoId)
+  emptied.value = left.length === 0
+  go(left, layerIds.value)
 }
 
 function toggleLayer(layerId: string): void {
@@ -89,7 +114,9 @@ const counties = ref<CompareCounty[]>([])
 watch(
   geoIds,
   async ids => {
-    counties.value = await loadCompareCounties(ids)
+    const found = await loadCompareCounties(ids)
+    // The set's places can land while an earlier list is still being named.
+    if (ids === geoIds.value) counties.value = found
   },
   { immediate: true },
 )
@@ -395,6 +422,7 @@ function pick(county: CompareCounty): void {
           Put candidate counties next to each other on the layers that matter. Best and worst are marked within this
           shortlist, not against the whole country.
         </p>
+        <p v-if="cutShort" class="saved-banner" data-testid="compare-first-of">{{ cutShort }}</p>
         <p v-if="savedName" class="saved-banner" data-testid="compare-saved-banner">
           Saved comparison: <strong>{{ savedName }}</strong>
         </p>

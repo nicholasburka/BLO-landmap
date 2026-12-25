@@ -27,7 +27,7 @@
 import { computed } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import KbNavIcon from '@/components/KbNavIcon.vue'
-import { shortlist } from '@/lib/compare'
+import { DEFAULT_SELECTION_NAME, placesCount, placesSet } from '@/lib/selections'
 
 const route = useRoute()
 
@@ -62,9 +62,17 @@ const itemsFor = (sections: typeof RESOURCES | typeof FUNCTIONS) =>
     // P5-55: the badge is the whole point of Compare being reachable from
     // here — counties added from the map or a layer's table pile up out of
     // sight until something says how many are waiting. Compare is a tool on
-    // Analysis now, so the count rides on that tab.
-    badge: section.to === '/analysis' ? shortlist.value.length : 0,
+    // Analysis now, so the count rides on that tab. PP-A3: it counts the
+    // current set's places, or the shortlist when there is no current set.
+    badge: section.to === '/analysis' ? placesCount.value : 0,
   }))
+
+/** The badge is a bare number, so its name says of what, and where they are. */
+const badgeLabel = computed(() => {
+  const counties = placesCount.value === 1 ? '1 county' : `${placesCount.value} counties`
+  const set = placesSet.value
+  return set ? `${counties} in ${DEFAULT_SELECTION_NAME} in ${set.name}` : `${counties} on the shortlist`
+})
 
 const resources = computed(() => itemsFor(RESOURCES))
 const functions = computed(() => itemsFor(FUNCTIONS))
@@ -74,7 +82,7 @@ const functions = computed(() => itemsFor(FUNCTIONS))
   <nav class="kb-nav strip" aria-label="Library" data-testid="kb-nav">
     <RouterLink v-for="item in resources" :key="item.to" :to="item.to" class="kb-nav-link" :class="{ active: item.active }" :aria-current="item.active ? 'page' : undefined">
       <KbNavIcon :name="item.icon" />{{ item.label }}
-      <span v-if="item.badge" class="kb-nav-badge" data-testid="shortlist-badge" :aria-label="`${item.badge} counties on the shortlist`">
+      <span v-if="item.badge" class="kb-nav-badge" data-testid="shortlist-badge" :aria-label="badgeLabel">
         {{ item.badge }}
       </span>
     </RouterLink>

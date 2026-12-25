@@ -20,7 +20,8 @@ import {
   type CountyValueRow,
   type SortDirection,
 } from '@/lib/publicLayers'
-import { MAX_COMPARE_COUNTIES, addToShortlist, isShortlisted, shortlist } from '@/lib/compare'
+import PlaceToggle from '@/components/PlaceToggle.vue'
+import { DEFAULT_SELECTION_NAME, placesSet } from '@/lib/selections'
 import { useAuth } from '@/composables/useAuth'
 
 const props = withDefaults(
@@ -53,17 +54,10 @@ const PAGE_SIZES = [25, 50, 100, 200]
 const { internalUser } = useAuth()
 const canShortlist = computed(() => !!internalUser.value)
 
-/** Recomputed from the shared list, so adding a county here also lights up
- *  the Compare badge in the nav and any other table on screen. */
-function shortlistState(geoId: string): 'added' | 'full' | 'open' {
-  if (isShortlisted(geoId)) return 'added'
-  return shortlist.value.length >= MAX_COMPARE_COUNTIES ? 'full' : 'open'
-}
-
-function shortlistLabel(geoId: string): string {
-  const state = shortlistState(geoId)
-  return state === 'added' ? 'On shortlist' : state === 'full' ? 'Shortlist full' : 'Add to shortlist'
-}
+/** PP-A2: a press goes to the current set, so the column says which one. */
+const placeHead = computed(() =>
+  placesSet.value ? `${DEFAULT_SELECTION_NAME} in ${placesSet.value.name}` : 'Compare',
+)
 
 const search = ref('')
 const sortKey = ref<CountySortKey>('name')
@@ -175,7 +169,7 @@ onBeforeUnmount(releaseUrl)
                 {{ layer.name }} <span class="sort-arrow">{{ arrow('value') }}</span>
               </button>
             </th>
-            <th v-if="canShortlist" class="shortlist-col">Compare</th>
+            <th v-if="canShortlist" class="shortlist-col" data-testid="county-place-head" :title="placeHead">{{ placeHead }}</th>
           </tr>
         </thead>
         <tbody>
@@ -190,17 +184,7 @@ onBeforeUnmount(releaseUrl)
             <td class="state-col">{{ r.state }}</td>
             <td class="num">{{ r.display }}</td>
             <td v-if="canShortlist" class="shortlist-col">
-              <button
-                type="button"
-                class="shortlist-btn touch-target"
-                :class="{ added: shortlistState(r.geoId) === 'added' }"
-                :disabled="shortlistState(r.geoId) !== 'open'"
-                :title="shortlistState(r.geoId) === 'full' ? `A comparison holds at most ${MAX_COMPARE_COUNTIES} counties` : undefined"
-                data-testid="county-shortlist"
-                @click="addToShortlist(r.geoId)"
-              >
-                {{ shortlistLabel(r.geoId) }}
-              </button>
+              <PlaceToggle compact :geo-id="r.geoId" :name="`${r.county}, ${r.state}`" testid="county-shortlist" />
             </td>
           </tr>
         </tbody>
@@ -388,28 +372,11 @@ onBeforeUnmount(releaseUrl)
   white-space: nowrap;
 }
 
-.shortlist-btn {
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--blo-green-deep, #1f7a2e);
-  background: #fff;
-  border: 1px solid var(--blo-cream-divider, #e0d9ca);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.shortlist-btn:hover:not(:disabled) {
-  border-color: var(--blo-green-deep, #1f7a2e);
-}
-
-.shortlist-btn:disabled {
-  cursor: default;
-}
-
-.shortlist-btn.added {
-  color: var(--blo-stone, #6b6560);
+/* The head is named after a set, and a set's name can be a sentence. */
+.data-table th.shortlist-col {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* --- Phone (P5-60) ---------------------------------------------------------
@@ -478,15 +445,6 @@ onBeforeUnmount(releaseUrl)
   .data-table thead th:first-child {
     z-index: 3;
     background: var(--blo-cream-deep, #ede8dd);
-  }
-
-  .shortlist-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    padding: 0 14px;
-    font-size: 14px;
   }
 
   .pager {
