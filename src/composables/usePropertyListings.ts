@@ -2,9 +2,12 @@ import { ref, watch, type Ref } from 'vue'
 import mapboxgl from 'mapbox-gl'
 import type MapboxGeocoder from '@mapbox/mapbox-gl-geocoder'
 import Papa from 'papaparse'
-import { RENTCAST_API_KEY, PROPERTY_SEARCH, debugLog } from '@/config/constants'
+import { debugLog } from '@/config/constants'
+import { API_URL } from '@/lib/apiBase'
+import { useAuth } from '@/composables/useAuth'
 
 export function usePropertyListings(mapRef: Ref<mapboxgl.Map | null>, geocoderRef: { value?: MapboxGeocoder }) {
+  const { getToken, ensureSession } = useAuth()
   const listings = ref<any[]>([])
   // Cast instead of ref<Marker[]>(): letting Vue compute UnwrapRef on the
   // Marker class blows TS's instantiation depth (mapbox-gl v3's Map type).
@@ -152,37 +155,40 @@ export function usePropertyListings(mapRef: Ref<mapboxgl.Map | null>, geocoderRe
     const center = mapRef.value?.getCenter()
     if (!center) return
 
-    let searchUrl = `${PROPERTY_SEARCH.BASE_URL}?`
-
-    if (currentGeocoderResult.value) {
-      if (currentGeocoderResult.value.place_type?.includes('place')) {
-        // If it's a city search
-        const state = currentGeocoderResult.value.context
-          ?.find((c: any) => c.id.startsWith('region'))
-          ?.short_code?.split('-')[1]
-        searchUrl += `city=${currentGeocoderResult.value.text}&state=${state}`
-      } else {
-        // If it's an address search
-        searchUrl += `latitude=${center.lat}&longitude=${center.lng}&radius=${PROPERTY_SEARCH.SEARCH_RADIUS}`
-      }
+    // The place is all this side chooses. What kind of listing, how many and
+    // how far are fixed by the server, which also holds the RentCast key.
+    const params = new URLSearchParams()
+    const result = currentGeocoderResult.value
+    const state = result?.context
+      ?.find((c: any) => c.id.startsWith('region'))
+      ?.short_code?.split('-')[1]
+    if (result?.place_type?.includes('place') && result.text && state) {
+      // A city search
+      params.set('city', result.text)
+      params.set('state', state)
     } else {
-      // No geocoder result, use map center
-      searchUrl += `latitude=${center.lat}&longitude=${center.lng}&radius=${PROPERTY_SEARCH.SEARCH_RADIUS}`
+      // An address search, or no search at all: around the map's centre
+      params.set('lat', String(center.lat))
+      params.set('lng', String(center.lng))
     }
 
-    // Add common parameters
-    searchUrl += `&propertyType=${PROPERTY_SEARCH.PROPERTY_TYPE}&status=${PROPERTY_SEARCH.STATUS}&limit=${PROPERTY_SEARCH.LIMIT}`
-
     try {
-      const response = await fetch(searchUrl, {
+      if (!API_URL) throw new Error('listings are not configured on this deployment')
+      let token = getToken()
+      if (!token) {
+        await ensureSession()
+        token = getToken()
+      }
+      const response = await fetch(`${API_URL}/api/listings?${params.toString()}`, {
         headers: {
           accept: 'application/json',
-          'X-Api-Key': RENTCAST_API_KEY,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       })
+      if (!response.ok) throw new Error(`listings answered ${response.status}`)
 
       const data = await response.json()
-      debugLog('got rentcast data')
+      debugLog('got listings')
       debugLog(data)
       // Sort by days-on-market ascending so the freshest listings come
       // first — stale 1500+-day-old listings dominating the top of the

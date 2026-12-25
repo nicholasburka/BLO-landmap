@@ -42,7 +42,7 @@ Updated 2026-07-03. Code fixes are **done and verified** (type-check clean, 25 s
 
 ## ⏳ Deploy-time ops — YOU must do these (can't be done from the repo)
 
-- [ ] **Rotate the RentCast API key at the vendor.** The old key `72f7ed2c…` was in git history and the shipped bundle — treat it as compromised. Generate a new one, set it as `VITE_RENTCAST_API_KEY` on the Netlify site(s). (If listings ever need a *private* key, proxy through the backend instead of shipping it.)
+- [ ] **Rotate the RentCast API key at the vendor.** The old key `72f7ed2c…` was in git history and every key since has shipped in the bundle — treat them all as compromised. Generate a new one and set it as `RENTCAST_API_KEY` on the **Railway** API service (2026-12-25: listings go through `GET /api/listings`; the browser no longer holds a key). Then delete `VITE_RENTCAST_API_KEY` from Netlify.
 - [ ] **Backend host (Railway/Render/etc.):** set `SESSION_HMAC_SECRET` (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`), `NODE_ENV=production`, `ANTHROPIC_API_KEY`, `ALLOWED_ORIGINS` (prod + staging), and `TRUST_PROXY_HOPS` matching the real topology (1 = direct, 2 = CDN in front). Do **not** set `BUDGET_BYPASS`. Redeploy after setting the git-tracked env changes (helmet is a new dependency — `npm install` on the server).
 - [ ] **Netlify (prod):** set `VITE_API_URL` to the backend URL and `VITE_MAPBOX_ACCESS_TOKEN`. Leave `VITE_STAGING_GATE_ENABLED` and `STAGING_PASSWORD` unset. Rebuild.
 - [ ] **Verify the topology**: confirm `req.ip` is the real client IP on the actual host (hit `/api/health/usage` with a staging token and watch `uniqueIps`) — if a CDN fronts it, bump `TRUST_PROXY_HOPS`.

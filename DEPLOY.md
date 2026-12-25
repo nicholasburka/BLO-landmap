@@ -424,7 +424,7 @@ Build settings are already in `netlify.toml` (build `npm run build`, publish `di
 |---|---|---|
 | `VITE_API_URL` | the backend URL from step 1 | **Required.** Without it the built app disables AI features (it will not silently call localhost). No trailing slash. |
 | `VITE_MAPBOX_ACCESS_TOKEN` | your Mapbox public token (`pk.…`) | Required for the map to render. |
-| `VITE_RENTCAST_API_KEY` | the **rotated** key from step 0 | Powers the property-listings panel. Ships in the bundle (publishable-only). |
+| ~~`VITE_RENTCAST_API_KEY`~~ | remove it | Since 2026-12-25 the browser asks `GET /api/listings` and the key is `RENTCAST_API_KEY` on **Railway**. Nothing in the bundle reads this variable; delete it from Netlify. |
 | `VITE_STAGING_GATE_ENABLED` | *(leave unset on prod)* | Only set `true` on a staging site to show the password pill. |
 
 - [ ] Set the three required vars, leave the staging flag unset.

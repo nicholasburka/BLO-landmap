@@ -58,6 +58,16 @@ export const queryRateLimit = rateLimit({
   message: { error: 'Too many requests. Please wait a moment.' },
 })
 
+/** Listings spend a metered third-party quota per call (cache misses), so
+ *  this is tighter than the chat's. */
+export const listingsRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please wait a moment.' },
+})
+
 /** Strict limit on the password endpoint — this is the brute-force surface. */
 export const authRateLimit = rateLimit({
   windowMs: 60 * 1000, // 1 minute
