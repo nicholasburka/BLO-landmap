@@ -64,9 +64,9 @@ npm run library -- push --dir /path/to/staged/tree
 
 Both halves deploy themselves on a push to `main`: Netlify builds the
 frontend, and since 2026-12-25 Railway builds the API from `server/` (the
-`blo-map-api` service is connected to this repository). The API is down for
-about three minutes on each deploy while the new container syncs the bucket
-mirror — see `docs/DATA-AND-DEPLOY.md`, "merge → reindex".
+`blo-map-api` service is connected to this repository). Only a change under
+`server/` redeploys it, and a healthcheck keeps the old container serving
+until the new one is up — see `docs/DATA-AND-DEPLOY.md`, "merge → reindex".
 
 The manual upload is still there for a hotfix that is not on `main`, from
 `server/`:
@@ -98,7 +98,7 @@ production — a push is a production data change), `RUN-LOCAL.md`, and
 - **One bucket.** Local and production read and write the same storage. Run
   `npm run library -- status` and read the "Changed" list line by line before
   any push.
-- **A merge to `main` redeploys the API, with a few minutes' gap.** See §4.
+- **A merge to `main` that touches `server/` redeploys the API.** See §4.
 - **The layer manifest takes ~18 s on a cold call**, so a freshly started
   stack shows an empty-looking Layers list for a moment. Wait before judging
   anything layer-dependent, in a browser or in a test.

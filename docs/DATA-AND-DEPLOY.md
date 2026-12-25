@@ -257,14 +257,18 @@ Before that the service had no GitHub connection and only moved on a manual
 `railway up` — on 2026-10-07 production was found running API code from
 2026-09-22, two phases behind the frontend, for exactly that reason.
 
-Two things to know about the automatic deploy:
+Three things to know about the automatic deploy:
 
-- **Every push to `main` redeploys the API, including a docs-only one,** and
-  the service has no healthcheck: the old container stops as soon as the new
-  one starts, and the new one syncs the bucket mirror (about three minutes)
-  before it listens. Expect that gap on each merge.
-- **A bad merge goes straight to the API.** Roll back from the Railway
-  dashboard (Deployments → the previous one → Redeploy).
+- **Only a change under `server/` redeploys the API** (watch pattern
+  `/server/**`). A docs or frontend merge rebuilds Netlify alone.
+- **A deploy does not take the API down.** The service has a healthcheck on
+  `/api/health` (timeout 600 s): the old container keeps serving while the new
+  one builds and syncs the bucket mirror (about three minutes), and stops only
+  once the new one answers. Measured 2026-12-25: new container listening at
+  07:48:19 UTC, old one stopped at 07:48:25. A build or boot that never
+  answers fails the deployment and leaves the old one running.
+- **A bad merge that does boot goes straight to the API.** Roll back from the
+  Railway dashboard (Deployments → the previous one → Redeploy).
 
 The manual upload still works, for a hotfix that is not on `main`:
 
