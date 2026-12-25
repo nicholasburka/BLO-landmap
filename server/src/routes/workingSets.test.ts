@@ -2107,3 +2107,203 @@ describe('POST /api/working-sets/:slug/hold', () => {
     expect(noCsrf.status).toBe(403)
   })
 })
+
+// ---------------------------------------------------------------------------
+// PP-A1: a set holds places.
+// ---------------------------------------------------------------------------
+
+describe('a set’s selections (PP-A1)', () => {
+  type Auth = { cookie: string; csrf: string }
+  const SHELBY = '47157'
+  const DESOTO = '28033'
+  const TUNICA = '28143'
+
+  const at = (slug: string, id = 'places') => `/api/working-sets/${slug}/selections/${id}`
+  function patch(auth: Auth, path: string, body: unknown) {
+    return request(app).patch(path).set('Cookie', auth.cookie).set('X-CSRF-Token', auth.csrf).send(body as object)
+  }
+  async function placesOf(auth: Auth, slug: string) {
+    return (await get(auth, `/api/working-sets/${slug}`)).body.selections?.map((s: any) => [s.id, s.places])
+  }
+
+  it('creates, replaces, patches and removes one', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth)
+
+    const made = await put(auth, at(slug, 'finalists'), { places: [SHELBY, DESOTO, SHELBY] })
+    expect(made.status).toBe(201)
+    expect(made.body).toEqual({
+      slug,
+      selection: {
+        id: 'finalists',
+        name: 'Places',
+        places: [SHELBY, DESOTO],
+        live: false,
+        savedAt: expect.stringMatching(/^\d{4}-/),
+      },
+    })
+
+    const named = await put(auth, at(slug, 'finalists'), { name: 'Finalists' })
+    expect(named.status).toBe(200)
+    expect(named.body.selection).toMatchObject({ name: 'Finalists', places: [SHELBY, DESOTO] })
+
+    const patched = await patch(auth, at(slug, 'finalists'), { add: [TUNICA], remove: [SHELBY], order: [TUNICA] })
+    expect(patched.status).toBe(200)
+    expect(patched.body.selection.places).toEqual([TUNICA, DESOTO])
+    expect(await placesOf(auth, slug)).toEqual([['finalists', [TUNICA, DESOTO]]])
+
+    const gone = await del(auth, at(slug, 'finalists'))
+    expect(gone.status).toBe(200)
+    expect(gone.body).toEqual({ slug, removed: 'finalists' })
+    expect((await get(auth, `/api/working-sets/${slug}`)).body).not.toHaveProperty('selections')
+    expect((await del(auth, at(slug, 'finalists'))).status).toBe(404)
+  })
+
+  it('makes the default selection on the first add, and no other', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth)
+    const first = await patch(auth, at(slug), { add: [SHELBY] })
+    expect(first.status).toBe(201)
+    expect(first.body.selection).toMatchObject({ id: 'places', name: 'Places', places: [SHELBY], live: false })
+    const other = await patch(auth, at(slug, 'finalists'), { add: [SHELBY] })
+    expect(other.status).toBe(404)
+    expect(other.body.error).toContain('no selection called “finalists”')
+  })
+
+  it('keeps every county of a burst of adds, on a draft and on a published set', async () => {
+    const auth = await login()
+    const counties = [SHELBY, DESOTO, TUNICA, '01001', '01003', '01005']
+    for (const slug of [await makeSet(auth), await makePublishedSet(auth, { name: 'Published one' })]) {
+      const all = await Promise.all(counties.map(c => patch(auth, at(slug), { add: [c] })))
+      expect(all.every(r => r.status === 200 || r.status === 201)).toBe(true)
+      const [[, places]] = await placesOf(auth, slug)
+      expect([...places].sort()).toEqual([...counties].sort())
+    }
+  })
+
+  it('refuses what cannot go in one, with a sentence, and writes nothing', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth)
+    const bad = await put(auth, at(slug), { places: ['Shelby'] })
+    expect(bad.status).toBe(400)
+    expect(bad.body.error).toContain('5-digit county GEOID')
+    expect((await put(auth, at(slug), { name: 'n'.repeat(81) })).status).toBe(400)
+    expect((await put(auth, at(slug, 'Not%20A%20Slug'), {})).status).toBe(400)
+    expect((await patch(auth, at(slug), {})).status).toBe(400)
+    const many = Array.from({ length: 1001 }, (_, i) => String(10000 + i))
+    expect((await patch(auth, at(slug), { add: many })).status).toBe(400)
+    expect((await put(auth, at(slug), { places: many.slice(1) })).status).toBe(201)
+    expect((await patch(auth, at(slug), { add: ['99999'] })).status).toBe(400)
+    const missing = await patch(auth, at('no-such-set'), { add: [SHELBY] })
+    expect(missing.status).toBe(404)
+    expect(missing.body.error).toContain('no working set called')
+  })
+
+  it('is exactly as private as its set', async () => {
+    const maria = await login()
+    const sam = await login('sam')
+    const slug = await makeSet(maria)
+    await patch(maria, at(slug), { add: [SHELBY] })
+    const key = (await get(maria, `/api/working-sets/${slug}`)).body.shareKey
+
+    // A draft that is not yours is not there, for any of the three.
+    expect((await put(sam, at(slug), { places: [] })).status).toBe(404)
+    expect((await patch(sam, at(slug), { add: [DESOTO] })).status).toBe(404)
+    expect((await del(sam, at(slug))).status).toBe(404)
+    expect(await placesOf(maria, slug)).toEqual([['places', [SHELBY]]])
+
+    // The share link opens the selection exactly as far as it opens the set:
+    // it already lets its holder edit the set itself.
+    const shared = `/api/working-sets/${slug}?share=${key}`
+    expect((await get(sam, shared)).body.selections[0].places).toEqual([SHELBY])
+    expect((await put(sam, shared, { purpose: 'Edited on the link' })).status).toBe(200)
+    expect((await patch(sam, `${at(slug)}?share=${key}`, { add: [DESOTO] })).status).toBe(200)
+
+    // Published, it is the team's.
+    await post(maria, `/api/working-sets/${slug}/publish`, { purpose: 'p', whatItAnswers: 'w', force: true })
+    expect((await patch(sam, at(slug), { add: [TUNICA] })).body.selection.places).toEqual([SHELBY, DESOTO, TUNICA])
+  })
+
+  it('needs a session and a CSRF token', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth)
+    expect((await request(app).patch(at(slug)).send({ add: [SHELBY] })).status).toBe(401)
+    expect((await request(app).patch(at(slug)).set('Cookie', auth.cookie).send({ add: [SHELBY] })).status).toBe(403)
+  })
+
+  it('audits a change by count, and an edit that changes nothing not at all', async () => {
+    const auth = await login()
+    const slug = await makeSet(auth)
+    await patch(auth, at(slug), { add: [SHELBY] })
+    await patch(auth, at(slug), { add: [SHELBY] })
+    await del(auth, at(slug))
+    const rows = await libraryQuery(
+      `SELECT action, target, detail FROM library_audit WHERE action LIKE 'workingset.selection.%' ORDER BY id`,
+    )
+    expect(rows.rows.map((r: any) => [r.action, r.target, r.detail])).toEqual([
+      ['workingset.selection.patch', slug, { selection: 'places', places: 1 }],
+      ['workingset.selection.remove', slug, { selection: 'places' }],
+    ])
+  })
+
+  it('survives the lifecycle, an edit of the set, a reindex and a fork', async () => {
+    const auth = await login()
+    const sam = await login('sam')
+    const slug = await makeSet(auth)
+    await patch(auth, at(slug), { add: [SHELBY, DESOTO] })
+    const held = [['places', [SHELBY, DESOTO]]]
+    const move = (verb: string, body = {}) => post(auth, `/api/working-sets/${slug}/${verb}`, body)
+
+    expect((await put(auth, `/api/working-sets/${slug}`, { purpose: 'Edited' })).status).toBe(200)
+    expect(await placesOf(auth, slug)).toEqual(held)
+    expect((await move('publish', { whatItAnswers: 'w' })).status).toBe(200)
+    expect(await placesOf(sam, slug)).toEqual(held)
+    await reindexCatalog()
+    expect(await placesOf(auth, slug)).toEqual(held)
+    expect((await move('archive')).status).toBe(200)
+    expect(await placesOf(auth, slug)).toEqual(held)
+    expect((await move('restore')).status).toBe(200)
+    expect((await move('unpublish')).status).toBe(200)
+    expect(await placesOf(auth, slug)).toEqual(held)
+    expect((await del(auth, `/api/working-sets/${slug}`)).status).toBe(200)
+    expect((await move('undelete')).status).toBe(200)
+    expect(await placesOf(auth, slug)).toEqual(held)
+
+    // Only a set the caller can read can be copied from.
+    const fork = { name: 'Fork', selectionsFrom: slug }
+    expect((await post(sam, '/api/working-sets', fork)).status).toBe(404)
+    const made = await post(auth, '/api/working-sets', fork)
+    expect(made.status).toBe(201)
+    expect(await placesOf(auth, made.body.slug)).toEqual(held)
+  })
+
+  it('writes no key on a set that never had one', async () => {
+    const auth = await login()
+    const slug = await makePublishedSet(auth)
+    expect((await put(auth, `/api/working-sets/${slug}`, { purpose: 'Edited' })).status).toBe(200)
+    const stored = JSON.parse(fake.objects.get(`library/working-sets/${slug}/meta.json`)!.toString('utf8'))
+    expect(stored).not.toHaveProperty('selections')
+    expect((await get(auth, `/api/working-sets/${slug}`)).body).not.toHaveProperty('selections')
+  })
+
+  it('preserves a stored rule through an edit of another selection', async () => {
+    const auth = await login()
+    const slug = await makePublishedSet(auth)
+    const key = `library/working-sets/${slug}/meta.json`
+    const stored = JSON.parse(fake.objects.get(key)!.toString('utf8'))
+    const ruled = {
+      id: 'top-5',
+      name: 'Top 5',
+      places: [TUNICA],
+      live: true,
+      savedAt: '2026-12-01T00:00:00.000Z',
+      rule: { layers: [{ layerId: 'pct_Black', weight: 5 }], limit: 5 },
+    }
+    fake.seed(key, JSON.stringify({ ...stored, selections: [ruled, 'junk'] }))
+    await reindexCatalog()
+    await patch(auth, at(slug), { add: [SHELBY] })
+    const body = (await get(auth, `/api/working-sets/${slug}`)).body
+    expect(body.selections[0]).toEqual(ruled)
+    expect(body.selections[1].places).toEqual([SHELBY])
+  })
+})

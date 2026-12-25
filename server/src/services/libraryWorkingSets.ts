@@ -43,6 +43,8 @@ import {
   workingSetKey,
   workingSetManifest,
   workingSetPrefix,
+  type Selection,
+  type SelectionEdit,
   type WorkingSetDoc,
   type WorkingSetStatus,
 } from './workingSetMeta.js'
@@ -368,6 +370,43 @@ export async function removeDerivedColumn(
   return { ...doc, slug }
 }
 
+/** The last selection edit queued per set — see `editSelections`. */
+const selectionEdits = new Map<string, Promise<unknown>>()
+
+/**
+ * Apply one edit to a set's selections (PP-A1). Null when `scope` cannot see
+ * the set; otherwise the edit's own answer, written if it changed anything.
+ *
+ * **One at a time per set, read included.** Adding counties is a burst of
+ * small requests, and each is a read-modify-write of the whole document: run
+ * together, the later write drops the earlier one's county. A published set's
+ * row is also deleted and re-inserted on every write, so a read that landed
+ * between the two would answer that the set does not exist. This process
+ * only, and only against other selection edits — the store has no wider lock.
+ */
+export async function editSelections(
+  slug: string,
+  scope: { actor: WorkingSetViewer; share: string | null },
+  edit: (selections: readonly Selection[]) => SelectionEdit,
+): Promise<{ slug: string; edit: SelectionEdit } | null> {
+  const run = async () => {
+    const existing = await getWorkingSet(slug, scope)
+    if (!existing) return null
+    const result = edit(existing.selections ?? [])
+    if (result.error === undefined && result.changed) {
+      await writeWorkingSet(slug, { ...existing, selections: result.selections })
+    }
+    return { slug, edit: result }
+  }
+  const turn = (selectionEdits.get(slug) ?? Promise.resolve()).then(run, run)
+  selectionEdits.set(slug, turn)
+  try {
+    return await turn
+  } finally {
+    if (selectionEdits.get(slug) === turn) selectionEdits.delete(slug)
+  }
+}
+
 export interface WorkingSetInput {
   name: string
   purpose?: string
@@ -378,6 +417,8 @@ export interface WorkingSetInput {
   sites?: string | null
   /** P11-1: the map state this set opens on. Validated by the route. */
   framing?: Record<string, unknown> | null
+  /** PP-A1: the places a fork starts with, carried over from its parent. */
+  selections?: Selection[]
   fromView?: string
   savedBy: string
   savedById: number | null
@@ -458,6 +499,7 @@ export async function createWorkingSet(input: WorkingSetInput): Promise<WorkingS
     layers: input.layers === undefined ? adoptedLayers : members(input.layers, WORKING_SET_LAYERS_MAX),
     sites,
     ...(input.framing ? { framing: input.framing } : {}),
+    ...(input.selections?.length ? { selections: input.selections } : {}),
     savedBy: input.savedBy,
     savedById: input.savedById,
     savedAt: new Date().toISOString(),
