@@ -445,7 +445,7 @@ the served-model check report a mismatch on every call.
 | `LIBRARY_CHAT_MODEL` | `anthropic:claude-sonnet-5` | `/chat`, the library's conversation |
 | `LIBRARY_ASK_MODEL` | `anthropic:claude-sonnet-5` | `/ask` |
 | `ASSISTANT_MODEL` | `anthropic:claude-sonnet-5` | the single-shot passes: annotation, filing suggestion, link prune, compaction |
-| `PUBLIC_CHAT_MODEL` | `anthropic:claude-haiku-4-5` | the public map (`POST /api/chat`, `POST /api/query`) |
+| `PUBLIC_CHAT_MODEL` | `anthropic:claude-haiku-4-5` | the public map (`POST /api/chat`) |
 | `LIBRARY_CHAT_MAX_TOKENS` | `4000` | that route's output ceiling per call |
 | `LIBRARY_ASK_MAX_TOKENS` | `1500` | " |
 | `ASSISTANT_MAX_TOKENS` | `1500` | " (only for a pass that names no cap of its own) |

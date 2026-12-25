@@ -64,7 +64,6 @@ const PUBLIC = new Set([
  *  cookie. Anonymously they 401 like everything else; in the CSRF sweep a
  *  session cookie alone must still not open them, so they expect 401 there. */
 const BEARER_GATED = new Set([
-  'POST /api/query',
   'POST /api/chat',
   // The MCP endpoint (P5-50) is reached by desktop apps and scripts holding a
   // personal API token, never by a browser holding a cookie — so there is no
@@ -96,7 +95,6 @@ const EXPECTED_ROUTES = [
   'GET /api/library/search-text',
   // P6-5: "recently edited" on the landing — the audit log, internal-tier.
   'GET /api/library/recent-edits',
-  'POST /api/query',
   // P6-7: chat threads — the list, the streamed message route (session +
   // CSRF + budget) and the confirm-a-write route, all swept both ways.
   'GET /api/chats',

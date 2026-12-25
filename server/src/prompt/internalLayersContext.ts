@@ -55,8 +55,8 @@ function foldedInto(parentId: string, children: InternalLayerManifestEntry[]): s
 }
 
 export interface InternalLayersContextOptions {
-  /** False for a surface with no `list_layers` tool (the public map's two
-   *  prompts): naming a tool the model was not given invites it to call one
+  /** False for a surface with no `list_layers` tool (the public map for a
+   *  logged-out reader): naming a tool the model was not given invites it to call one
    *  that does not exist. */
   listLayersTool?: boolean
 }

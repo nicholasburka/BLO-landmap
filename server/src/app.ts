@@ -5,7 +5,6 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import authRouter from './routes/auth.js'
 import sessionRouter from './routes/session.js'
-import queryRouter from './routes/query.js'
 import chatRouter from './routes/chat.js'
 import usageRouter from './routes/usage.js'
 import internalAuthRouter from './routes/internalAuth.js'
@@ -251,7 +250,6 @@ export function createApp(): express.Express {
   // `attachInternalUser` before the budget gate: a logged-in user on the
   // public map is exempt from the daily caps, and the gate can only know
   // that once the session has been read (2026-12-08).
-  app.use(authMiddleware, queryRateLimit, attachInternalUser, dailyBudgetMiddleware, queryRouter)
   app.use(authMiddleware, queryRateLimit, attachInternalUser, dailyBudgetMiddleware, chatRouter)
 
   // Terminal error handler: malformed JSON, CORS rejections, anything thrown.
