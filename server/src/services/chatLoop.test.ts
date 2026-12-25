@@ -2576,6 +2576,21 @@ describe('the prompt follows the conversation (RF-4)', () => {
     }
   })
 
+  it('carries the held-layer list when it is given one, before the situation, and says ids come from it', () => {
+    const layers = '\n## Internal data layers (available in this session only)\n- **Broadband** (id: `internal-broadband-county`)'
+    const prompt = buildChatSystemPrompt(null, { layers, situation: '## What is on their screen' })
+    expect(prompt).toContain(layers)
+    expect(prompt.indexOf(layers)).toBeLessThan(prompt.indexOf('## What is on their screen'))
+    expect(prompt.indexOf(layers)).toBeGreaterThan(prompt.indexOf('Never invent an id.'))
+    expect(prompt).toMatch(/A layer id comes from the list of internal data layers below, from list_layers/)
+  })
+
+  it('does not point at a list when it was given none', () => {
+    const prompt = buildChatSystemPrompt(null)
+    expect(prompt).not.toMatch(/Internal data layers/)
+    expect(prompt).not.toMatch(/list of internal data layers below/)
+  })
+
   it('sits after the rules and before the worked example', () => {
     const prompt = prompts[0]
     const at = prompt.indexOf('## Following the conversation')

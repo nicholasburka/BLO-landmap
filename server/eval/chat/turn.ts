@@ -7,7 +7,7 @@ import {
   type ChatEvent,
   type ChatTurnResult,
 } from '../../src/services/chatLoop.js'
-import { renderSituation } from '../../src/services/chatSituation.js'
+import { chatLayersContext, renderSituation } from '../../src/services/chatSituation.js'
 import { getWorkingSet } from '../../src/services/libraryWorkingSets.js'
 import type { ChatRow, ChatToolCall } from '../../src/services/libraryChat.js'
 import type { InternalUser } from '../../src/services/internalSessions.js'
@@ -289,6 +289,7 @@ export async function runAttempt(options: RunAttemptOptions): Promise<AttemptOut
       ...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
       canShowMap,
       situation,
+      layers: await chatLayersContext(),
       workingSet: scope,
       emit: event => events.push(event),
     })

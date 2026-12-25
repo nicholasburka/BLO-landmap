@@ -26,7 +26,7 @@ import {
   type ChatRow,
 } from '../services/libraryChat.js'
 import { compactIfNeeded, confirmAction, runChatTurn, failureAnswer, type ChatEvent } from '../services/chatLoop.js'
-import { renderSituation, type PaneContext } from '../services/chatSituation.js'
+import { chatLayersContext, renderSituation, type PaneContext } from '../services/chatSituation.js'
 import { getWorkingSet } from '../services/libraryWorkingSets.js'
 import type { ModelProvenance } from '../services/modelConfig.js'
 import type { ModelUsage } from '../services/modelClient.js'
@@ -298,6 +298,8 @@ router.post(
         // MW-6: `internal: true` — this route is behind `requireInternalUser`,
         // so internal layer names may be named back to the reader.
         situation: await renderSituation(req.body?.pane as PaneContext | undefined, { internal: true }),
+        // RF-4: the chat sees what the library holds before it reaches for a tool.
+        layers: await chatLayersContext(),
       })
     } catch (err) {
       // Not the model — our own retrieval or store. Ask calls this a 502 and

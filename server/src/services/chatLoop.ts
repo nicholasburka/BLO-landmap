@@ -894,7 +894,7 @@ export function ungroundedSummary(url: unknown): string {
  */
 export function buildChatSystemPrompt(
   scope?: { slug: string; name: string; members: string[] } | null,
-  options: { map?: boolean; situation?: string } = {},
+  options: { map?: boolean; situation?: string; layers?: string } = {},
 ): string {
   // Said only to a reader who has a pane — see `chatTools`.
   const mapRule =
@@ -980,11 +980,15 @@ export function buildChatSystemPrompt(
     '',
     '- An offer binds. When their message accepts or points back to something you offered in your previous turn ("yes", "let’s see it", "the combined index", "do that"), it means that thing. Re-read your previous turn, take the layers, datasets or page it named, and do it now. Never substitute something in the library that only shares a word with it: after you offered to combine two layers, "the combined index" is those two layers, not the BLO Livability Index.',
     '- Ask when two readings differ. When a request could mean two different things in this library — a word that names both a public layer and a held one, or "index" when it could be the BLO Livability Index or one built from specific layers — and the conversation does not settle it, say the two in one sentence and ask which. One question, with nothing drawn or proposed until they answer; then act. Never ask when one reading is clearly what the conversation has been about.',
-    '- Never invent an id. A layer id comes from list_layers or another tool result (or is already on their map), copied exactly — never from a column name you remember, and never by completing a pattern. When a tool refuses an id, choose from the ids its answer names.',
+    `- Never invent an id. A layer id comes from ${options.layers ? 'the list of internal data layers below, from list_layers or from another tool result' : 'list_layers or another tool result'} (or is already on their map), copied exactly — never from a column name you remember, and never by completing a pattern. When a tool refuses an id, choose from the ids its answer names.`,
     '',
     // P16-21: the rules, then the shape they add up to, shown once. Before
     // the situation block so everything static stays in one cacheable prefix.
     COMPILE_EXAMPLE,
+    // RF-4: the held layers, one line per dataset. After the rules and
+    // before the situation: it changes only at a reindex, so it stays in
+    // the cacheable prefix, and the per-turn view stays last.
+    ...(options.layers ? [options.layers, ''] : []),
     // P14-3: what is on their screen. Last, and labelled as state rather
     // than instruction, because it is the one input that is neither a rule
     // we wrote nor a document the library holds.
@@ -1214,6 +1218,9 @@ export interface ChatTurnOptions {
   /** P14-3: what is on that pane right now, already rendered by
    *  `renderPaneContext`. Empty when the pane is shut. */
   situation?: string
+  /** RF-4: the held layers, already rendered by `chatLayersContext`. Empty
+   *  when the library holds none. */
+  layers?: string
   clientIp?: string
   /**
    * P11-9: the working set this turn is scoped to, when the person has
@@ -1679,6 +1686,7 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
         system: buildChatSystemPrompt(options.workingSet, {
           map: canShowMap,
           situation: options.situation,
+          layers: options.layers,
         }),
         // An empty table is no table: a provider takes the key or does not.
         ...(offered.length ? { tools: offered } : {}),
