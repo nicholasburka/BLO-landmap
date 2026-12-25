@@ -6,7 +6,9 @@ import type { InternalLayerManifestEntry } from './internalLayers.js'
 import { renderSituation } from './chatSituation.js'
 import type { PaneContext } from './viewContext.js'
 import { resolveRoute, trackProvenance, type ModelProvenance } from './modelConfig.js'
-import type { ModelClient, ModelUsage } from './modelClient.js'
+import type { ModelClient, ModelMessage, ModelResponse, ModelToolResult, ModelUsage } from './modelClient.js'
+import { chatTools, clipToolResult, renderToolResult, type ChatTool } from './chatLoop.js'
+import { McpToolError, type McpToolContext } from './mcpTools.js'
 import {
   modelResponseToPublicMessage,
   publicHistoryToModelMessages,
@@ -249,6 +251,63 @@ function renderActiveFiltersContext(ctx?: ClientChatContext, validIds: Set<strin
   ].join('\n')
 }
 
+/** How many times one round trip may read the layer list before the model
+ *  has to answer or draw. */
+const LAYER_LOOKUP_PASSES = 3
+const LAYER_LOOKUP_NAMES = new Set(['list_layers', 'get_layer'])
+/** Both lookups read the layer manifest and nothing about the caller, so
+ *  there is no caller to hand them. */
+const LOOKUP_CONTEXT = undefined as unknown as McpToolContext
+
+/** The library chat's own `list_layers` and `get_layer` — one definition,
+ *  one handler, whichever chat asks. */
+function layerLookupTools(): ChatTool[] {
+  return chatTools({ map: false }).filter(t => LAYER_LOOKUP_NAMES.has(t.name))
+}
+
+function addUsage(total: ModelUsage, round: ModelUsage): void {
+  total.input += round.input
+  total.output += round.output
+  if (round.cacheRead !== undefined) total.cacheRead = (total.cacheRead ?? 0) + round.cacheRead
+  if (round.reasoning !== undefined) total.reasoning = (total.reasoning ?? 0) + round.reasoning
+}
+
+/** One result per call in the response: a lookup is run; a map tool called
+ *  in the same breath is not, and is told to come again. */
+async function answerLookups(response: ModelResponse, lookups: ChatTool[]): Promise<ModelToolResult[]> {
+  const results: ModelToolResult[] = []
+  for (const call of response.toolCalls) {
+    const tool = lookups.find(t => t.name === call.name)
+    if (!tool) {
+      results.push({
+        toolCallId: call.id,
+        content: `Not run: ${call.name} was called together with a layer lookup. Read the lookup’s result, then call ${call.name} again.`,
+        isError: true,
+      })
+      continue
+    }
+    const parsed = call.argumentError
+      ? { ok: false as const, error: `Those arguments could not be read — ${call.argumentError}.` }
+      : tool.parse(call.input)
+    if (!parsed.ok) {
+      results.push({ toolCallId: call.id, content: parsed.error, isError: true })
+      continue
+    }
+    try {
+      const data = await tool.run(parsed.value, LOOKUP_CONTEXT)
+      results.push({ toolCallId: call.id, content: clipToolResult(tool.name, renderToolResult(data)) })
+    } catch (err) {
+      if (!(err instanceof McpToolError)) console.warn('[public chat] layer lookup failed —', (err as Error)?.message)
+      results.push({
+        toolCallId: call.id,
+        content: err instanceof McpToolError ? err.message : 'That lookup failed. Answer from the list above.',
+        isError: true,
+      })
+    }
+  }
+  return results
+}
+
 /**
  * Send a multi-turn conversation to the public map's model, with tool use
  * enabled. `messages` is the posted history in the public map's own wire
@@ -276,30 +335,52 @@ export async function chatHaiku(
     internal: session.internalUser === true,
     layers: internal,
   })
+  // RF-4: a logged-in reader on the public map has the layers the library
+  // chat has — the same list, and the same two tools to read it with.
+  const lookups = session.internalUser === true && internal.length ? layerLookupTools() : []
   const systemWithContext =
     chatSystemPrompt +
-    renderInternalLayersContext(internal, { listLayersTool: false }) +
+    renderInternalLayersContext(internal, { listLayersTool: lookups.length > 0 }) +
     (view ? `\n${view}\n` : '') +
     renderActiveFiltersContext(context, validLayerIdsFor(internal))
   const route = resolveRoute('public_chat')
   const provenance = trackProvenance({ model: route.model, provider: route.provider }, 'public map chat')
-  const response = await (client ?? route.client).complete({
-    model: route.model,
-    maxTokens: route.maxTokens,
-    system: systemWithContext,
-    tools: TOOL_DEFINITIONS,
-    messages: publicHistoryToModelMessages(messages),
-  })
-  provenance.record(response)
+  const modelMessages: ModelMessage[] = publicHistoryToModelMessages(messages)
+  const usage: ModelUsage = { input: 0, output: 0 }
+  let response: ModelResponse
+  // The browser runs the map tools and posts back; a layer lookup is ours,
+  // so it is answered here and the model asked again, within this one round
+  // trip. The last pass withdraws the lookups, so what goes to the browser
+  // never names a tool it cannot run.
+  for (let pass = 0; ; pass++) {
+    const offerLookups = lookups.length > 0 && pass < LAYER_LOOKUP_PASSES
+    response = await (client ?? route.client).complete({
+      model: route.model,
+      maxTokens: route.maxTokens,
+      system: systemWithContext,
+      tools: offerLookups ? [...TOOL_DEFINITIONS, ...lookups.map(t => t.definition)] : TOOL_DEFINITIONS,
+      messages: modelMessages,
+    })
+    provenance.record(response)
+    addUsage(usage, response.usage)
+    if (!offerLookups || !response.toolCalls.some(call => lookups.some(t => t.name === call.name))) break
+    modelMessages.push({
+      role: 'assistant',
+      ...(response.text ? { text: response.text } : {}),
+      toolCalls: response.toolCalls,
+      ...(response.reasoning ? { reasoning: response.reasoning } : {}),
+    })
+    modelMessages.push({ role: 'tool_results', results: await answerLookups(response, lookups) })
+  }
 
   const publicMessage = modelResponseToPublicMessage(response)
   return {
     message: publicMessage.message,
     stopReason: publicMessage.stopReason,
-    usedTokens: response.usage.input + response.usage.output,
-    inputTokens: response.usage.input,
-    outputTokens: response.usage.output,
+    usedTokens: usage.input + usage.output,
+    inputTokens: usage.input,
+    outputTokens: usage.output,
     served: provenance.served(),
-    usage: response.usage,
+    usage,
   }
 }

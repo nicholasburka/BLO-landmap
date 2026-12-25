@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 
-import { fakeModelClient, textTurn, FAKE_MODEL, FAKE_PROVIDER } from '../testutils/fakeModelClient.js'
+import { fakeModelClient, textTurn, toolTurn, FAKE_MODEL, FAKE_PROVIDER } from '../testutils/fakeModelClient.js'
 import type { PublicChatMessage } from './publicChatBlocks.js'
 
 /**
@@ -79,5 +79,58 @@ describe('the public map’s route', () => {
     expect(queryResult.usage).toEqual(queryUsage)
     expect(chatResult.served).toEqual(expectedServed)
     expect(chatResult.usage).toEqual(chatUsage)
+  })
+})
+
+describe('a logged-in reader on the public map (RF-4)', () => {
+  const HELD = [
+    {
+      id: 'internal-broadband-county',
+      name: 'Broadband availability',
+      geometry: 'county',
+      dataType: 'percentage',
+      direction: 'higher_better',
+      unit: '%',
+    },
+  ] as never[]
+
+  it('is offered list_layers and get_layer, and a lookup is answered here before the browser hears anything', async () => {
+    const { client, calls } = fakeModelClient(
+      toolTurn('get_layer', { id: 'internal-no-such-layer' }),
+      textTurn('Broadband is the one to use.'),
+    )
+    const result = await chatHaiku(HISTORY, undefined, HELD, client, { internalUser: true })
+    expect(calls).toHaveLength(2)
+    const offered = (calls[0].tools ?? []).map(t => t.name)
+    expect(offered).toEqual(expect.arrayContaining(['list_layers', 'get_layer', 'set_query_state']))
+    expect(calls[0].system).toContain('list_layers(topic=')
+    // The second call carries the lookup and its answer.
+    const roles = calls[1].messages.map(m => m.role)
+    expect(roles.slice(-2)).toEqual(['assistant', 'tool_results'])
+    expect(result.message.content).toEqual([{ type: 'text', text: 'Broadband is the one to use.' }])
+    // Both passes are billed.
+    expect(result.usedTokens).toBe(result.inputTokens + result.outputTokens)
+    expect(result.inputTokens).toBeGreaterThan(0)
+  })
+
+  it('withdraws the lookups on the last pass, so the browser is never handed one', async () => {
+    const { client, calls } = fakeModelClient(
+      toolTurn('get_layer', { id: 'internal-a' }),
+      toolTurn('get_layer', { id: 'internal-b' }),
+      toolTurn('get_layer', { id: 'internal-c' }),
+      textTurn('Done.'),
+    )
+    await chatHaiku(HISTORY, undefined, HELD, client, { internalUser: true })
+    expect(calls).toHaveLength(4)
+    expect((calls[3].tools ?? []).map(t => t.name)).not.toContain('get_layer')
+  })
+
+  it('offers a logged-out reader neither tool', async () => {
+    const { client, calls } = fakeModelClient(textTurn('Here are five.'))
+    await chatHaiku(HISTORY, undefined, [], client)
+    const offered = (calls[0].tools ?? []).map(t => t.name)
+    expect(offered).not.toContain('list_layers')
+    expect(offered).not.toContain('get_layer')
+    expect(calls[0].system).not.toContain('Internal data layers')
   })
 })

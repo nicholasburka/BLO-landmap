@@ -1127,7 +1127,7 @@ export function clipToolResult(name: string, text: string, max = TOOL_RESULT_MAX
  *  - Anything else is JSON, which is still the honest rendering of a table's
  *    rows or an entry's record.
  */
-function renderToolResult(data: unknown): string {
+export function renderToolResult(data: unknown): string {
   if (typeof data === 'string') return data
   return renderListForModel(data, publicSiteUrl()) ?? JSON.stringify(data, null, 2)
 }
