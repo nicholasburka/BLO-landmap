@@ -1,3 +1,4 @@
+import { renderInternalLayersContext } from '../prompt/internalLayersContext.js'
 import { listInternalLayers, type InternalLayerManifestEntry } from './internalLayers.js'
 import { isLibraryEnabled } from './libraryDb.js'
 import { countyLabel, countyNearPoint } from './placeFetch.js'
@@ -73,4 +74,15 @@ export async function renderSituation(
   const viewportCounty = viewport ? await countyNearPoint(viewport.lng, viewport.lat).catch(() => '') : ''
 
   return renderPaneContext(pane, layers, { internal: options.internal, countyName, viewportCounty })
+}
+
+/**
+ * RF-4: the held layers as the library chat's prompt carries them — one line
+ * per dataset, read once per turn. '' when the library is off or holds none.
+ * The route and the eval harness both call this, so the eval reads what
+ * production reads.
+ */
+export async function chatLayersContext(): Promise<string> {
+  if (!isLibraryEnabled()) return ''
+  return renderInternalLayersContext(await listInternalLayers().catch(() => []))
 }
