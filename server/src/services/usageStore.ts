@@ -28,7 +28,7 @@ export interface UsageEntry {
   themes: string[]
   ipHash: string
   /** P16-7: Brave queries this entry's request made. Optional so every
-   *  existing call site (routes/chat.ts, routes/geocode.ts, routes/query.ts,
+   *  existing call site (routes/chat.ts, routes/geocode.ts,
    *  routes/libraryAsk.ts, routes/libraryChat.ts) keeps compiling untouched
    *  — they simply meter zero. Defaults to 0 wherever it is read. */
   searchQueries?: number
