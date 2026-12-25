@@ -1,6 +1,6 @@
 # Places and pages: a set holds where as well as what, and a page tells it
 
-Status: **draft v0.2, nothing built.** Written 2026-12-25 from a conversation
+Status: **draft v0.3, nothing built.** Written 2026-12-25 from a conversation
 with Nick about what breaks the library's flow; v0.2 folds in his answers to
 the first draft's questions (see "Decided 2026-12-25"). Ticket ids below
 (`PP-…`) are proposals; sizes are rough.
@@ -106,10 +106,21 @@ edits, all through the propose-and-confirm card.
 - **The place report is stubbed here, redesigned elsewhere.** This spec
   carries the smallest change that stops the detour (PP-D3); what the report
   checks and how it is laid out gets its own spec.
-- **Compare is part of the flow, not a destination.** A comparison is a way
-  of looking at a selection and should appear wherever a selection does —
-  the set page, the map pane, a page — rather than only at `/compare`
-  (Phase B′).
+- **Compare is a tool, not a page.** A comparison is a functional view of a
+  set, or of one selection of a set — something you turn on where you already
+  are (the set page, the map pane, a page) rather than somewhere you go
+  (Phase B′). Nick, second pass: "more like a tool than its own page."
+  `/compare` stays for now, for old links and for a comparison with no set
+  behind it; how a standalone comparison comes to belong to a set is
+  deliberately left open.
+- **A comparison of a large selection takes the top by rank.** A selection
+  has no cap and a comparison has 12; Compare shows the first 12 in the
+  selection's order and says so, with the rest one step away.
+- **"Write about this" follows what is selected.** From one county it starts
+  a page about that county. From a selection, or from the counties ticked in
+  a list or a comparison, it starts a page about those. The affordance sits
+  on the selected or compared counties themselves; there is no question to
+  ask about which selection.
 
 ## Phase A — a set holds places
 
@@ -155,7 +166,9 @@ like when the question is "which of these?".
   readings of the same selection — List and Compare — and Compare is the
   existing table (best and worst per layer, CSV) mounted there, not a
   navigation. Columns default to the set's layers; choosing others does not
-  change the set. *(M)*
+  change the set. A selection longer than the cap compares its first 12 by
+  rank, says "Comparing the top 12 of 40", and lets the reader tick others
+  in. *(M)*
 - **PP-B5 Compare from the map.** With a selection on screen, the pane and
   the public map (logged in) offer "Compare these" and open the same table
   beside the map, with row hover lighting the county. Past the comparison's
@@ -170,12 +183,17 @@ like when the question is "which of these?".
   ranked list with the rule in one line and the as-of date, plus the live map
   beside it when asked for. Bounded like the other embeds; hydrated the same
   way. *(M)*
-- **PP-C2 "Write about this".** On a selection or a set: creates a page with
-  the embed at the top and a heading per place, each heading anchored to its
-  county, and opens it in the editor. Nothing is stored on the set: the page
-  embeds the selection, and that embed is the attachment. Running it again
-  makes another page; a set may have many and a page may embed selections
-  from several sets. *(S)*
+- **PP-C2 "Write about this".** One action whose subject is whatever is
+  selected where it is pressed:
+  - on **one county** (rail, drawer, a row): a page about that county — its
+    heading anchored to the county, the set's numbers for it embedded when it
+    was opened from a set;
+  - on **a selection, or the counties ticked** in the Places list or the
+    Compare table: a page with that selection (or a new selection of just the
+    ticked ones) embedded at the top and a heading per place.
+  It opens the editor. Nothing is stored on the set: the page's embeds are
+  the attachment, so running it again makes another page and a page may draw
+  on several sets. *(M)*
 - **PP-C2b Embed a set.** ` ```set:<slug>``` ` renders a set as a card — its
   title, what it answers, its layers and its selections, "Open set →" — so a
   page can attach to a set without embedding one particular selection.
@@ -252,12 +270,11 @@ three; D3 is deliberately a stub. E is a principle with one stub ticket.
 
 ## Open questions
 
-1. PP-B4 and PP-B5 mount the comparison in two more places. Does `/compare`
-   stay as a standalone page for links and saved comparisons, or redirect
-   into a set once every comparison has one?
-2. A comparison is capped at 12 counties and 12 layers; a selection is not.
-   When a selection is larger, does Compare take the first 12 by rank, or ask?
-3. PP-C2 "Write about this" on a set with several selections: one page with
-   every selection, or ask which?
-4. The place report's own spec (after PP-D3): in place inside the set, or
-   still its own page?
+1. How does a standalone comparison come to belong to a set? Candidates: a
+   comparison opened without one offers "Keep these as a selection in <current
+   set>"; or `/compare` redirects into the current set once the reader has
+   one. Nick, second pass: some relationship eventually, shape not yet clear.
+   Nothing in phases A–C depends on the answer.
+2. The place report after the PP-D3 stub: in place inside the set, or still
+   its own page? (Asked in the first pass; the answer given was about Compare,
+   so this one is still open.)
