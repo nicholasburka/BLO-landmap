@@ -35,6 +35,7 @@ import apiTokensRouter from './routes/apiTokens.js'
 import mcpRouter from './routes/mcp.js'
 import oauthRouter from './routes/oauth.js'
 import { authMiddleware } from './middleware/auth.js'
+import listingsRouter from './routes/listings.js'
 import { isAllowedOrigin } from './middleware/origins.js'
 import { requireInternalUser, attachInternalUser } from './middleware/requireInternalUser.js'
 import { queryRateLimit } from './middleware/rateLimit.js'
@@ -250,6 +251,10 @@ export function createApp(): express.Express {
   // `attachInternalUser` before the budget gate: a logged-in user on the
   // public map is exempt from the daily caps, and the gate can only know
   // that once the session has been read (2026-12-08).
+  // Land listings for the public map: the RentCast key stays on this side.
+  // Carries its own Bearer gate and limiter, so it sits ahead of the chat's.
+  app.use(listingsRouter)
+
   app.use(authMiddleware, queryRateLimit, attachInternalUser, dailyBudgetMiddleware, chatRouter)
 
   // Terminal error handler: malformed JSON, CORS rejections, anything thrown.

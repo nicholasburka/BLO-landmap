@@ -64,6 +64,7 @@ const PUBLIC = new Set([
  *  cookie. Anonymously they 401 like everything else; in the CSRF sweep a
  *  session cookie alone must still not open them, so they expect 401 there. */
 const BEARER_GATED = new Set([
+  'GET /api/listings',
   'POST /api/chat',
   // The MCP endpoint (P5-50) is reached by desktop apps and scripts holding a
   // personal API token, never by a browser holding a cookie — so there is no

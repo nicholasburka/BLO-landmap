@@ -3,7 +3,6 @@ export const DEV_MODE_DEMOGRAPHICS_ONLY = false
 export const DEBUG = import.meta.env.DEV // console logs in dev builds only
 
 // API Configuration
-export const RENTCAST_API_KEY = import.meta.env.VITE_RENTCAST_API_KEY || ''
 export const MAPBOX_ACCESS_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN
 
 // Data file paths
@@ -22,15 +21,6 @@ export const MAP_CONFIG = {
   // not an oceans-and-Greenland world view.
   DEFAULT_ZOOM: 3.5,
   GEOCODER_COUNTRIES: 'us',
-} as const
-
-// Property search configuration
-export const PROPERTY_SEARCH = {
-  BASE_URL: 'https://api.rentcast.io/v1/listings/sale',
-  PROPERTY_TYPE: 'Land',
-  STATUS: 'Active',
-  LIMIT: 60,
-  SEARCH_RADIUS: 100, // miles
 } as const
 
 // Debug logging helper
