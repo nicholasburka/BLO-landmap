@@ -62,25 +62,20 @@ npm run library -- push --dir /path/to/staged/tree
 
 ## 4. Deploying
 
-The frontend deploys itself: Netlify builds from `main`, so a push is a
-deploy. **The API does not.** It only moves when somebody runs, from `server/`:
+Both halves deploy themselves on a push to `main`: Netlify builds the
+frontend, and since 2026-12-25 Railway builds the API from `server/` (the
+`blo-map-api` service is connected to this repository). The API is down for
+about three minutes on each deploy while the new container syncs the bucket
+mirror — see `docs/DATA-AND-DEPLOY.md`, "merge → reindex".
+
+The manual upload is still there for a hotfix that is not on `main`, from
+`server/`:
 
 ```bash
 railway login          # once per machine, opens a browser
 railway link           # once per checkout: pick the BLO map API service
 railway up             # from server/, deploys the API
 ```
-
-`railway up` is the command that has been owed at the end of most data and
-server work in this project. Nothing on the server side — new routes, chat
-tools, prompt changes, layer-manifest parsing — is live until it runs. The
-client half of the same commit is already live, which is why a page can call
-a route that 404s for a few hours.
-
-As of 2026-12-21 the API is behind `main`. Waiting on the next `railway up`:
-the working-set lifecycle and profile routes, the hold-as-dataset route, the
-chat's add/remove/publish/list tools, topics on layers, and the daily budget
-changes.
 
 ## 5. First hour on a new machine
 
@@ -103,7 +98,7 @@ production — a push is a production data change), `RUN-LOCAL.md`, and
 - **One bucket.** Local and production read and write the same storage. Run
   `npm run library -- status` and read the "Changed" list line by line before
   any push.
-- **`railway up` is manual and easy to forget.** See §4.
+- **A merge to `main` redeploys the API, with a few minutes' gap.** See §4.
 - **The layer manifest takes ~18 s on a cold call**, so a freshly started
   stack shows an empty-looking Layers list for a moment. Wait before judging
   anything layer-dependent, in a browser or in a test.
