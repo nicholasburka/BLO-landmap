@@ -62,6 +62,9 @@ import type { CountyValueRow } from './publicLayers'
 // started on. `MapFocus` is the deep link's own shape, so a set remembers the
 // same thing a `?focus=` link does.
 import type { MapFocus } from './mapDeepLinks'
+// Type only — PP-A1's places. `selections.ts` ships in the public map's
+// bundle and this file does not, so the arrow only ever points this way.
+import type { Selection } from './selections'
 
 /** One saved view of a set, as the set's own row lists it. */
 export interface WorkingSetView {
@@ -135,6 +138,8 @@ export interface WorkingSetDetail extends WorkingSetSummary {
   members: WorkingSetMember[]
   /** P11-1. Absent on a set that has never been framed. */
   framing?: SetFraming
+  /** PP-A1: the set's named lists of places. Absent when it has none. */
+  selections?: Selection[]
   /**
    * Slugs the set names that the library no longer has.
    *
@@ -201,7 +206,7 @@ export interface CreatedWorkingSet {
 }
 
 export async function createWorkingSet(
-  input: { name: string; whatItAnswers?: string } & WorkingSetFields,
+  input: { name: string; whatItAnswers?: string; selectionsFrom?: string } & WorkingSetFields,
 ): Promise<CreatedWorkingSet> {
   const res = await internalFetch('/api/working-sets', {
     method: 'POST',
@@ -1557,12 +1562,15 @@ export function forkPurpose(name: string): string {
 /**
  * Copy a published set as a new draft of your own.
  *
- * The same datasets, the same layers and the same anchor — not the derived
- * columns, which are measurements of a moment and would arrive stale and
- * unexplained. It is a draft because everything made here is (DP-B1).
+ * The same datasets, the same layers, the same anchor and the same places —
+ * not the derived columns, which are measurements of a moment and would arrive
+ * stale and unexplained. The places are named by parent rather than sent: a
+ * list row does not carry them, and the server copies them in the one write
+ * (PP-A1). It is a draft because everything made here is (DP-B1).
  */
 export async function forkWorkingSet(row: WorkingSetRow): Promise<{ slug: string; name: string }> {
   return createWorkingSet({
+    selectionsFrom: row.slug,
     name: `${row.name} (fork)`,
     purpose: forkPurpose(row.name),
     datasets: [...row.datasets],

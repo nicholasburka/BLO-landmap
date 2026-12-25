@@ -91,6 +91,45 @@ export const WORKING_SET_DATASETS_MAX = 100
 export const WORKING_SET_LAYERS_MAX = 50
 export const WORKING_SET_PURPOSE_MAX = 500
 
+// --- Selections (PP-A1): the shape and its caps --------------------------------
+
+/** How many selections a set may hold. The first interface makes one; the
+ *  stored shape is a list so a second is never a migration. */
+export const SELECTIONS_MAX = 20
+/** How many places one selection may hold. A third of the country's counties
+ *  is a filter, not a selection — and a list this long still fits in a row. */
+export const SELECTION_PLACES_MAX = 1000
+export const SELECTION_NAME_MAX = 80
+/** The largest `rule` read back, as JSON. Phase B writes them; a map state is
+ *  a few hundred bytes, so this only ever stops a runaway document. */
+export const SELECTION_RULE_MAX_BYTES = 16 * 1024
+/** The selection every "Add to Places" control writes to, made on first use. */
+export const DEFAULT_SELECTION_ID = 'places'
+export const DEFAULT_SELECTION_NAME = 'Places'
+
+const SELECTION_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/
+const GEOID_RE = /^\d{5}$/
+
+/**
+ * A named, ordered list of places on a set (PP-A1).
+ *
+ * As private as its set and no more: it has no owner and no standing of its
+ * own. It carries no prose either — words about a place live on a page.
+ */
+export interface Selection {
+  id: string
+  name: string
+  /** 5-digit county GEOIDs, in rank order, each once. */
+  places: string[]
+  /** Does it follow its rule, or keep the places it was saved with? Always
+   *  false until Phase B writes rules. */
+  live: boolean
+  /** When the selection last changed. '' when a stored one does not say. */
+  savedAt: string
+  /** Phase B's: the map state the places came from. Preserved, never read. */
+  rule?: Record<string, unknown>
+}
+
 /** The kinds that can be a member: the two things with rows in them. A
  *  document, a note or a page is not a dataset and must not be filed as one. */
 export const MEMBER_KINDS = ['dataset', 'source'] as const
@@ -166,6 +205,11 @@ export interface WorkingSetDoc {
    * validates.
    */
   framing?: Record<string, unknown>
+  /**
+   * PP-A1: WHERE the set is about, beside `datasets` and `layers` saying what.
+   * Absent when there are none, which is every set written before this.
+   */
+  selections?: Selection[]
   savedBy: string
   savedById: number | null
   savedAt: string
@@ -192,6 +236,35 @@ function strings(value: unknown, max: number): string[] {
   return out
 }
 
+/** Distinct GEOIDs in the order given; anything else is dropped. */
+function geoIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [...new Set(value.filter((v): v is string => typeof v === 'string' && GEOID_RE.test(v)))]
+}
+
+/** The stored selections, tolerantly: an entry with no usable id, or one that
+ *  repeats an id, is dropped; everything else degrades field by field. */
+function readSelections(value: unknown): Selection[] {
+  if (!Array.isArray(value)) return []
+  const out: Selection[] = []
+  for (const item of value) {
+    if (out.length >= SELECTIONS_MAX) break
+    if (!isPlainObject(item)) continue
+    const { id, name, rule } = item
+    if (!isSelectionId(id) || out.some(s => s.id === id)) continue
+    const keepsRule = isPlainObject(rule) && Buffer.byteLength(JSON.stringify(rule)) <= SELECTION_RULE_MAX_BYTES
+    out.push({
+      id,
+      name: (typeof name === 'string' ? name.trim().slice(0, SELECTION_NAME_MAX) : '') || DEFAULT_SELECTION_NAME,
+      places: geoIds(item.places).slice(0, SELECTION_PLACES_MAX),
+      live: item.live === true,
+      savedAt: typeof item.savedAt === 'string' ? item.savedAt : '',
+      ...(keepsRule ? { rule } : {}),
+    })
+  }
+  return out
+}
+
 /** The anchor is a member by definition: a manifest that dropped it out of the
  *  list (hand-edited, hand-pushed) gets it put back rather than anchoring a set
  *  on something it does not contain. */
@@ -211,6 +284,7 @@ function withAnchor(datasets: string[], sites: string | null): string[] {
  */
 export function readWorkingSet(meta: Record<string, unknown>, slug: string): WorkingSetDoc {
   const sites = typeof meta.sites === 'string' && meta.sites.trim() ? meta.sites.trim() : null
+  const selections = readSelections(meta.selections)
   return {
     title: typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : slug,
     purpose: typeof meta.purpose === 'string' ? meta.purpose.trim().slice(0, WORKING_SET_PURPOSE_MAX) : '',
@@ -229,6 +303,7 @@ export function readWorkingSet(meta: Record<string, unknown>, slug: string): Wor
     sites,
     ...(Array.isArray(meta.derived) ? { derived: meta.derived } : {}),
     ...(isPlainObject(meta.framing) ? { framing: meta.framing } : {}),
+    ...(selections.length ? { selections } : {}),
     savedBy: typeof meta.savedBy === 'string' ? meta.savedBy : '',
     savedById: typeof meta.savedById === 'number' ? meta.savedById : null,
     savedAt: typeof meta.savedAt === 'string' ? meta.savedAt : '',
@@ -283,11 +358,152 @@ export function workingSetManifest(doc: WorkingSetDoc): Record<string, unknown> 
     sites: doc.sites,
     ...(doc.derived !== undefined ? { derived: doc.derived } : {}),
     ...(doc.framing !== undefined ? { framing: doc.framing } : {}),
+    // PP-A1: an empty list is written as no key at all, so a set whose last
+    // selection was removed is the document it was before it had one.
+    ...(doc.selections?.length ? { selections: doc.selections } : {}),
     savedBy: doc.savedBy,
     savedById: doc.savedById,
     savedAt: doc.savedAt,
     ...(doc.fromView ? { fromView: doc.fromView } : {}),
   }
+}
+
+// --- Selections (PP-A1): the edits ---------------------------------------------
+//
+// Pure, and the one place an edit to a selection is validated. Each takes the
+// set's current list and answers with the next one, or with a sentence. The
+// request body is taken as `unknown` so no caller can skip a check.
+
+export function isSelectionId(value: unknown): value is string {
+  return typeof value === 'string' && SELECTION_ID_RE.test(value)
+}
+
+export type SelectionEdit =
+  /** `missing` is the 404 among the refusals; every other one is a 400. */
+  | { error: string; missing?: true }
+  | {
+      error?: undefined
+      selections: Selection[]
+      selection: Selection
+      created: boolean
+      /** False when the edit asked for what is already so: nothing to write. */
+      changed: boolean
+    }
+
+function noSelection(id: string): { error: string; missing: true } {
+  return { error: `This set has no selection called “${id}”.`, missing: true }
+}
+
+/** A list of places as a request sends it: refused, where a stored one is
+ *  trimmed, because here somebody can still act on the sentence. */
+function askedPlaces(value: unknown, field: string): { error: string } | { places: string[] } {
+  if (!Array.isArray(value)) return { error: `${field} must be a list of 5-digit county GEOIDs.` }
+  const bad = value.find(v => typeof v !== 'string' || !GEOID_RE.test(v))
+  if (bad !== undefined) {
+    return { error: `${field}: that is not a 5-digit county GEOID: ${String(JSON.stringify(bad)).slice(0, 40)}` }
+  }
+  const places = [...new Set(value as string[])]
+  return places.length > SELECTION_PLACES_MAX ? { error: TOO_MANY_PLACES } : { places }
+}
+
+const TOO_MANY_PLACES = `A selection holds at most ${SELECTION_PLACES_MAX} places.`
+
+/** Put an edited selection back in its own position, or on the end. */
+function withSelection(existing: readonly Selection[], next: Selection): SelectionEdit {
+  const at = existing.findIndex(s => s.id === next.id)
+  if (at < 0) {
+    if (existing.length >= SELECTIONS_MAX) return { error: `A set holds at most ${SELECTIONS_MAX} selections.` }
+    return { selections: [...existing, next], selection: next, created: true, changed: true }
+  }
+  const before = existing[at]!
+  const samePlaces = before.places.length === next.places.length && before.places.every((p, i) => p === next.places[i])
+  if (samePlaces && before.name === next.name) {
+    return { selections: [...existing], selection: before, created: false, changed: false }
+  }
+  // Places chosen by hand are no longer the ones a rule gives, so the
+  // selection stops following it. The rule stays: it is how the list began.
+  const selection = samePlaces ? { ...next, live: before.live } : { ...next, live: false }
+  return {
+    selections: existing.map((s, i) => (i === at ? selection : s)),
+    selection,
+    created: false,
+    changed: true,
+  }
+}
+
+/** Create a selection, or replace the fields the body names. */
+export function putSelection(
+  existing: readonly Selection[],
+  id: string,
+  body: { name?: unknown; places?: unknown },
+  now: string,
+): SelectionEdit {
+  if (!isSelectionId(id)) return { error: `That is not a selection id: ${id}` }
+  const before = existing.find(s => s.id === id)
+  let name = before?.name ?? DEFAULT_SELECTION_NAME
+  if (body.name !== undefined && body.name !== null) {
+    name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) return { error: 'A selection needs a name.' }
+    if (name.length > SELECTION_NAME_MAX) return { error: `A name is at most ${SELECTION_NAME_MAX} characters.` }
+  }
+  let places = before?.places ?? []
+  if (body.places !== undefined && body.places !== null) {
+    const asked = askedPlaces(body.places, 'places')
+    if ('error' in asked) return asked
+    places = asked.places
+  }
+  return withSelection(existing, { live: false, ...before, id, name, places, savedAt: now })
+}
+
+/**
+ * Change a selection's places by difference: remove, then add, then reorder.
+ *
+ * By difference so that two tabs adding different counties both land. For the
+ * same reason `order` never drops anything: a place it does not name keeps
+ * its place after the ones it does, and one the selection does not hold is
+ * ignored — either is somebody else's edit the caller had not seen.
+ */
+export function patchSelection(
+  existing: readonly Selection[],
+  id: string,
+  body: { add?: unknown; remove?: unknown; order?: unknown },
+  now: string,
+): SelectionEdit {
+  if (!isSelectionId(id)) return { error: `That is not a selection id: ${id}` }
+  const before = existing.find(s => s.id === id)
+  if (!before && id !== DEFAULT_SELECTION_ID) return noSelection(id)
+
+  const asked: Partial<Record<'add' | 'remove' | 'order', string[]>> = {}
+  for (const field of ['add', 'remove', 'order'] as const) {
+    if (body[field] === undefined || body[field] === null) continue
+    const list = askedPlaces(body[field], field)
+    if ('error' in list) return list
+    asked[field] = list.places
+  }
+  if (!asked.add && !asked.remove && !asked.order) {
+    return { error: 'Say which places to add, remove or reorder.' }
+  }
+
+  const removed = new Set(asked.remove)
+  const held = new Set((before?.places ?? []).filter(p => !removed.has(p)))
+  for (const place of asked.add ?? []) held.add(place)
+  const first = (asked.order ?? []).filter(p => held.has(p))
+  const places = [...new Set([...first, ...held])]
+  if (places.length > SELECTION_PLACES_MAX) return { error: TOO_MANY_PLACES }
+  return withSelection(existing, {
+    live: false,
+    name: DEFAULT_SELECTION_NAME,
+    ...before,
+    id,
+    places,
+    savedAt: now,
+  })
+}
+
+export function removeSelection(existing: readonly Selection[], id: string): SelectionEdit {
+  const selection = existing.find(s => s.id === id)
+  if (!selection) return noSelection(id)
+  return { selections: existing.filter(s => s.id !== id), selection, created: false, changed: true }
 }
 
 /** The set's own directory in the bucket. P7-5's derived columns land under

@@ -7,6 +7,7 @@ import {
   archiveWorkingSet,
   createWorkingSet,
   deleteDraft,
+  editSelections,
   getWorkingSet,
   listWorkingSets,
   publishWorkingSet,
@@ -31,6 +32,11 @@ import {
   WORKING_SET_STATUSES,
   describeWorkingSet,
   isWorkingSetStatus,
+  patchSelection,
+  putSelection,
+  removeSelection,
+  type Selection,
+  type SelectionEdit,
 } from '../services/workingSetMeta.js'
 import { parseFraming } from '../services/mapState.js'
 import {
@@ -399,6 +405,9 @@ router.get('/api/working-sets/:slug', async (req, res) => {
       // P11-1: the detail carries the framing; the LIST does not, for the
       // reason `derivedCount` is a count — /analysis draws no maps.
       ...(set.framing ? { framing: set.framing } : {}),
+      // PP-A1: the places, to whoever may read the set. Absent when it has
+      // none, and off the list for the same reason the framing is.
+      ...(set.selections ? { selections: set.selections } : {}),
       // DP-B1: the share link, to whoever may hand it out. Only on a draft
       // (a published set needs no secret) and only to its owner or an admin —
       // a reader who arrived ON the link already has it, so echoing it to
@@ -854,6 +863,68 @@ router.delete('/api/working-sets/:slug/columns/:id', async (req, res) => {
   }
 })
 
+/**
+ * A set's selections (PP-A1): save one, change its places, remove it.
+ *
+ * As private as the set and governed by nothing else: `readScope` is the same
+ * test every other write to a set passes, so whoever may edit the set may edit
+ * these, and a draft that is not the caller's reads as missing.
+ *
+ * What may go in one is decided in `workingSetMeta.ts`, all of it. An edit
+ * that changes nothing answers normally and is neither written nor audited.
+ */
+async function sendSelectionEdit(
+  req: any,
+  res: any,
+  action: 'save' | 'patch' | 'remove',
+  edit: (selections: readonly Selection[]) => SelectionEdit,
+): Promise<void> {
+  if (unavailable(res)) return
+  try {
+    const { slug, id } = req.params
+    const done = await editSelections(slug, readScope(req, res), edit)
+    if (!done) return notFoundSet(res, slug)
+    const result = done.edit
+    if (result.error !== undefined) {
+      res.status(result.missing ? 404 : 400).json({ error: result.error })
+      return
+    }
+    if (result.changed) {
+      const user = res.locals.internalUser
+      void writeAudit({
+        userId: user?.id ?? null,
+        actor: user?.username ?? 'unknown',
+        action: `workingset.selection.${action}`,
+        target: done.slug,
+        // Counted, not listed: which counties somebody is weighing belongs to
+        // the set's readers, and the log's readers are not the same people.
+        detail: { selection: id, ...(action === 'remove' ? {} : { places: result.selection.places.length }) },
+      })
+    }
+    if (action === 'remove') res.json({ slug: done.slug, removed: id })
+    else res.status(result.created ? 201 : 200).json({ slug: done.slug, selection: result.selection })
+  } catch (err: any) {
+    console.error(`[working-sets] ${action} selection failed:`, err?.message || err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+}
+
+router.put('/api/working-sets/:slug/selections/:id', (req, res) =>
+  sendSelectionEdit(req, res, 'save', held =>
+    putSelection(held, req.params.id, req.body ?? {}, new Date().toISOString()),
+  ),
+)
+
+router.patch('/api/working-sets/:slug/selections/:id', (req, res) =>
+  sendSelectionEdit(req, res, 'patch', held =>
+    patchSelection(held, req.params.id, req.body ?? {}, new Date().toISOString()),
+  ),
+)
+
+router.delete('/api/working-sets/:slug/selections/:id', (req, res) =>
+  sendSelectionEdit(req, res, 'remove', held => removeSelection(held, req.params.id)),
+)
+
 router.post('/api/working-sets', async (req, res) => {
   if (unavailable(res)) return
   try {
@@ -872,10 +943,20 @@ router.post('/api/working-sets', async (req, res) => {
       res.status(400).json({ error: fields.error })
       return
     }
+    // PP-A1: a fork takes its parent's places with it. Named by slug and
+    // copied here rather than sent, so it is one write and a caller can only
+    // copy from a set they can read.
+    let selections: Selection[] | undefined
+    if (typeof body.selectionsFrom === 'string' && body.selectionsFrom) {
+      const parent = await scopedSet(req, res, body.selectionsFrom)
+      if (!parent) return
+      selections = parent.selections
+    }
     const user = res.locals.internalUser
     const made = await createWorkingSet({
       name,
       ...fields,
+      ...(selections ? { selections } : {}),
       ...(typeof body.whatItAnswers === 'string' ? { whatItAnswers: body.whatItAnswers } : {}),
       savedBy: user?.username ?? 'unknown',
       savedById: user?.id ?? null,
