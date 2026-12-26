@@ -68,3 +68,14 @@ export function pointLayerNamesOf(
     .map(id => definitions.find(l => l.id === id)?.name)
     .filter((name): name is string => !!name)
 }
+
+/**
+ * Several scored layers as one title: "Fixed broadband + Fiber availability",
+ * and past two, "… + 3 more". A trailing "(FCC BDC)" is the catalog talking and
+ * goes, unless it is all that tells two of them apart.
+ */
+export function scoredTitle(names: string[]): string {
+  const short = names.map(name => name.replace(/\s*\([^)]*\)\s*$/, '') || name)
+  const [first, second, ...rest] = new Set(short).size === names.length ? short : names
+  return [first, second, ...(rest.length ? [`${rest.length} more`] : [])].filter(Boolean).join(' + ')
+}

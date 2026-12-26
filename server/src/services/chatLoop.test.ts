@@ -2590,6 +2590,15 @@ describe('the prompt follows the conversation (RF-4)', () => {
     }
   })
 
+  it('gives the reader’s words for a set, an index and marked places, and leaves ids alone', () => {
+    for (const prompt of prompts) {
+      const rule = bullet(prompt, 'Readers call a working set a “set”')
+      expect(rule).toMatch(/an “index”/)
+      expect(rule).toMatch(/“marked places”/)
+      expect(rule).toMatch(/leave tool names and ids exactly as they are/)
+    }
+  })
+
   it('carries the held-layer list when it is given one, before the situation, and says ids come from it', () => {
     const layers = '\n## Internal data layers (available in this session only)\n- **Broadband** (id: `internal-broadband-county`)'
     const prompt = buildChatSystemPrompt(null, { layers, situation: '## What is on their screen' })

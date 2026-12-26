@@ -7,8 +7,10 @@
   >
     <header class="pane-head">
       <div class="pane-names">
-        <h2 class="pane-title" :data-testid="`${testid}-layer`">{{ headerTitle }}</h2>
-        <p v-if="note" class="pane-note" :data-testid="`${testid}-note`">{{ note }}</p>
+        <h2 class="pane-title" :title="headerTitle" :data-testid="`${testid}-layer`">{{ headerTitle }}</h2>
+        <!-- `note` as a slot, for a host whose line has a control in it. -->
+        <div v-if="$slots.note" class="pane-note"><slot name="note" /></div>
+        <p v-else-if="note" class="pane-note" :data-testid="`${testid}-note`">{{ note }}</p>
       </div>
       <!-- DW-4: the address box every pane can now mount, beside Expand
            rather than under the Lens — the public map keeps its own place
@@ -23,6 +25,10 @@
         @found="onAddressFound"
         @cleared="search.clear"
       />
+      <!-- What a host has to say about the county just pressed. In the header
+           because it is the one part of the pane that is on screen whenever
+           the map is, expanded or not. -->
+      <div v-if="$slots.county" class="pane-county"><slot name="county" /></div>
       <!-- MW-1: expanding is the map getting the room to be worked in, and
            minimizing is the way back to the page — so they are one control in
            two states rather than two buttons, and both are a Show in P9-13's
@@ -59,6 +65,7 @@
         :fit="effectiveFit"
         :focus="focus"
         :focus-geo-id="focusGeoId"
+        :outlined="outlined"
         @ready="onReady"
         @county-click="onCountyClick"
         @counties-ready="emit('counties-ready')"
@@ -219,6 +226,8 @@ const props = withDefaults(
      * its own (see `CountyRail.placeHref`).
      */
     placeHref?: (geoId: string) => string
+    /** Counties to outline on the map: a set's marked places. */
+    outlined?: readonly string[]
   }>(),
   {
     data: undefined,
@@ -234,6 +243,7 @@ const props = withDefaults(
     addressSearch: false,
     countyRail: false,
     placeHref: undefined,
+    outlined: () => [],
   },
 )
 
@@ -468,9 +478,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 }
 
 .pane-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--blo-stone, #6b6560);
+}
+
+.pane-county {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: 13px;
 }
 
 .pane-close {

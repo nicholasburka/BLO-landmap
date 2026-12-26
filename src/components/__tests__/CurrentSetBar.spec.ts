@@ -283,3 +283,47 @@ describe('who sees it', () => {
     expect(w.find('[data-testid="current-set-bar-none"]').exists()).toBe(false)
   })
 })
+
+describe('compact, over a map', () => {
+  beforeEach(() => {
+    mockedPrefs.mockResolvedValue({ currentSet: 'infrastructure-access' })
+    mockedRows.mockResolvedValue([row()])
+  })
+  const has = (w: Awaited<ReturnType<typeof bar>>, id: string) => w.find(`[data-testid="current-set-bar-${id}"]`).exists()
+
+  it('says the set and the way to it, and keeps the rest behind one press', async () => {
+    const w = await bar({ compact: true })
+    expect(w.get('[data-testid="current-set-bar-working"]').text()).toContain('Working in Infrastructure access')
+    expect(w.get('[data-testid="current-set-bar-open"]').attributes('href')).toBe('/sets/infrastructure-access')
+    for (const id of ['why', 'change', 'done', 'holds', 'pill']) expect(has(w, id)).toBe(false)
+    // What was left out is on the name.
+    expect(w.get('.csb-compact-name').attributes('title')).toBe(
+      'Infrastructure access · Draft · 6 datasets · 7 layers. Anything you add goes into this set.',
+    )
+
+    const more = w.get('[data-testid="current-set-bar-more"]')
+    expect(more.attributes('aria-label')).toBe('Change or leave this set')
+    await more.trigger('click')
+    expect(more.attributes('aria-expanded')).toBe('true')
+    expect(w.get('[data-testid="current-set-bar-why"]').text()).toBe('Anything you add goes into this set.')
+    await w.get('[data-testid="current-set-bar-change"]').trigger('click')
+    expect(has(w, 'picker')).toBe(true)
+    // The picker goes with the menu it was opened from.
+    await more.trigger('click')
+    expect(has(w, 'picker')).toBe(false)
+  })
+
+  it('leaves the set from the menu', async () => {
+    const w = await bar({ compact: true })
+    await w.get('[data-testid="current-set-bar-more"]').trigger('click')
+    await w.get('[data-testid="current-set-bar-done"]').trigger('click')
+    await flushPromises()
+    expect(mockedClear).toHaveBeenCalled()
+    expect(has(w, 'none')).toBe(true)
+  })
+
+  it('draws nothing for a visitor', async () => {
+    userRef.value = null
+    expect((await bar({ compact: true })).find('.current-set-bar').exists()).toBe(false)
+  })
+})

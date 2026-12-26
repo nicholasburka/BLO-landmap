@@ -953,6 +953,37 @@ describe('a composite index on the map interface', () => {
     expect(map.get('[data-testid="derived-range"]').text()).toBe('38.0 to 71.4 across 2 counties')
   })
 
+  it('titles the map with the index only while the map is that index', async () => {
+    const title = (w: VueWrapper) => w.get('[data-testid="set-map-pane-layer"]').text()
+    const framing = (weight: number) => ({
+      framing: {
+        layers: [
+          { layerId: 'internal-sites', weight, direction: 'higher_better' },
+          { layerId: 'pct_Black', weight: 4, direction: 'higher_better' },
+        ],
+        filters: [], limit: null, regionStates: [], viewport: null,
+      },
+    }) as never
+    const terms = [
+      { layer: 'internal-sites', weight: 6, direction: 'higher_better' as const },
+      { layer: 'pct_Black', weight: 4, direction: 'higher_better' as const },
+    ]
+    mockedColumns.mockResolvedValue(columnsBody({ columns: [{ ...INDEX, rerun: { type: 'composite', terms } }] }))
+
+    mockedSet.mockResolvedValue(detail(framing(6)))
+    const same = await mountAt(mapView())
+    await settleMap()
+    expect(title(same)).toBe('Political efficacy')
+    same.unmount()
+
+    // Other weights are another score, so the layers are what can be said.
+    mockedSet.mockResolvedValue(detail(framing(1)))
+    const other = await mountAt(mapView())
+    await settleMap()
+    expect(title(other)).toBe('Percent Black + Sites by county')
+    other.unmount()
+  })
+
   it('offers to draw itself, and draws INSTEAD of the set’s layers', async () => {
     const w = await mountAt(mapView())
     await settleMap()
@@ -2433,7 +2464,11 @@ describe('the Marked places tab (PP-A4)', () => {
 
     await switchTo(w, 'map')
     expect(paneOnly(w)).toEqual(['28033'])
-    expect(w.findComponent(MapPane).props('note')).toBe('Only the marked place')
+    const pane = w.findComponent(MapPane)
+    expect(pane.get('[data-testid="places-filter-note"]').text()).toBe('Only the marked place')
+    // Framed clear of the layer list, and never so close that one county is all there is.
+    expect(pane.props('fit')).toMatchObject({ geoIds: ['28033'], maxZoom: 7 })
+    expect((pane.props('fit') as any).padding.left).toBeGreaterThan(288)
 
     await w.get('[data-testid="places-filter-clear"]').trigger('click')
     await settleMap()
@@ -2447,6 +2482,56 @@ describe('the Marked places tab (PP-A4)', () => {
     await w.get('[data-testid="counties-places-only"]').setValue(false)
     expect(w.findAll('[data-testid="county-row"]').length).toBeGreaterThan(1)
     w.unmount()
+  })
+
+  it('outlines them on the map and says so, only when there are some', async () => {
+    const w = await mountAt(mapView())
+    await settleMap()
+    expect(w.findComponent(MapPane).props('outlined')).toEqual(['28033'])
+    expect(w.get('[data-testid="marked-key"]').text()).toBe('Outlined: marked places')
+    w.unmount()
+
+    mockedSet.mockResolvedValue(detail())
+    const bare = await mountAt(mapView())
+    await settleMap()
+    expect(bare.findComponent(MapPane).props('outlined')).toEqual([])
+    expect(bare.find('[data-testid="marked-key"]').exists()).toBe(false)
+    bare.unmount()
+  })
+
+  it('names and marks the county pressed in the map’s own header, once', async () => {
+    auth.internalUser.value = { username: 'maria', role: 'internal' } as never
+    const w = await mountAt(mapView())
+    await settleMap()
+    expect(w.find('[data-testid="map-clicked-county"]').exists()).toBe(false)
+    w.findComponent(MapPane).vm.$emit('county-click', '28033')
+    await flushPromises()
+    const head = w.get('.pane-head')
+    expect(head.get('[data-testid="map-clicked-county"]').text()).toMatch(/DeSoto County, MS|28033/)
+    expect(head.get('[data-testid="map-place-toggle"]').attributes('aria-pressed')).toBe('true')
+    expect(w.findAll('[data-testid="map-place-toggle"]')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('hands them to the full map to frame, on a window with no room for one', async () => {
+    stubViewportWidth(390)
+    const w = await mountAt(mapView())
+    await settleMap()
+    const link = w.get('[data-testid="map-too-narrow"] a')
+    expect(link.text()).toBe('Open it on the full map')
+    const query = new URLSearchParams(link.attributes('href')!.split('?')[1])
+    expect(query.get('set')).toBe('memphis-redevelopment')
+    expect(query.get('fit')).toBe('28033')
+    w.unmount()
+
+    // More than a link can name: framing some of them would hide the rest.
+    mockedSet.mockResolvedValue(
+      detail({ selections: [{ ...PLACES, places: Array.from({ length: 13 }, (_, i) => String(28001 + 2 * i)) }] }),
+    )
+    const many = await mountAt(mapView())
+    await settleMap()
+    expect(many.get('[data-testid="map-too-narrow"] a').attributes('href')).not.toContain('fit=')
+    many.unmount()
   })
 
   it('does not offer to hold a filtered table, since holding writes all of it', async () => {

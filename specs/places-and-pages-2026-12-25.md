@@ -293,9 +293,10 @@ first-time reader is likely to guess wrong.
 10. **"Add to shortlist" does not say it is this browser only**, or that
     choosing a set would share it.
 11. **"Mark this county" can fall below the fold** in the rail when many
-    layers are on.
+    layers are on. (On a set's own Map tab it is in the map's header now.)
 12. **Phones:** the set header fills the first screen; "Show on map" leads to
-    "There is not room for a map here"; the Undo bar can cover the drawer's
+    "There is not room for a map here", with a link to the full map that opens
+    on the set's layers and marked places; the Undo bar can cover the drawer's
     Previous/Next for a minute.
 13. **"Compare 3 marked places" in county details** leaves out the county
     being read.

@@ -60,7 +60,13 @@ import {
 } from "@/config/constants";
 import type { ContaminationData } from "@/types/mapTypes";
 import { LAYER_REGISTRY, type LayerDefinition } from "@/config/layerRegistry";
-import { addCountyOverlayLayers, HOVER_OUTLINE_LAYER } from "@/lib/countyOverlays";
+import {
+  addCountyOverlayLayers,
+  geoIdFilter,
+  HOVER_OUTLINE_LAYER,
+  MARKED_CASING_LAYER,
+  MARKED_OUTLINE_LAYER,
+} from "@/lib/countyOverlays";
 import { recordUrl, rowUrl, type MapFocus } from "@/lib/mapDeepLinks";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
 import type { EntityRef } from "@/lib/entityRail";
@@ -123,7 +129,8 @@ export interface MapFitRequest {
    */
   center?: [number, number];
   zoom?: number;
-  padding?: number;
+  /** One number, or a side at a time for a host with a panel over the map. */
+  padding?: number | { top: number; right: number; bottom: number; left: number };
   maxZoom?: number;
   duration?: number;
 }
@@ -167,8 +174,11 @@ const props = withDefaults(
      * ships with.
      */
     controlInset?: { right?: number; bottom?: number } | null;
+    /** Counties to draw a line around, whatever colour they are: a set's
+     *  marked places. The host decides whose, and says what the line means. */
+    outlined?: readonly string[];
   }>(),
-  { focusGeoId: null, focus: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false, controlInset: null },
+  { focusGeoId: null, focus: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false, controlInset: null, outlined: () => [] },
 );
 
 const emit = defineEmits<{
@@ -371,7 +381,7 @@ const zoomToGeoId = (geoId: string, opts?: { regional?: boolean }): boolean => {
  *  auto-fit and the `?fit=` deep link (P5-55). */
 const fitToGeoIds = (
   geoIds: string[],
-  opts: { padding?: number; maxZoom?: number; duration?: number } = {},
+  opts: Pick<MapFitRequest, "padding" | "maxZoom" | "duration"> = {},
 ): boolean => {
   if (!map.value || !countiesData.value || geoIds.length === 0) return false;
   const bounds = new mapboxgl.LngLatBounds();
@@ -747,7 +757,9 @@ const updateChoroplethColors = () => {
     // user asked for ("top 5") is visually prominent on the map.
     const topN = topNGeoIds.value;
     const dimActive = topN.size > 0;
-    const DIM_ALPHA = 0.35;
+    // A top-N is read against the rest, so the rest stays readable. A subset
+    // somebody chose IS the map, and the rest is only where it sits.
+    const DIM_ALPHA = props.query.only.value ? 0.1 : 0.35;
 
     expression = [
       "match",
@@ -1452,6 +1464,19 @@ const updateDiversityColors = () => {
 
   map.value.setPaintProperty("diversity-layer", "fill-color", expression);
 };
+
+// ========== the outlined counties ==========
+/** Gated on the layers being there, not on `isStyleLoaded()`, which is false
+ *  for a while after a map can be used. The load handler calls this too. */
+const updateOutlined = (): void => {
+  const ids = props.outlined;
+  for (const layer of [MARKED_CASING_LAYER, MARKED_OUTLINE_LAYER]) {
+    if (!map.value?.getLayer(layer)) return;
+    map.value.setFilter(layer, geoIdFilter(ids) as mapboxgl.FilterSpecification);
+    map.value.setLayoutProperty(layer, "visibility", ids.length ? "visible" : "none");
+  }
+};
+watch(() => props.outlined.join(), updateOutlined);
 
 // ========== recolour watchers ==========
 // Recolor choropleth when scoring query or filters change
@@ -2356,7 +2381,7 @@ const inspectCounty = (geoId: string): void => {
 /** Frame a box — what a `?fit=bbox:…` link and a point layer's extent use. */
 const fitToBbox = (
   bbox: [number, number, number, number],
-  opts: { padding?: number; maxZoom?: number; duration?: number } = {},
+  opts: Pick<MapFitRequest, "padding" | "maxZoom" | "duration"> = {},
 ): boolean => {
   if (!map.value) return false;
   map.value.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], {
@@ -2564,6 +2589,7 @@ onMounted(async () => {
     layersLoaded.value = true;
 
     addCountyOverlayLayers(map.value!);
+    updateOutlined();
 
     // Add diversity layer
     await addDiversityLayer(map.value!);

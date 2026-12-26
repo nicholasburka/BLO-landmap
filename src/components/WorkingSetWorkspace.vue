@@ -41,7 +41,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } f
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import MapPane from '@/components/MapPane.vue'
-import { MAX_ORIGIN_TITLE_LENGTH, type MapFocus } from '@/lib/mapDeepLinks'
+import { MAX_DEEP_LINK_FIT, MAX_ORIGIN_TITLE_LENGTH, type MapFocus } from '@/lib/mapDeepLinks'
+import type { MapFitRequest } from '@/components/MapCanvas.vue'
 import SetCountyTable, { type SetColumnControls } from '@/components/SetCountyTable.vue'
 import SetDatasetList from '@/components/SetDatasetList.vue'
 import SetLifecycleControls from '@/components/SetLifecycleControls.vue'
@@ -49,6 +50,7 @@ import SetLayerList from '@/components/SetLayerList.vue'
 import SetPlaces from '@/components/SetPlaces.vue'
 import PlaceToggle from '@/components/PlaceToggle.vue'
 import PlaceUndo from '@/components/PlaceUndo.vue'
+import MarkedKey from '@/components/MarkedKey.vue'
 import IndexCompareCard from '@/components/IndexCompareCard.vue'
 import LayerAnalysisCard from '@/components/LayerAnalysisCard.vue'
 import IndexWeightEditor from '@/components/IndexWeightEditor.vue'
@@ -965,6 +967,21 @@ const clickedGeoId = ref<string | null>(null)
  */
 const focusCounty = ref<string | null>(null)
 
+// The filter frames the places itself, so an earlier "Show on map" is done with.
+watch(onlyPlaces, on => {
+  if (on) focusCounty.value = null
+})
+
+/**
+ * What the map frames. The marked places, when they are the whole of it: clear
+ * of the layer list over the bottom-left corner, and never so close that one
+ * county fills the map with nothing around it to say where it is.
+ */
+const PLACES_FRAME = { padding: { top: 50, right: 70, bottom: 50, left: 320 }, maxZoom: 7 }
+const paneFit = computed<MapFitRequest | null>(() =>
+  placesFilter.value && !map.focus.value ? { geoIds: places.value, ...PLACES_FRAME } : map.fit.value,
+)
+
 /** DP-A4: which layer the free analyses should open on, set by "Look at a
  *  layer" on that layer's own column header. */
 const analysisFocus = ref('')
@@ -992,6 +1009,24 @@ const paneNote = computed(() => {
   const from = `${rows.toLocaleString()} ${rows === 1 ? 'row' : 'rows'}`
   const matched = total > rows ? ` of ${total.toLocaleString()} matching` : ''
   return `${counties} from ${from}${matched}`
+})
+
+/**
+ * The pane's title, when what is drawn IS one of the set's indexes: its name.
+ * Read off the query the map is scoring, so unticking a layer or moving a
+ * weight stops the claim. '' leaves the pane to name the layers.
+ */
+const paneTitle = computed(() => {
+  const drawn = map.state.query.scoring.value.map(term => ({
+    layer: term.layerId,
+    weight: term.weight,
+    direction: term.direction ?? 'higher_better',
+  }))
+  const index = columns.value.find(
+    column => column.rerun?.type === 'composite' && sameFormula(drawn, column.rerun.terms),
+  )
+  if (index) return index.label
+  return previewQuery.value && editingColumn.value ? `${editingColumn.value.label}, unsaved weights` : ''
 })
 
 /**
@@ -1312,6 +1347,9 @@ const fullMapHref = computed(() => {
   params.set('from', setWorkspaceHref(s.slug))
   const title = s.name.trim().slice(0, MAX_ORIGIN_TITLE_LENGTH)
   if (title) params.set('fromTitle', title)
+  // Its marked places are outlined there; frame them, when a link can name
+  // them all.
+  if (places.value.length && places.value.length <= MAX_DEEP_LINK_FIT) params.set('fit', places.value.join())
   return `/?${params.toString()}`
 })
 
@@ -1361,8 +1399,8 @@ async function undoUnmark(): Promise<void> {
     ?.focus({ preventScroll: true })
 }
 
-/** The county pressed on the map, by name: the one thing the readout below it
- *  never said, and what the control beside it marks. */
+/** The county pressed on the map, by name, for the line above the map that
+ *  marks it. */
 /** The lookup is a module cache that throws until it is filled. */
 const countyNames = ref(false)
 const clickedCounty = computed(() => {
@@ -1588,6 +1626,7 @@ onMounted(async () => {
 
       <!-- P11-4: tabs over one object, each a real query change, so
            Back walks them instead of leaving the set. -->
+      <div class="tab-row">
       <nav class="tab-bar strip" role="tablist" aria-label="Tabs" data-testid="interface-switch">
         <button
           v-for="tab in tabs"
@@ -1607,7 +1646,9 @@ onMounted(async () => {
            reader who has not been told it exists scrolls past a 560px canvas
            to find out. Five hidden features become five visible ones for the
            price of one line. Only what is actually here is listed, so this
-           can never offer something that is not below it. -->
+           can never offer something that is not below it.
+           Beside the tabs, not under them: a row of its own pushed the map
+           and everything on it further down the screen. -->
       <nav
         v-if="iface === 'map' && onThisPage.length"
         class="page-contents"
@@ -1624,6 +1665,7 @@ onMounted(async () => {
           @click.prevent="jumpTo(item.id)"
         >{{ item.name }}</a>
       </nav>
+      </div>
 
       <p v-if="set.missing.length" class="state-note warn" data-testid="workspace-missing">
         This set names {{ set.missing.length }}
@@ -1631,21 +1673,10 @@ onMounted(async () => {
         {{ set.missing.join(', ') }}.
       </p>
 
-      <!-- PP-A4: said on the tabs it narrows, with the way out, because the
-           control that did it is on another one. -->
-      <p
-        v-if="placesFilter && iface === 'map'"
-        class="state-note places-filter"
-        data-testid="places-filter-note"
-      >
-        Showing only {{ placesPhrase }}.
-        <button type="button" class="blo-act" data-testid="places-filter-clear" @click="onlyPlaces = false">
-          Show every county
-        </button>
-      </p>
-      <!-- Above the table it narrows, the switch itself: the one on the Marked
-           places tab acts here, and a reader here could not turn it on. -->
-      <p v-else-if="places.length && iface === 'counties'" class="state-note places-filter">
+      <!-- PP-A4: above the table it narrows, the switch itself: the one on the
+           Marked places tab acts here, and a reader here could not turn it on.
+           The map says it in the pane's own note. -->
+      <p v-if="places.length && iface === 'counties'" class="state-note places-filter">
         <label class="places-only">
           <input v-model="onlyPlaces" type="checkbox" data-testid="counties-places-only" />
           Only marked places
@@ -1669,9 +1700,9 @@ onMounted(async () => {
                the pane — so "there is not room for a map" could show on a
                desktop whenever the set named no layers. -->
           <template v-if="map.isOpen.value">
-            <!-- No `title`: MapPane falls back to the name of the layer it
-                 is drawing, which is the one thing on this page the heading
-                 does not already say. It used to be passed `set.name`, which
+            <!-- `title` only for an index of the set's: otherwise MapPane names
+                 the layers it is drawing, which is the one thing on this page
+                 the heading does not already say. It used to be passed `set.name`, which
                  after P11-2 was the third copy of that name on the page. -->
             <MapPane
               class="workspace-pane"
@@ -1679,11 +1710,13 @@ onMounted(async () => {
               :layers="map.state.layers"
               :query="map.state.query"
               :data="map.state.data"
-              :fit="map.fit.value"
+              :fit="paneFit"
               :focus="map.focus.value"
               :focus-geo-id="focusCounty"
               :expanded="map.expanded.value"
+              :title="paneTitle"
               :note="paneNote"
+              :outlined="places"
               :address-search="true"
               label="This set on the map"
               @close="show('counties')"
@@ -1696,7 +1729,18 @@ onMounted(async () => {
                    map keeps its Lens over the canvas. It used to sit below,
                    so changing what the map drew meant scrolling away from
                    the map. -->
+              <template v-if="placesFilter" #note>
+                <span data-testid="places-filter-note">{{ paneNote }}</span>
+                <button type="button" class="blo-act" data-testid="places-filter-clear" @click="onlyPlaces = false">
+                  Show every county
+                </button>
+              </template>
+              <template v-if="clickedCounty" #county>
+                <strong data-testid="map-clicked-county">{{ clickedCounty.name }}</strong>
+                <PlaceToggle :geo-id="clickedCounty.geoId" :name="clickedCounty.name" testid="map-place-toggle" />
+              </template>
               <template #overlay>
+                <MarkedKey v-if="places.length" class="map-key" />
                 <SetLayerList
                   v-if="setLayerIds.length"
                   :layers="map.state.layers"
@@ -1706,10 +1750,6 @@ onMounted(async () => {
                 />
               </template>
             </MapPane>
-            <p v-if="clickedCounty" class="map-county" data-testid="map-clicked-county">
-              <strong>{{ clickedCounty.name }}</strong>
-              <PlaceToggle :geo-id="clickedCounty.geoId" :name="clickedCounty.name" testid="map-place-toggle" />
-            </p>
             <!-- P9-2: once a set's layers actually draw (P9-1, P9-1b) the map
                  is two dense national networks and thousands of clustered
                  points with nothing to say what they are. This names them,
@@ -1775,7 +1815,7 @@ onMounted(async () => {
                link is still how this view is shared, and still works. -->
           <p v-else class="state-note" data-testid="map-too-narrow">
             There is not room for a map here.
-            <RouterLink :to="fullMapHref">Open it on the full map</RouterLink>.
+            <RouterLink :to="fullMapHref" class="blo-type-action">Open it on the full map</RouterLink>
             <!-- P9-10/P9-11: the layer list, the address search, the free
                  analyses and the comparison all live with the map and all
                  read the county data it loads, so they go when it goes. They
@@ -1991,6 +2031,7 @@ onMounted(async () => {
       <div
         v-if="(iface === 'counties' || iface === 'map') && mayEditPlaces && (placeRemoved || placesError)"
         class="places-said"
+        :class="{ 'places-said--over': map.expanded.value }"
       >
         <PlaceUndo v-if="placeRemoved" :name="placeRemoved.name" testid="places-removed" @undo="undoUnmark" />
         <span v-if="placesError" class="places-said-error" role="alert" data-testid="places-error">{{ placesError }}</span>
@@ -2085,7 +2126,15 @@ onMounted(async () => {
 .tab-bar {
   display: flex;
   gap: 4px;
-  margin: 18px 0 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tab-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 14px 0 8px;
   border-bottom: 1px solid var(--blo-cream-divider, #e0d9ca);
 }
 
@@ -2130,17 +2179,22 @@ onMounted(async () => {
   color: var(--blo-ink-soft, #5c564e);
 }
 
+/* Said to be links by more than the sentence they are in. */
 .state-note a {
-  color: inherit;
+  color: var(--blo-green-deep, #1f7a2e);
+  text-decoration: underline;
 }
 
-.map-county {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  margin: 10px 0 0;
-  font-size: 13px;
+.state-note a.blo-type-action {
+  text-decoration: none;
+}
+
+.map-key {
+  margin-bottom: 6px;
+  padding: 5px 10px;
+  background: var(--blo-cream, #f7f4ee);
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 6px;
 }
 
 .places-only {
@@ -2165,6 +2219,15 @@ onMounted(async () => {
   border: 1px solid var(--blo-cream-divider, #e0d9ca);
   border-radius: 8px;
   box-shadow: var(--blo-shadow-panel, 0 8px 24px rgba(17, 17, 17, 0.1));
+}
+
+/* The expanded map covers the page, and this with it (MapPane's z-index 40). */
+.places-said--over {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 41;
+  transform: translateX(-50%);
 }
 
 .places-said-error {
@@ -2237,7 +2300,7 @@ onMounted(async () => {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
-  margin: 10px 0 0;
+  flex: 0 0 auto;
   font-size: 12px;
 }
 
