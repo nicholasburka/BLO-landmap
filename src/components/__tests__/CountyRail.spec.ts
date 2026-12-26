@@ -454,3 +454,26 @@ describe('CountyRail — mounted inside a pane (DP-D3)', () => {
     w.unmount()
   })
 })
+
+describe('CountyRail — a land search that could not run', () => {
+  const LAND = { loading: false, attempted: true, resultCount: 0, results: [], selectedId: null }
+  const mountLand = (landSearch: Record<string, unknown>) =>
+    mount(CountyRail, {
+      props: { visible: true, mode: 'inspect' as const, countyName: 'Fulton County', stateName: 'Georgia', score: 3.9, scoreScale: 5 as const, stats: [], currentGeoId: '13121', landSearch } as never,
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+
+  it('says the listings are unavailable, not that there are none', () => {
+    const w = mountLand({ ...LAND, failed: true })
+    expect(w.get('[data-testid="rail-land-failed"]').text()).toContain('not available right now')
+    expect(w.text()).not.toContain('No listings nearby')
+    w.unmount()
+  })
+
+  it('still says "No listings nearby" when the search ran and found nothing', () => {
+    const w = mountLand(LAND)
+    expect(w.find('[data-testid="rail-land-failed"]').exists()).toBe(false)
+    expect(w.text()).toContain('No listings nearby')
+    w.unmount()
+  })
+})

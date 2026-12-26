@@ -503,6 +503,7 @@ const {
   downloadCSV,
   searchListings,
   clearSearch,
+  listingsFailed,
 } = usePropertyListings(map, geocoderRef);
 
 /** Marker-click → swap rail to listings view + pan to the marker, all
@@ -874,6 +875,7 @@ const railLandSearchState = computed(() => {
   return {
     loading: isSearchResultsLoading.value,
     attempted: landSearchAttempted.value,
+    failed: listingsFailed.value,
     resultCount: listings.value.length,
     results: listings.value,
     selectedListingId: selectedListingId.value,

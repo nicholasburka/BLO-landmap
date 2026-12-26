@@ -25,6 +25,7 @@
             :layers="browserLayers"
             :selected="chosen"
             :rollup-rows="state.layers.drawnRows.value"
+            class="explore-browser"
             data-testid="explore-layer-browser"
             @toggle="onToggle"
             @set-view="setView"
@@ -198,6 +199,23 @@ function close(): void {
 
 .explore-pane {
   height: 520px;
+}
+
+.explore-pane {
+  /* Room for the list and the map side by side at desktop widths. */
+  min-height: 520px;
+}
+
+/* The browser sits OVER a drawn map, so it is a panel: without a surface of
+   its own every row is read through county colours and place names. The
+   same cream, border and shadow as the other panels on a map. */
+.explore-browser {
+  width: min(380px, calc(100% - 20px));
+  padding: 10px 12px;
+  background: var(--blo-cream, #f6f3ec);
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: var(--blo-radius-panel, 8px);
+  box-shadow: var(--blo-shadow-panel, 0 2px 10px rgba(17, 17, 17, 0.12));
 }
 
 .explore-save {
