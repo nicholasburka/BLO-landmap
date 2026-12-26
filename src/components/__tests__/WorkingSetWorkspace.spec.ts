@@ -103,6 +103,7 @@ import SetCountyTable from '@/components/SetCountyTable.vue'
 import { stubViewportWidth, restoreViewport } from '@/testing/viewport'
 import { stubCountyDataFetch, type CountyDataFetchStub } from '@/testing/countyData'
 import { resetCountyDataCache } from '@/composables/useMapData'
+import DATASETS from '@/config/datasetsManifest.generated.json'
 import { resetBodyScrollLock } from '@/lib/scrollLock'
 // DP-B2: not mocked — the lifecycle controls decide what to draw from who is
 // asking, and `internalUser` is a writable module ref, so each case sets it.
@@ -2388,9 +2389,9 @@ describe('the full-map link keeps the way back (DP-A4 leftover)', () => {
   })
 })
 
-/** PP-A4: what the page owns of the Places tab. The list itself is
+/** PP-A4: what the page owns of the Marked places tab. The list itself is
  *  `SetPlaces.spec.ts`. */
-describe('the Places tab (PP-A4)', () => {
+describe('the Marked places tab (PP-A4)', () => {
   const auth = useAuth()
   const PLACES = { id: 'places', name: 'Finalists', places: ['28033'], live: false, savedAt: '2026-12-25T00:00:00.000Z' }
 
@@ -2408,7 +2409,7 @@ describe('the Places tab (PP-A4)', () => {
   it('opens on a direct visit and counts itself on its label', async () => {
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
     expect(tab(w).attributes('aria-selected')).toBe('true')
-    expect(tab(w).text()).toBe('Places 1')
+    expect(tab(w).text()).toBe('Marked places 1')
     expect(w.get('[data-testid="places-name"]').text()).toBe('Finalists')
     expect(w.get('[data-testid="place-index"]').text()).toContain('6.2')
     w.unmount()
@@ -2417,14 +2418,14 @@ describe('the Places tab (PP-A4)', () => {
   it('is an uncounted tab on a set that holds none', async () => {
     mockedSet.mockResolvedValue(detail())
     const w = await mountAt(mapView())
-    expect(tab(w).text()).toBe('Places')
+    expect(tab(w).text()).toBe('Marked places')
     await switchTo(w, 'places')
     expect(router.currentRoute.value.query.tab).toBe('places')
     expect(w.find('[data-testid="places-empty"]').exists()).toBe(true)
     w.unmount()
   })
 
-  it('"Only these" narrows the county table and the map, and either can undo it', async () => {
+  it('"Only marked places" narrows the county table and the map, and either can undo it', async () => {
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
     await w.get('[data-testid="places-only"]').setValue(true)
 
@@ -2432,10 +2433,12 @@ describe('the Places tab (PP-A4)', () => {
     const rows = w.findAll('[data-testid="county-row"]')
     expect(rows).toHaveLength(1)
     expect(rows[0].text()).toContain('28033')
+    expect(w.get('[data-testid="county-rank"]').text()).toBe('1')
+    expect(w.get('[data-testid="places-filter-note"]').text()).toContain('Showing only the marked place.')
 
     await switchTo(w, 'map')
     expect(paneOnly(w)).toEqual(['28033'])
-    expect(w.findComponent(MapPane).props('note')).toBe('Only the 1 county in Finalists')
+    expect(w.findComponent(MapPane).props('note')).toBe('Only the marked place')
 
     await w.get('[data-testid="places-filter-clear"]').trigger('click')
     await settleMap()
@@ -2455,8 +2458,127 @@ describe('the Places tab (PP-A4)', () => {
     await w.get('[data-testid="places-only"]').setValue(true)
     await switchTo(w, 'counties')
     expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
-    expect(w.get('[data-testid="places-filter-note"]').text()).toContain('takes every county')
+    expect(w.get('[data-testid="counties-hold-why"]').text()).toContain('saves every county')
     w.unmount()
+  })
+
+  describe('the county controls on this page', () => {
+    const row = (over: Partial<WorkingSetDetailRow> = {}): WorkingSetDetailRow => ({
+      ...detail({ selections: [PLACES] }), status: 'published', owner: 'maria', ...over,
+    })
+    let sent: { path: string; body: any }[]
+
+    beforeEach(() => {
+      sent = []
+      let held = ['28033']
+      auth.internalUser.value = { username: 'maria', role: 'internal' }
+      const real = globalThis.fetch
+      vi.stubGlobal('fetch', vi.fn(async (input: any, init: any = {}) => {
+        const path = String(input).replace(/^https?:\/\/[^/]+/, '')
+        if (!path.includes('/selections/')) return real(input, init)
+        const body = JSON.parse(init.body)
+        sent.push({ path, body })
+        const kept = [...held.filter(p => !body.remove?.includes(p)), ...(body.add ?? [])]
+        held = [...new Set<string>([...(body.order ?? []).filter((p: string) => kept.includes(p)), ...kept])]
+        return new Response(JSON.stringify({ selection: { ...PLACES, places: held } }), { status: 200 })
+      }))
+    })
+
+    it('mark and unmark THIS set, whichever the reader is working in', async () => {
+      mockedSet.mockResolvedValue(row())
+      const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+      const mark = () => w.get('[data-testid="county-place"][data-place-for="47157"]')
+      expect(mark().attributes('aria-label')).toMatch(/^Mark (Shelby County, TN|47157)$/)
+      await mark().trigger('click')
+      await flushPromises()
+      expect(sent).toEqual([
+        { path: '/api/working-sets/memphis-redevelopment/selections/places', body: { add: ['47157'] } },
+      ])
+      expect(tab(w).text()).toBe('Marked places 2')
+      expect(mark().attributes('aria-pressed')).toBe('true')
+
+      // Unmarked here, offered back here and on the tab, undone from either.
+      await mark().trigger('click')
+      await flushPromises()
+      expect(w.get('[data-testid="places-removed"]').text()).toContain('Unmarked')
+      await w.get('[data-testid="places-removed-undo"]').trigger('click')
+      await flushPromises()
+      expect(sent[2].body).toEqual({ add: ['47157'], order: ['28033', '47157'] })
+      expect(w.find('[data-testid="places-removed"]').exists()).toBe(false)
+      w.unmount()
+    })
+
+    it('show a colleague’s draft what is marked, with nothing to press and why', async () => {
+      auth.internalUser.value = { username: 'sam', role: 'internal' }
+      mockedSet.mockResolvedValue(row({ status: 'draft' }))
+      const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+      expect(w.find('[data-testid="county-place"]').exists()).toBe(false)
+      expect(w.findAll('[data-testid="county-place-fixed"]')).toHaveLength(1)
+      await switchTo(w, 'places')
+      expect(w.get('[data-testid="places-access"]').text()).toBe(
+        'This is maria’s draft, so only they can change what is marked.',
+      )
+      w.unmount()
+    })
+  })
+
+  describe('a direct visit, with no map to have loaded the county file', () => {
+    const publicSet = () =>
+      mockedSet.mockResolvedValue(
+        detail({ selections: [{ ...PLACES, places: ['13121'] }], layers: ['life_expectancy'] }),
+      )
+    const asked = () => network.urls.filter(url => url === DATASETS.countyData).length
+
+    it('shows the public layers’ numbers, "…" while they load', async () => {
+      publicSet()
+      const real = globalThis.fetch
+      let arrive = () => {}
+      const waiting = new Promise<void>(resolve => (arrive = resolve))
+      vi.stubGlobal('fetch', async (...args: [string]) => {
+        if (args[0] === DATASETS.countyData) await waiting
+        return real(...args)
+      })
+      const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+      expect(w.findAll('[data-testid="county-row"]')[0].text()).toContain('…')
+      arrive()
+      await flushPromises()
+      expect(w.findAll('[data-testid="county-row"]').some(row => row.text().includes('78.6'))).toBe(true)
+      expect(asked()).toBe(1)
+      w.unmount()
+    })
+
+    it('does the same for the Marked places tab', async () => {
+      publicSet()
+      const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
+      await w.get('[data-testid="place-open"]').trigger('click')
+      expect(w.get('[data-testid="set-county-cell-life_expectancy"]').text()).toBe('78.6')
+      w.unmount()
+    })
+
+    it('says a failure is a failure, and tries again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      publicSet()
+      const real = globalThis.fetch
+      let down = true
+      vi.stubGlobal('fetch', async (...args: [string]) => {
+        if (down && args[0] === DATASETS.countyData) throw new Error('offline')
+        return real(...args)
+      })
+      const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+      const error = w.get('[data-testid="county-file-error"]')
+      down = false
+      await error.get('button').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="county-file-error"]').exists()).toBe(false)
+      expect(w.text()).toContain('78.6')
+      w.unmount()
+    })
+
+    it('costs a set with no public layer nothing', async () => {
+      const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+      expect(asked()).toBe(0)
+      w.unmount()
+    })
   })
 
   it('"Show on map" goes to the map, framed on that county', async () => {

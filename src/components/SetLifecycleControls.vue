@@ -37,6 +37,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuth } from '@/composables/useAuth'
+import { useCurrentSet } from '@/composables/useCurrentSet'
 import { friendlyError } from '@/lib/errors'
 import {
   absoluteLink,
@@ -49,7 +50,6 @@ import {
   ownerLine,
   publishWorkingSet,
   restoreWorkingSet,
-  setCurrentSet,
   setWorkspaceHref,
   shareTargetOf,
   statusLabel,
@@ -241,14 +241,22 @@ async function copyShareLink(): Promise<void> {
   }
 }
 
+const { currentSlug, choose } = useCurrentSet()
+/** Somebody else's draft, or an archived set, takes nothing from this reader:
+ *  working in one would send what they add nowhere. */
+const mayWorkHere = computed(() => status.value === 'published' || (status.value === 'draft' && mayManage.value))
+/** Said rather than offered again: pressing it would change nothing. */
+const workingHere = computed(() => mayWorkHere.value && currentSlug.value === props.set.slug)
+
 async function workHere(): Promise<void> {
   if (busy.value) return
   busy.value = 'current'
   error.value = ''
   note.value = ''
   try {
-    const done = await setCurrentSet(props.set.slug)
-    note.value = done === 'saved' ? 'Working in this set.' : 'Current set is not wired up yet.'
+    // Through the shared state, not the route alone: the bar, the badge and
+    // every "Mark" elsewhere follow it.
+    if (!(await choose(props.set.slug))) note.value = 'Current set is not wired up yet.'
   } catch (err: unknown) {
     error.value = friendlyError(err, 'That is not your current set yet. Try again in a moment.')
   } finally {
@@ -443,9 +451,18 @@ async function workHere(): Promise<void> {
           @click="copyShareLink"
         >Share</button>
 
+        <span
+          v-if="workingHere"
+          class="working-here"
+          role="status"
+          title="Layers and counties you add anywhere in the library go to this set"
+          data-testid="set-working-here"
+        >Working in this set ✓</span>
         <button
+          v-else-if="mayWorkHere"
           type="button"
           class="blo-act"
+          title="Layers and counties you add anywhere in the library will go to this set"
           :disabled="!!busy"
           data-testid="set-work-here"
           @click="workHere"
@@ -518,6 +535,12 @@ async function workHere(): Promise<void> {
 
 .ask {
   font-size: 12px;
+}
+
+.working-here {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--blo-stone, #6b6560);
 }
 
 .undo-line {

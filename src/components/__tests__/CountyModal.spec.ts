@@ -64,7 +64,7 @@ describe('CountyModal — add to shortlist (P5-55)', () => {
 
     await button.trigger('click')
     expect(shortlist.value).toEqual(['47157'])
-    expect(w.get('[data-testid="modal-shortlist"]').text()).toBe('On shortlist')
+    expect(w.get('[data-testid="modal-shortlist"]').text()).toContain('On shortlist')
     expect(w.get('[data-testid="modal-compare-link"]').text()).toContain('Compare 1 county')
     expect(w.get('[data-testid="modal-compare-link"]').attributes('href')).toBe('/compare')
   })

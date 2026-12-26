@@ -336,6 +336,12 @@ export function removeFromShortlist(geoId: string): void {
   writeStored(shortlist.value)
 }
 
+/** Replace the list, for putting a removed county back where it was. */
+export function setShortlist(geoIds: string[]): void {
+  shortlist.value = geoIds.slice(0, MAX_COMPARE_COUNTIES)
+  writeStored(shortlist.value)
+}
+
 export function clearShortlist(): void {
   shortlist.value = []
   writeStored([])

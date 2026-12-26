@@ -42,9 +42,8 @@
       <button type="button" class="blo-act" data-testid="set-county-show-on-map" @click="emit('show-on-map')">
         Show on map
       </button>
-      <!-- PP-A2: the Write, last. It names the set it writes to, which is the
-           one the reader is working in and not always the one on this page. -->
-      <PlaceToggle :geo-id="geoId" testid="set-county-place-toggle" />
+      <!-- PP-A2: marks it in the set this page is about (`PLACE_HOME`). -->
+      <PlaceToggle :geo-id="geoId" :name="name" testid="set-county-place-toggle" />
     </p>
 
     <footer class="d-nav">

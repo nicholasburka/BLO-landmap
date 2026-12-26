@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { ref } from 'vue'
 
 /**
- * "Add to Places in <set>" (PP-A2): the control, and each of the five places
+ * "Mark this county" (PP-A2): the control, and each of the five places
  * it sits. The session and the network are faked; the store is real, because
  * a control that says one thing while the store holds another is the bug.
  */
@@ -24,7 +25,7 @@ vi.mock('@/lib/apiBase', () => ({ API_URL: 'http://api.test', internalFetch }))
 import { MAX_COMPARE_COUNTIES, clearShortlist, shortlist } from '@/lib/compare'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import { resetCurrentSetForTests } from '@/composables/useCurrentSet'
-import { loadPlaces, resetPlacesForTests } from '@/lib/selections'
+import { PLACE_HOME, loadPlaces, resetPlacesForTests } from '@/lib/selections'
 import { placesServer } from '@/testing/placesServer'
 import PlaceToggle from '../PlaceToggle.vue'
 import CountyModal from '../CountyModal.vue'
@@ -49,7 +50,9 @@ const router = createRouter({
   routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
 })
 const global = { plugins: [router] }
-const toggle = (props: Record<string, unknown> = {}) => mount(PlaceToggle, { props: { geoId: SHELBY, ...props } })
+/** What the button says at rest, without what it says under the mouse. */
+const rest = (w: { get: (s: string) => { text: () => string } }) => w.get('.place-toggle-rest').text()
+const toggle = (props: Record<string, unknown> = {}) => mount(PlaceToggle, { global, props: { geoId: SHELBY, ...props } })
 
 beforeEach(async () => {
   userRef.value = null
@@ -73,21 +76,91 @@ describe('PlaceToggle', () => {
     await logIn()
     const w = toggle()
     const button = w.get('button')
-    expect(button.text()).toBe('Add to Places in Memphis')
+    expect(button.text()).toBe('Mark this county')
+    expect(button.attributes('aria-label')).toBe('Mark this county in Memphis')
     expect(button.attributes('aria-pressed')).toBe('false')
-    expect(button.classes()).toContain('blo-act--write')
+    // Outlined: a fill is for what costs something to take back.
+    expect(button.classes()).not.toContain('blo-act--write')
+    const where = w.get('[data-testid="place-toggle-where"]')
+    expect(where.text()).toBe('in Memphis')
+    expect(where.attributes('href')).toBe('/sets/memphis?tab=places')
 
     await button.trigger('click')
-    expect(button.text()).toBe('In Places in Memphis')
+    expect(rest(w)).toBe('Marked ✓')
+    expect(w.get('.place-toggle-out').text()).toBe('Unmark')
     expect(button.attributes('aria-pressed')).toBe('true')
     await flushPromises()
     expect(server.held.memphis).toEqual([SHELBY])
 
     await button.trigger('click')
     await flushPromises()
-    expect(button.text()).toBe('Add to Places in Memphis')
+    expect(button.text()).toBe('Mark this county')
     expect(server.held.memphis).toEqual([])
     expect(shortlist.value).toEqual([])
+  })
+
+  it('unmarks with no question, and Undo puts it back where it was, for a minute', async () => {
+    server.held.memphis = [DESOTO, SHELBY, '28143']
+    await logIn()
+    vi.useFakeTimers()
+    const w = toggle({ name: 'Shelby County, TN' })
+    await w.get('button').trigger('click')
+    await flushPromises()
+    expect(server.held.memphis).toEqual([DESOTO, '28143'])
+    expect(w.get('[data-testid="place-toggle-removed"]').text()).toContain('Unmarked Shelby County, TN')
+    // The rail moving to another county does not offer it there.
+    await w.setProps({ geoId: '13121' })
+    expect(w.find('[data-testid="place-toggle-removed"]').exists()).toBe(false)
+    await w.setProps({ geoId: SHELBY })
+
+    await w.get('[data-testid="place-toggle-removed-undo"]').trigger('click')
+    await flushPromises()
+    expect(server.held.memphis).toEqual([DESOTO, SHELBY, '28143'])
+    expect(w.find('[data-testid="place-toggle-removed"]').exists()).toBe(false)
+
+    await w.get('button').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(w.find('[data-testid="place-toggle-removed"]').exists()).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('says Marked, not Unmark, until the mouse that marked it has left', async () => {
+    await logIn()
+    const w = toggle()
+    await w.get('button').trigger('click')
+    expect(w.get('button').classes()).toContain('place-toggle-btn--fresh')
+    await w.get('button').trigger('mouseleave')
+    expect(w.get('button').classes()).not.toContain('place-toggle-btn--fresh')
+  })
+
+  it('on a set’s own page writes to that set, and names none', async () => {
+    await logIn()
+    const marked = ref<string[]>([])
+    const home = {
+      canEdit: true,
+      has: (id: string) => marked.value.includes(id),
+      mark: vi.fn(async (id: string) => (marked.value = [id])),
+      unmark: vi.fn(async () => (marked.value = [])),
+    }
+    const at = (canEdit: boolean) =>
+      mount(PlaceToggle, {
+        props: { geoId: SHELBY, name: 'Shelby County, TN' },
+        global: { ...global, provide: { [PLACE_HOME as symbol]: { ...home, canEdit } } },
+      })
+    const w = at(true)
+    expect(w.get('button').attributes('aria-label')).toBe('Mark Shelby County, TN')
+    expect(w.find('[data-testid="place-toggle-where"]').exists()).toBe(false)
+    // A reader who may not change it is offered nothing, and still told.
+    expect(at(false).text()).toBe('')
+    await w.get('button').trigger('click')
+    expect(home.mark).toHaveBeenCalledWith(SHELBY)
+    expect(rest(w)).toBe('Marked ✓')
+    expect(at(false).text()).toBe('Marked ✓')
+    expect(at(false).find('button').exists()).toBe(false)
+    await w.get('button').trigger('click')
+    expect(home.unmark).toHaveBeenCalledWith(SHELBY, 'Shelby County, TN')
+    expect(server.held.memphis).toBeUndefined()
   })
 
   it('says why a press failed, goes back to the truth, and forgets it on the next county', async () => {
@@ -97,7 +170,7 @@ describe('PlaceToggle', () => {
     await w.get('button').trigger('click')
     await flushPromises()
     expect(w.get('button').attributes('aria-pressed')).toBe('false')
-    expect(w.get('[role="alert"]').text()).toBe('That could not be added to Memphis.')
+    expect(w.get('[role="alert"]').text()).toBe('That could not be marked in Memphis.')
 
     await w.setProps({ geoId: DESOTO })
     expect(w.find('[role="alert"]').exists()).toBe(false)
@@ -107,10 +180,11 @@ describe('PlaceToggle', () => {
     userRef.value = { username: 'maria', role: 'internal' }
     server.current = 'memphis'
     const w = toggle()
-    expect(w.get('button').text()).toBe('Add')
+    expect(w.get('button').text()).toBe('Mark this county')
+    expect(w.find('[data-testid="place-toggle-where"]').exists()).toBe(false)
     // Pressing it already works: the store finds the set first.
     await w.get('button').trigger('click')
-    await vi.waitFor(() => expect(w.get('button').text()).toBe('In Places in Memphis'))
+    await vi.waitFor(() => expect(rest(w)).toBe('Marked ✓'))
     expect(server.held.memphis).toEqual([SHELBY])
     expect(shortlist.value).toEqual([])
   })
@@ -121,7 +195,7 @@ describe('PlaceToggle', () => {
     expect(w.get('button').text()).toBe('Add to shortlist')
     expect(w.get('button').classes()).not.toContain('blo-act--write')
     await w.get('button').trigger('click')
-    expect(w.get('button').text()).toBe('On shortlist')
+    expect(rest(w)).toBe('On shortlist')
     expect(shortlist.value).toEqual([SHELBY])
 
     shortlist.value = [SHELBY, ...Array.from({ length: MAX_COMPARE_COUNTIES - 1 }, (_, i) => String(20000 + i))]
@@ -134,11 +208,11 @@ describe('PlaceToggle', () => {
   it('in a row is one word, with the whole sentence as its name', async () => {
     await logIn()
     const w = toggle({ compact: true, name: 'Shelby County, TN' })
-    expect(w.get('button').text()).toBe('Add')
-    expect(w.get('button').attributes('aria-label')).toBe('Add to Places in Memphis: Shelby County, TN')
+    expect(w.get('button').text()).toBe('Mark')
+    expect(w.get('button').attributes('aria-label')).toBe('Mark Shelby County, TN in Memphis')
     await w.get('button').trigger('click')
-    expect(w.get('button').text()).toBe('In ✓')
-    expect(w.get('button').attributes('aria-label')).toBe('In Places in Memphis: Shelby County, TN')
+    expect(rest(w)).toBe('Marked ✓')
+    expect(w.get('button').attributes('aria-label')).toBe('Marked in Memphis: Shelby County, TN. Press to unmark')
   })
 })
 
@@ -206,33 +280,26 @@ describe('where it sits', () => {
     expect(w.find('.place-toggle').exists()).toBe(true)
   })
 
-  it('both tables name the set over the column', async () => {
+  it('the layer’s table names the set over the column, and the set’s own does not', async () => {
     await logIn()
-    for (const w of [setTable(), layerTable()]) {
-      expect(w.get('[data-testid="county-place-head"]').text()).toBe('Places in Memphis')
-    }
+    expect(layerTable().get('[data-testid="county-place-head"]').text()).toBe('Marked in Memphis')
+    expect(setTable().get('[data-testid="county-place-head"]').text()).toBe('Marked')
   })
 
-  it('pressing it in a set’s row, by mouse or key, does not open the row', async () => {
+  it('pressing it in a set’s row does not open the row, and neither control is inside the other', async () => {
     await logIn()
     const w = setTable()
     const button = w.findAll('[data-testid="county-place"]')[1]
     await button.trigger('click')
     await flushPromises()
     expect(server.held.memphis).toEqual([SHELBY])
-    for (const key of ['Enter', ' ']) {
-      const press = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-      button.element.dispatchEvent(press)
-      // The row prevents these, which would stop the button being pressed.
-      expect(press.defaultPrevented).toBe(false)
-    }
-    await flushPromises()
+    expect(button.element.parentElement!.closest('button, [role="button"], [tabindex]')).toBeNull()
     expect(w.findComponent(SetCountyDrawer).exists()).toBe(false)
   })
 
   it('the modal’s link counts the set’s places, and says when a comparison holds fewer', async () => {
     server.held.memphis = Array.from({ length: 40 }, (_, i) => String(20000 + i))
     await logIn()
-    expect(modal().get('[data-testid="modal-compare-link"]').text()).toBe('Compare 12 of 40 counties →')
+    expect(modal().get('[data-testid="modal-compare-link"]').text()).toBe('Compare 12 of 40 marked places →')
   })
 })

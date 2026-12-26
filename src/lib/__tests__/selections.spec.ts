@@ -39,7 +39,6 @@ import {
   places,
   placesCount,
   placesError,
-  placesLabel,
   placesReady,
   placesSet,
   removePlace,
@@ -170,8 +169,6 @@ describe('with nowhere but this device', () => {
     expect(shortlist.value).toEqual([SHELBY])
     expect(isPlaced(SHELBY)).toBe(true)
     expect(placesCount.value).toBe(1)
-    expect(placesLabel()).toBe('Add to shortlist')
-    expect(placesLabel(true)).toBe('On shortlist')
     void removePlace(SHELBY)
     expect(places.value).toEqual([])
     expect(calls).toEqual([])
@@ -208,8 +205,6 @@ describe('with a current set', () => {
     await loadPlaces()
     expect(places.value).toEqual([SHELBY])
     expect(placesReady.value).toBe(true)
-    expect(placesLabel()).toBe('Add to Places in Memphis')
-    expect(placesLabel(true)).toBe('In Places in Memphis')
     expect(calls.map(c => c.path).sort()).toEqual([
       '/api/profile/prefs',
       '/api/working-sets',
@@ -258,10 +253,10 @@ describe('with a current set', () => {
     const second = addPlace(DESOTO)
     expect(places.value).toEqual([SHELBY, DESOTO])
     open()
-    expect(await first).toEqual({ ok: false, error: 'That could not be added to Memphis.' })
+    expect(await first).toEqual({ ok: false, error: 'That could not be marked in Memphis.' })
     expect(await second).toEqual({ ok: true })
     expect(places.value).toEqual([DESOTO])
-    expect(placesError.value).toBe('That could not be added to Memphis.')
+    expect(placesError.value).toBe('That could not be marked in Memphis.')
     await addPlace(TUNICA)
     expect(placesError.value).toBeNull()
   })
@@ -281,7 +276,7 @@ describe('with a current set', () => {
     await vi.waitFor(() => expect(places.value).toEqual([SHELBY]))
     await useCurrentSet().choose('delta')
     await vi.waitFor(() => expect(places.value).toEqual([TUNICA]))
-    expect(placesSet.value).toEqual({ slug: 'delta', name: 'Delta' })
+    expect(placesSet.value).toMatchObject({ slug: 'delta', name: 'Delta' })
   })
 
   it('hears a write made straight through the API, for this set only', async () => {
@@ -290,7 +285,6 @@ describe('with a current set', () => {
     await loadPlaces()
     await saveSelection('memphis', 'places', { name: 'Finalists', places: [TUNICA, SHELBY] })
     expect(places.value).toEqual([TUNICA, SHELBY])
-    expect(placesLabel()).toBe('Add to Finalists in Memphis')
     await saveSelection('delta', 'places', { places: [DESOTO] })
     await saveSelection('memphis', 'top-5', { places: [DESOTO] })
     expect(places.value).toEqual([TUNICA, SHELBY])

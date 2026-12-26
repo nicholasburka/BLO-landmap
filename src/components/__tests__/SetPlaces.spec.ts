@@ -3,7 +3,7 @@ import { RouterLinkStub, flushPromises, mount, type VueWrapper } from '@vue/test
 import { computed, defineComponent, h, ref } from 'vue'
 
 /**
- * The Places tab (PP-A4), over the state the page keeps for it.
+ * The Marked places tab (PP-A4), over the state the page keeps for it.
  *
  * The real `useSetPlaces` and the real API client are under it; only the
  * network and the session are faked, because what is on trial is what is sent,
@@ -88,7 +88,7 @@ afterEach(() => {
 
 const values = new Map([[SHELBY, { geoId: SHELBY, county: '', state: '', value: 71.2, display: '71.2' }]])
 
-function mountPlaces(over: { selections?: Selection[]; canEdit?: boolean } = {}): VueWrapper<any> {
+function mountPlaces(over: { selections?: Selection[]; canEdit?: boolean; hasMap?: boolean } = {}): VueWrapper<any> {
   const set = ref({ slug: 'memphis', selections: over.selections ?? [stored] })
   const Host = defineComponent({
     setup() {
@@ -101,6 +101,9 @@ function mountPlaces(over: { selections?: Selection[]; canEdit?: boolean } = {})
           others: held.others.value,
           error: held.error.value,
           canEdit: over.canEdit ?? true,
+          access: 'Everyone on the team can see and change these.',
+          hasMap: over.hasMap ?? true,
+          removed: held.removed.value,
           only: false,
           index: { label: 'Readiness', values },
           layers: [{ id: 'flood', name: 'Flood risk' }],
@@ -108,6 +111,8 @@ function mountPlaces(over: { selections?: Selection[]; canEdit?: boolean } = {})
           columns: [{ id: 'derived:readiness', name: 'Readiness', values }],
           change: held.change,
           rename: held.rename,
+          unmark: held.unmark,
+          undo: held.undo,
         })
     },
   })
@@ -126,7 +131,7 @@ describe('the list', () => {
     const index = w.findAll('[data-testid="place-index"]').map(r => r.text())
     expect(index[0]).toContain('71.2')
     expect(index[1]).toContain('—')
-    expect(w.get('ol').attributes('aria-label')).toBe('Places')
+    expect(w.get('ol').attributes('aria-label')).toBe('Marked places')
   })
 
   it('opens a county in place, with the set’s numbers, and walks the list', async () => {
@@ -210,24 +215,52 @@ describe('changing it', () => {
     expect(w.find('[data-testid="places-feedback"]').exists()).toBe(false)
   })
 
-  it('removes only after asking, and Undo puts it back where it was', async () => {
+  it('unmarks at once, and Undo puts it back where it was with the keyboard on it', async () => {
     const w = mountPlaces()
     await flushPromises()
-    await w.findAll('[data-testid="place-remove"]')[1].trigger('click')
-    expect(sent).toEqual([])
-    await w.get('[data-testid="place-remove-cancel"]').trigger('click')
-    expect(names(w)).toHaveLength(3)
-
-    await w.findAll('[data-testid="place-remove"]')[1].trigger('click')
-    await w.get('[data-testid="place-remove-confirm"]').trigger('click')
+    const unmark = button(w, 'Unmark DeSoto County, MS')
+    ;(unmark.element as HTMLElement).focus()
+    await unmark.trigger('click')
     await flushPromises()
+    expect(w.get('[data-testid="places-removed"]').text()).toContain('Unmarked DeSoto County, MS')
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('places-removed-undo')
     expect(sent[0].body).toEqual({ remove: [DESOTO] })
     expect(names(w)).toEqual(['Shelby County, TN', 'Tunica County, MS'])
 
-    await w.get('[data-testid="places-undo"]').trigger('click')
+    await w.get('[data-testid="places-removed-undo"]').trigger('click')
     await flushPromises()
     expect(sent[1].body).toEqual({ add: [DESOTO], order: [SHELBY, DESOTO, TUNICA] })
     expect(names(w)).toEqual(['Shelby County, TN', 'DeSoto County, MS', 'Tunica County, MS'])
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Unmark DeSoto County, MS')
+  })
+
+  it('undoes two in turn, each to its own place', async () => {
+    const w = mountPlaces()
+    await flushPromises()
+    for (const name of ['Shelby County, TN', 'DeSoto County, MS']) {
+      await button(w, `Unmark ${name}`).trigger('click')
+      await flushPromises()
+    }
+    expect(names(w)).toEqual(['Tunica County, MS'])
+    for (const _ of [1, 2]) {
+      await w.get('[data-testid="places-removed-undo"]').trigger('click')
+      await flushPromises()
+    }
+    expect(names(w)).toEqual(['Shelby County, TN', 'DeSoto County, MS', 'Tunica County, MS'])
+    expect(w.find('[data-testid="places-removed"]').exists()).toBe(false)
+  })
+
+  it('still offers an Undo that was refused', async () => {
+    const w = mountPlaces()
+    await flushPromises()
+    await button(w, 'Unmark DeSoto County, MS').trigger('click')
+    await flushPromises()
+    refusal = 'Not now.'
+    await w.get('[data-testid="places-removed-undo"]').trigger('click')
+    await flushPromises()
+    expect(names(w)).toHaveLength(2)
+    expect(w.get('[data-testid="places-error"]').text()).toBe('Not now.')
+    expect(w.find('[data-testid="places-removed-undo"]').exists()).toBe(true)
   })
 
   it('lets the Undo go after a minute', async () => {
@@ -235,11 +268,10 @@ describe('changing it', () => {
     await flushPromises()
     vi.useFakeTimers()
     await w.findAll('[data-testid="place-remove"]')[0].trigger('click')
-    await w.get('[data-testid="place-remove-confirm"]').trigger('click')
     await flushPromises()
-    expect(w.find('[data-testid="places-undo"]').exists()).toBe(true)
+    expect(w.find('[data-testid="places-removed-undo"]').exists()).toBe(true)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(w.find('[data-testid="places-undo"]').exists()).toBe(false)
+    expect(w.find('[data-testid="places-removed"]').exists()).toBe(false)
   })
 
   it('renames in place, and a refused name comes back open on what was typed', async () => {
@@ -266,22 +298,25 @@ describe('changing it', () => {
 })
 
 describe('empty, and in step with the rest of the app', () => {
-  it('says what it is for and how to fill it', async () => {
+  it('says what marking is for, and goes to where it is done', async () => {
     const w = mountPlaces({ selections: [] })
     await flushPromises()
-    expect(w.get('[data-testid="places-empty"]').text()).toContain(
-      'Add a county from the Counties tab, the map, or anywhere a county appears.',
-    )
+    expect(w.get('[data-testid="places-empty"]').text()).toContain('Mark the counties you want to keep an eye on')
+    await w.get('[data-testid="places-go-counties"]').trigger('click')
+    await w.get('[data-testid="places-go-map"]').trigger('click')
+    expect(w.findComponent(SetPlaces).emitted('go')).toEqual([['counties'], ['map']])
   })
 
-  it('says when an Add would go to another set', async () => {
-    userRef.value = { username: 'maria', role: 'internal' }
-    currentSetMock.current.value = { slug: 'delta', name: 'Delta', status: 'published' }
-    const w = mountPlaces({ selections: [] })
-    // The store reaches the current set by a real dynamic import.
-    await vi.waitFor(() => {
-      expect(w.get('[data-testid="places-adds-elsewhere"]').text()).toContain('going to Delta')
-    })
+  it('does not send a phone to a map it cannot draw, nor a reader to a control they lack', async () => {
+    const phone = mountPlaces({ selections: [], hasMap: false })
+    expect(phone.find('[data-testid="places-go-map"]').exists()).toBe(false)
+    const reader = mountPlaces({ selections: [], canEdit: false })
+    expect(reader.get('[data-testid="places-empty"]').text()).toBe('No county is marked in this set.')
+  })
+
+  it('calls a selection stored under the old default name by the new one', () => {
+    const w = mountPlaces({ selections: [selection({ name: 'Places' })] })
+    expect(w.get('[data-testid="places-name"]').text()).toBe('Marked places')
   })
 
   it('shows a county added elsewhere when this is the current set', async () => {

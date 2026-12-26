@@ -103,9 +103,9 @@ export const SELECTION_NAME_MAX = 80
 /** The largest `rule` read back, as JSON. Phase B writes them; a map state is
  *  a few hundred bytes, so this only ever stops a runaway document. */
 export const SELECTION_RULE_MAX_BYTES = 16 * 1024
-/** The selection every "Add to Places" control writes to, made on first use. */
+/** The selection every "Mark" control writes to, made on first use. */
 export const DEFAULT_SELECTION_ID = 'places'
-export const DEFAULT_SELECTION_NAME = 'Places'
+export const DEFAULT_SELECTION_NAME = 'Marked places'
 
 const SELECTION_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/
 const GEOID_RE = /^\d{5}$/

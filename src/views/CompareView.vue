@@ -24,7 +24,9 @@ import MapPane from '@/components/MapPane.vue'
 import PaneLens from '@/components/PaneLens.vue'
 import { useShowOnMap } from '@/composables/useShowOnMap'
 import { useAuth } from '@/composables/useAuth'
-import { DEFAULT_SELECTION_NAME, loadPlaces, places, placesSet } from '@/lib/selections'
+import { useCurrentSet } from '@/composables/useCurrentSet'
+import { defaultRollupOf } from '@/lib/rollupMeasures'
+import { loadPlaces, places, placesSet } from '@/lib/selections'
 import type { LayerDefinition } from '@/config/layerRegistry'
 import { directionLabel, groupLayers, publicLayers, searchLayers } from '@/lib/publicLayers'
 import { mapUrlForLayers, type MapOrigin } from '@/lib/mapDeepLinks'
@@ -58,21 +60,51 @@ const router = useRouter()
 // --- URL state ---------------------------------------------------------------
 
 const urlState = computed(() => parseCompareUrl(route.query as Record<string, string | string[] | null | undefined>))
-const layerIds = computed(() => urlState.value.layers)
 const viewSlug = computed(() => urlState.value.view)
 
 // PP-A3: a link that names no counties compares the current set's places, the
-// first twelve in their order. The first change to what is on screen writes
-// them into the URL like any other comparison. With no current set the
+// first twelve in their order, and a link that names nothing at all takes its
+// layers too, so it opens on a filled table. The first change to what is on
+// screen writes them into the URL like any other comparison. With no current set the
 // shortlist is offered below, as it always was.
 void loadPlaces()
 const firstPlaces = computed(() => (placesSet.value ? places.value.slice(0, MAX_COMPARE_COUNTIES) : []))
-/** The reader took the last county out. An empty list is not written to the
- *  URL, so without this the set's places would come straight back. */
+/** The reader took the last county or layer out. An empty list is not written
+ *  to the URL, so without this the set's own would come straight back. */
 const emptied = ref(false)
 const geoIds = computed(() =>
   route.query.counties === undefined && !viewSlug.value && !emptied.value ? firstPlaces.value : urlState.value.counties,
 )
+
+const { current: currentSet } = useCurrentSet()
+
+/**
+ * The current set's layers that can be a column: the ones with a number per
+ * county, then the per-county count of each drawn layer, as the set's own
+ * county table reads it, then any index the set has computed.
+ */
+const setLayers = computed(() => {
+  const set = placesSet.value && currentSet.value
+  if (!set) return []
+  const known = layerById.value
+  const counted = set.layers.filter(id => !known.has(id)).map(id => defaultRollupOf([...known.values()], id)?.id)
+  const indexes = [...known.values()].filter(l => l.origin === 'working-set' && l.id.startsWith(`internal-${set.slug}~`))
+  const ids = [...set.layers.filter(id => known.has(id)), ...counted, ...indexes.map(l => l.id)]
+  return [...new Set(ids.filter((id): id is string => !!id))].slice(0, MAX_COMPARE_LAYERS)
+})
+const layerIds = computed(() => {
+  const bare = route.query.counties === undefined && route.query.layers === undefined && !viewSlug.value
+  return bare && !emptied.value ? setLayers.value : urlState.value.layers
+})
+
+/** The set these counties are the marked places of: all of them, no others. */
+const fromSet = computed(() => {
+  const set = placesSet.value
+  const ids = geoIds.value
+  return set && ids.length > 0 && ids.length === places.value.length && ids.every(id => places.value.includes(id))
+    ? set.name
+    : ''
+})
 
 /** Said for as long as it is true: the counties here are the start of a list
  *  that goes on. */
@@ -81,7 +113,7 @@ const cutShort = computed(() => {
   if (!set || places.value.length <= MAX_COMPARE_COUNTIES) return ''
   if (geoIds.value.join() !== firstPlaces.value.join()) return ''
   const total = places.value.length.toLocaleString()
-  return `Comparing the first ${MAX_COMPARE_COUNTIES} of ${total} counties in ${DEFAULT_SELECTION_NAME} in ${set.name}.`
+  return `Comparing the first ${MAX_COMPARE_COUNTIES} of ${total} marked places in ${set.name}.`
 })
 
 /** Every change goes through the URL, so Back works and any comparison on
@@ -103,7 +135,11 @@ function removeCounty(geoId: string): void {
 }
 
 function toggleLayer(layerId: string): void {
-  if (layerIds.value.includes(layerId)) go(geoIds.value, layerIds.value.filter(id => id !== layerId))
+  if (layerIds.value.includes(layerId)) {
+    const left = layerIds.value.filter(id => id !== layerId)
+    if (left.length === 0 && geoIds.value.length === 0) emptied.value = true
+    go(geoIds.value, left)
+  }
   else if (layerIds.value.length < MAX_COMPARE_LAYERS) go(geoIds.value, [...layerIds.value, layerId])
 }
 
@@ -418,11 +454,12 @@ function pick(county: CompareCounty): void {
     <div class="compare-panel">
       <header class="compare-header">
         <h1 data-testid="compare-heading">{{ heading }}</h1>
-        <p class="lede">
-          Put candidate counties next to each other on the layers that matter. Best and worst are marked within this
-          shortlist, not against the whole country.
+        <p class="lede" data-testid="compare-lede">
+          <span v-if="cutShort" data-testid="compare-first-of">{{ cutShort }}</span>
+          <template v-else-if="fromSet">Comparing the marked places in {{ fromSet }}.</template>
+          <template v-else>Put candidate counties next to each other on the layers that matter.</template>
+          “Best” and “worst” are among these counties, not the whole country.
         </p>
-        <p v-if="cutShort" class="saved-banner" data-testid="compare-first-of">{{ cutShort }}</p>
         <p v-if="savedName" class="saved-banner" data-testid="compare-saved-banner">
           Saved comparison: <strong>{{ savedName }}</strong>
         </p>

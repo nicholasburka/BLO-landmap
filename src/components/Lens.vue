@@ -298,6 +298,9 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--blo-cream-divider, #e0d9ca);
   background: var(--blo-cream-deep, #ede8dd);
   display: flex;
+  /* A host may put more than the headline in here (the current-set bar):
+     what asks for the whole width goes under it, not on top of it. */
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
   width: 100%;
@@ -474,7 +477,9 @@ onBeforeUnmount(() => {
      the whole strip means "tap to expand" and nothing else. The rule lives
      here rather than in LensHeader because peek is this component's idea
      and LensHeader is given no say in it. */
-  .lens--mobile-peek :deep(.lens-hd-what) {
+  .lens--mobile-peek :deep(.lens-hd-what),
+  .lens--mobile-peek :deep(.lens-hd-copy),
+  .lens--mobile-peek :deep(.current-set-bar) {
     display: none;
   }
 

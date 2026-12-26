@@ -213,10 +213,12 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Maps',
     href: '/analysis',
     steps: [
-      'Add counties to the shortlist as you go — from the map, or from a layer\'s county table.',
-      'The "Analysis" tab carries a badge with how many are waiting.',
-      'Open "Analysis" and press "Start" on the "Compare" card.',
-      'Pick the layers that matter and read the counties across them, then keep the comparison with "Save view".',
+      'Mark counties as you go: "Mark this county" on the map, "Mark" in a layer\'s county table, or the + in a set\'s "Counties" tab.',
+      'A set\'s own page marks them in that set; anywhere else they go to the set you are working in, and its "Marked places" tab keeps them in order.',
+      'With no set chosen the button reads "Add to shortlist": up to 12 counties, kept in this browser until you choose a set to mark them in.',
+      'The "Analysis" tab carries a badge with how many you have.',
+      'Open "Analysis" and press "Open the comparison" on the "Compare" card: it opens on your marked places and the set\'s own layers.',
+      'Change the layers or counties if you need to, then keep the comparison with "Save view".',
     ],
   },
   {

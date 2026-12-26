@@ -7,9 +7,11 @@
 
     <template v-else>
       <p class="counties-line" data-testid="counties-line">
-        {{ rows.length.toLocaleString() }}
-        {{ rows.length === 1 ? 'county' : 'counties' }}, by
-        <strong>{{ sortLabel }}</strong>.
+        <span>
+          {{ rows.length.toLocaleString() }}
+          {{ rows.length === 1 ? 'county' : 'counties' }}, by
+          <strong>{{ sortLabel }}</strong>.
+        </span>
         <!-- DP-A4: the cap, said out loud with the way past it. It was a
              silent `.slice(0, 250)` — a reader sorting 3,233 counties saw a
              complete-looking table that stopped. -->
@@ -49,6 +51,18 @@
             @click="emit('publish-first')"
           >Publish the set first</button>
         </template>
+        <!-- Said where the button was, so it is not looked for. -->
+        <span v-if="holdPaused && setStatus === 'published'" class="blo-type-unavailable" data-testid="counties-hold-why">
+          Hold as dataset saves every county, so it is off while you are showing only these. Show every county to use
+          it.
+        </span>
+        <button
+          v-if="ranked && sort !== RANK"
+          type="button"
+          class="blo-act"
+          data-testid="counties-rank-order"
+          @click="sortBy(RANK)"
+        >Back to rank order</button>
       </p>
 
       <!-- DP-D1: the form, under the line that offered it and above the table
@@ -146,20 +160,35 @@
       </div>
 
       <div class="counties-scroll">
-        <table class="counties-table">
+        <table ref="table" class="counties-table">
           <thead>
             <tr>
+              <!-- "Only marked places": the order they were put in. -->
+              <th v-if="ranked" scope="col" class="c-rank">
+                <button
+                  type="button"
+                  class="c-sort"
+                  title="Their order on the Marked places tab"
+                  data-testid="county-sort-rank"
+                  @click="sortBy(RANK)"
+                >
+                  Rank<span v-if="sort === RANK" class="c-dir">{{ dir === 'asc' ? '▲' : '▼' }}</span>
+                </button>
+              </th>
               <th scope="col" class="c-name">
                 <button type="button" class="c-sort" data-testid="county-sort" @click="sortBy('')">
                   County<span v-if="sort === ''" class="c-dir">{{ dir === 'asc' ? '▲' : '▼' }}</span>
                 </button>
               </th>
-              <!-- PP-A2: beside the name, so a wide set does not scroll it
-                   out of reach. It names the reader's current set, which is
-                   where a press goes even on another set's page. -->
-              <th v-if="internalUser" scope="col" class="c-place" data-testid="county-place-head" :title="placeHead">
-                <span class="c-place-head">{{ placeHead }}</span>
-              </th>
+              <!-- PP-A2: beside the name, and only as wide as its mark, so it
+                   costs the numbers nothing. -->
+              <th
+                v-if="internalUser"
+                scope="col"
+                class="c-place"
+                title="The counties marked in this set"
+                data-testid="county-place-head"
+              >Marked</th>
               <th v-for="col in cols" :key="col.id" scope="col" class="c-num">
                 <span class="c-head">
                   <!-- Sorting stays the header's own gesture: it is the one a
@@ -186,28 +215,30 @@
             </tr>
           </thead>
           <tbody>
-            <!-- DP-A4: the row opens the county. It was an inert `<tr>` with
-                 no handler at all — 3,233 rows of numbers and nothing to
-                 press. A button inside each cell would be 30,000 controls, so
-                 the ROW is the control, with the keyboard equivalents a
-                 clickable row owes. -->
+            <!-- DP-A4: the row opens the county, for a mouse. For a keyboard
+                 and a screen reader the county's NAME does (its click bubbles
+                 to the row): the row used to be the button, and the mark
+                 inside it made one control nested in another. -->
             <tr
               v-for="row in shown"
               :key="row.geoId"
               class="c-row"
               :class="{ 'c-row--open': openGeoId === row.geoId }"
-              tabindex="0"
-              role="button"
-              :aria-label="`Open ${row.name}`"
-              :aria-pressed="openGeoId === row.geoId"
               data-testid="county-row"
               @click="openRow(row.geoId)"
-              @keydown.enter.prevent="openRow(row.geoId)"
-              @keydown.space.prevent="openRow(row.geoId)"
             >
-              <th scope="row" class="c-name">{{ row.name }}</th>
+              <td v-if="ranked" class="c-rank" data-testid="county-rank">{{ row.rank }}</td>
+              <th scope="row" class="c-name">
+                <button
+                  type="button"
+                  class="c-open"
+                  :aria-expanded="openGeoId === row.geoId"
+                  :data-open-for="row.geoId"
+                  data-testid="county-open"
+                >{{ row.name }}</button>
+              </th>
               <td v-if="internalUser" class="c-place">
-                <PlaceToggle compact :geo-id="row.geoId" :name="row.name" testid="county-place" />
+                <PlaceToggle icon :geo-id="row.geoId" :name="row.name" testid="county-place" />
               </td>
               <td v-for="col in cols" :key="col.id" class="c-num" :class="{ blank: row.cells[col.id] === null }">
                 {{ print(row.cells[col.id], col) }}
@@ -221,6 +252,7 @@
            who pressed a row is reading the row and this together. -->
       <SetCountyDrawer
         v-if="openRowData"
+        ref="drawer"
         :geo-id="openRowData.row.geoId"
         :name="openRowData.row.name"
         :state-name="openRowData.row.stateName"
@@ -229,7 +261,7 @@
         :total="rows.length"
         :sort-label="sortLabel"
         :place-href="placeHref(openRowData.row.geoId)"
-        @close="openGeoId = ''"
+        @close="closeRow"
         @prev="step(-1)"
         @next="step(1)"
         @show-on-map="emit('show-on-map', openRowData.row.geoId)"
@@ -276,14 +308,13 @@
  *    because a file that quietly stopped at 250 of 3,233 would be worse than
  *    no file.
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SetCountyDrawer from '@/components/SetCountyDrawer.vue'
 import PlaceToggle from '@/components/PlaceToggle.vue'
 import { useAuth } from '@/composables/useAuth'
-import { DEFAULT_SELECTION_NAME, placesSet } from '@/lib/selections'
 import HoldAsDatasetForm, { type HoldColumnChoice } from '@/components/HoldAsDatasetForm.vue'
 import { setCountyCsv, setCountyCsvFilename, type DerivedColumn, type HeldDataset } from '@/lib/workingSets'
-import { getCountyByGeoId } from '@/lib/countyLookup'
+import { getCountyByGeoId, initCountyLookup } from '@/lib/countyLookup'
 import { readable } from '@/lib/layerStats'
 
 /**
@@ -344,6 +375,12 @@ const props = defineProps<{
    *  asking. With no permission there is no control, rather than a press
    *  that can only be refused. */
   canHold?: boolean
+  /** The reader could hold it, but the table is filtered and holding takes
+   *  every county: say so where the button was. */
+  holdPaused?: boolean
+  /** PP-A4: the counties shown are these, in this order. Adds the Rank column
+   *  and opens on it. Null when the table is not narrowed to marked places. */
+  ranked?: string[] | null
 }>()
 
 const emit = defineEmits<{
@@ -367,10 +404,6 @@ const emit = defineEmits<{
 }>()
 
 const { internalUser } = useAuth()
-
-const placeHead = computed(() =>
-  placesSet.value ? `${DEFAULT_SELECTION_NAME} in ${placesSet.value.name}` : 'Shortlist',
-)
 
 interface Col {
   id: string
@@ -438,10 +471,26 @@ interface Row {
   stateName: string
   /** False when the lookup has no name and the GEOID is standing in. */
   named: boolean
+  /** Its place in `ranked`, from 1. 0 when the table is not ranked. */
+  rank: number
   cells: Record<string, number | null>
 }
 
+// The lookup is a module cache, not a ref: without this a direct visit could
+// keep the GEOIDs it drew before the names arrived.
+const namesReady = ref(false)
+onMounted(async () => {
+  try {
+    await initCountyLookup()
+    namesReady.value = true
+  } catch {
+    // The GEOID stands in.
+  }
+})
+
 const rows = computed<Row[]>(() => {
+  void namesReady.value
+  const rankOf = new Map((props.ranked ?? []).map((geoId, i) => [geoId, i + 1]))
   const byCol = valuesByCol.value
   const geoIds = new Set(props.universe)
   // A derived column can carry a county no raw layer does — an index is
@@ -462,6 +511,7 @@ const rows = computed<Row[]>(() => {
       name: known ? `${known.name}, ${known.stateAbbr}` : geoId,
       stateName: known?.stateName ?? '',
       named: !!known,
+      rank: rankOf.get(geoId) ?? 0,
       cells,
     }
   })
@@ -477,11 +527,16 @@ function nameOf(geoId: string): { name: string; stateAbbr: string; stateName: st
   }
 }
 
-/** '' is the county name; anything else is a column id. */
-const sort = ref('')
+/** Not a column id: those are slugs. */
+const RANK = '#rank'
+
+/** '' is the county name, `RANK` the marked places' own order; anything else
+ *  is a column id. */
+const sort = ref(props.ranked ? RANK : '')
 const dir = ref<'asc' | 'desc'>('asc')
 
 const sortLabel = computed(() => {
+  if (sort.value === RANK) return dir.value === 'asc' ? 'rank' : 'rank, last first'
   if (!sort.value) return `county name, ${dir.value === 'asc' ? 'A–Z' : 'Z–A'}`
   const col = cols.value.find(c => c.id === sort.value)
   return `${col?.name ?? sort.value}, ${dir.value === 'desc' ? 'highest first' : 'lowest first'}`
@@ -495,8 +550,20 @@ function sortBy(id: string): void {
   sort.value = id
   // Highest first on a number, A–Z on the name: the useful direction for an
   // index is the top of it, and the useful direction for a name is the start.
-  dir.value = id ? 'desc' : 'asc'
+  dir.value = id && id !== RANK ? 'desc' : 'asc'
 }
+
+// "Show every county" takes the ranking with it, and "Only marked places"
+// brings it back.
+watch(
+  () => !!props.ranked,
+  on => {
+    if (on || sort.value === RANK) {
+      sort.value = on ? RANK : ''
+      dir.value = 'asc'
+    }
+  },
+)
 
 /** Every row in the order the table is reading them. The display cap is
  *  applied after this, and the download and the drawer's Previous/Next both
@@ -506,6 +573,7 @@ const sorted = computed<Row[]>(() => {
   const key = sort.value
   const sign = dir.value === 'asc' ? 1 : -1
   return [...rows.value].sort((a, b) => {
+    if (key === RANK) return sign * (a.rank - b.rank)
     if (!key) {
       // A county we cannot NAME sorts after the ones we can, either way up.
       // Alphabetically a bare GEOID beats every letter, so the default sort
@@ -583,9 +651,28 @@ const openMenu = computed(() => {
 
 const openGeoId = ref('')
 
-function openRow(geoId: string): void {
-  openGeoId.value = openGeoId.value === geoId ? '' : geoId
+const drawer = ref<InstanceType<typeof SetCountyDrawer> | null>(null)
+
+/** The drawer is under the table, which can be 250 rows away: a press that
+ *  opened it off the screen looked like a press that did nothing. */
+async function openRow(geoId: string): Promise<void> {
+  if (openGeoId.value === geoId) return closeRow()
+  openGeoId.value = geoId
+  await nextTick()
+  drawer.value?.$el.scrollIntoView?.({ block: 'nearest' })
 }
+
+/** And back to the row it was opened from, or walked to. */
+async function closeRow(): Promise<void> {
+  const geoId = openGeoId.value
+  openGeoId.value = ''
+  await nextTick()
+  const name = table.value?.querySelector<HTMLElement>(`[data-open-for="${geoId}"]`)
+  name?.scrollIntoView?.({ block: 'nearest' })
+  name?.focus({ preventScroll: true })
+}
+
+const table = ref<HTMLElement | null>(null)
 
 /** The open county, its place in the sort, and every column printed. */
 const openRowData = computed(() => {
@@ -807,6 +894,15 @@ function download(): void {
   white-space: nowrap;
 }
 
+/* A layer's name can be a sentence over a two-digit number. It wraps, so that
+   the last column (usually the set's index) is not pushed out of sight. */
+.c-num .c-sort {
+  width: max-content;
+  max-width: 11.5rem;
+  white-space: normal;
+  text-wrap: balance;
+}
+
 .c-sort:hover {
   color: var(--blo-ink);
 }
@@ -840,25 +936,63 @@ function download(): void {
   color: var(--blo-ink);
 }
 
-.counties-table thead .c-place {
-  padding: 7px 10px;
+/* The county stays put while its numbers scroll sideways: a number with no
+   name beside it is nobody's. Opaque, so nothing shows through. */
+.counties-table .c-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #ffffff;
+  box-shadow: 1px 0 0 var(--blo-cream-divider);
 }
 
-/* Named after a set, whose name can be a sentence: two lines, narrow, so the
-   column costs the numbers beside it as little as it can. */
-.c-place-head {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  max-width: 8rem;
-  overflow: hidden;
+.counties-table thead .c-name {
+  z-index: 2;
+  background: var(--blo-cream, #f7f4ee);
+}
+
+.counties-table .c-row:hover .c-name,
+.counties-table .c-row--open .c-name {
+  background: var(--blo-cream, #f7f4ee);
+}
+
+/* The name is the row's control. It reads as text until it is reached. */
+.c-open {
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.c-row:hover .c-open {
+  text-decoration: underline;
+}
+
+.c-open:focus-visible {
+  outline: 2px solid var(--blo-green-deep, #1f7a2e);
+  outline-offset: 2px;
+}
+
+.counties-table .c-place {
+  width: 1%;
+  text-align: center;
+}
+
+.counties-table thead .c-place {
+  padding: 7px 10px;
   font-weight: 600;
-  line-height: 1.25;
-  white-space: normal;
   color: var(--blo-stone);
 }
 
-.c-num {
+.counties-table .c-rank {
+  width: 1%;
+  text-align: right;
+}
+
+.counties-table .c-num {
   text-align: right;
 }
 
@@ -875,8 +1009,7 @@ thead .c-num .c-sort {
   cursor: pointer;
 }
 
-.c-row:hover,
-.c-row:focus-visible {
+.c-row:hover {
   background: var(--blo-cream, #f7f4ee);
 }
 
@@ -899,6 +1032,16 @@ thead .c-num .c-sort {
 @media (max-width: 640px) {
   .counties-table {
     font-size: var(--blo-text-meta);
+  }
+
+  /* Half the screen is the numbers'. */
+  .counties-table .c-name {
+    max-width: 9.5rem;
+    white-space: normal;
+  }
+
+  .c-open {
+    min-height: 32px;
   }
 }
 </style>

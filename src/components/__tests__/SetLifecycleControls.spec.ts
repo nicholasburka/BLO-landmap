@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
@@ -44,6 +44,7 @@ import {
   type WorkingSetDetailRow,
   type WorkingSetRow,
 } from '@/lib/workingSets'
+import { resetCurrentSetForTests, useCurrentSet } from '@/composables/useCurrentSet'
 import SetLifecycleControls from '../SetLifecycleControls.vue'
 
 const mockedPublish = vi.mocked(publishWorkingSet)
@@ -381,13 +382,29 @@ describe('share', () => {
 })
 
 describe('work in this set', () => {
+  beforeEach(() => resetCurrentSetForTests())
+  afterEach(() => resetCurrentSetForTests())
+
   it('puts the slug on the profile’s preference', async () => {
     mockedCurrent.mockResolvedValue('saved')
     const w = await mountIt()
     await w.get('[data-testid="set-work-here"]').trigger('click')
     await flushPromises()
     expect(mockedCurrent).toHaveBeenCalledWith('infrastructure-access')
-    expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe('Working in this set.')
+    // The control becomes the answer, and it is not a button any more.
+    expect(w.find('[data-testid="set-work-here"]').exists()).toBe(false)
+    const here = w.get('[data-testid="set-working-here"]')
+    expect(here.text()).toBe('Working in this set ✓')
+    expect(here.element.tagName).toBe('SPAN')
+    // The bar and every "Mark" read this same state.
+    expect(useCurrentSet().currentSlug.value).toBe('infrastructure-access')
+    expect((await mountIt(row({ slug: 'another' }))).find('[data-testid="set-work-here"]').exists()).toBe(true)
+  })
+
+  it('is not offered on a set this reader cannot add to', async () => {
+    for (const set of [row({ status: 'draft', owner: 'sam' }), row({ status: 'archived' })]) {
+      expect((await mountIt(set)).find('[data-testid="set-work-here"]').exists()).toBe(false)
+    }
   })
 
   it('degrades quietly when this build has no preference route', async () => {

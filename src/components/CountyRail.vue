@@ -63,9 +63,6 @@
       <div class="rail-county">
         <h2 class="rail-county-name">{{ countyName }}</h2>
         <p v-if="stateName" class="rail-state">{{ stateName }}</p>
-        <!-- PP-A2: beside the name, because it is about the county and not
-             about any one of the numbers below. -->
-        <PlaceToggle v-if="currentGeoId" class="rail-place-toggle" :geo-id="currentGeoId" testid="rail-place-toggle" />
       </div>
 
       <div v-if="score != null" class="rail-score">
@@ -162,6 +159,15 @@
       </ul>
 
       <div class="rail-exits">
+        <!-- PP-A2: with the county's own actions and not among the numbers,
+             whose "Add to set" is about a LAYER. -->
+        <PlaceToggle
+          v-if="currentGeoId"
+          class="rail-place-toggle"
+          :geo-id="currentGeoId"
+          :name="placeCounty"
+          testid="rail-place-toggle"
+        />
         <!-- DP-D3: everything about this county, not just what is drawn. The
              rail's own link, rather than a stop at the modal first: the modal
              is "the layers that are on, bigger", and the place report is the
@@ -1039,7 +1045,6 @@ function formatRank(n: number): string {
    a map and the number is what the row is for. */
 .rail-stat-add {
   flex: 0 0 auto;
-  margin-left: 0.4rem;
 }
 
 .rail-stats {
@@ -1075,7 +1080,7 @@ function formatRank(n: number): string {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 /* Comparison vs national average — color tinted from the BLO palette. */
 .rail-stat--good {
@@ -1178,8 +1183,16 @@ function formatRank(n: number): string {
   opacity: 1;
 }
 
+/* A line of its own, in the shape of the county's other actions beside it. */
 .rail-place-toggle {
-  margin: 8px 0;
+  flex: 1 1 100%;
+  margin-top: 10px;
+}
+.rail-place-toggle :deep(.place-toggle-btn) {
+  padding: 6px 12px;
+  font-weight: 600;
+  border-color: var(--blo-green-deep, #1f7a2e);
+  border-radius: 999px;
 }
 
 /* DP-D3: the two ways out of a county — its place report and the full
