@@ -206,6 +206,58 @@ describe('MapCanvas — two maps in one page (the P6-9 blocker)', () => {
     b.wrapper.unmount()
   })
 
+  it('outlines the counties it is told to, and follows a change at once', async () => {
+    const { wrapper, map } = await mountCanvas({ outlined: ['13121', '13121'] })
+    const lines = ['marked-places-casing', 'marked-places-outline'].map(id => map.getLayer(id)!)
+    for (const line of lines) {
+      expect(line.source).toBe('counties')
+      expect(line.visibility).toBe('visible')
+      // Once each: a `match` with a repeated label is refused by Mapbox.
+      expect(line.filter).toEqual(['match', ['get', 'GEOID'], ['13121'], true, false])
+    }
+    // Over the inspected county's own line, or a mark on it would not show.
+    const stack = [...map.layers.keys()]
+    expect(stack.indexOf('marked-places-casing')).toBeGreaterThan(stack.indexOf('inspect-outline'))
+    expect(stack.indexOf('marked-places-outline')).toBeGreaterThan(stack.indexOf('marked-places-casing'))
+
+    await wrapper.setProps({ outlined: ['13121', '28033'] })
+    expect(map.getLayer('marked-places-outline')!.filter).toEqual(['match', ['get', 'GEOID'], ['13121', '28033'], true, false])
+    await wrapper.setProps({ outlined: [] })
+    expect(map.getLayer('marked-places-outline')!.visibility).toBe('none')
+    wrapper.unmount()
+  })
+
+  it('draws no outline when a host names no county', async () => {
+    const { wrapper, map } = await mountCanvas()
+    expect(map.getLayer('marked-places-outline')!.visibility).toBe('none')
+    wrapper.unmount()
+  })
+
+  it('fades the rest to background for a chosen subset, and less for a top-N', async () => {
+    const { wrapper, state, map } = await mountCanvas()
+    const alphaOf = (geoId: string): number => {
+      const colour = map.getLayer('county-choropleth')!.paint['fill-color'] as any[]
+      return colour[colour.indexOf(geoId) + 1][4]
+    }
+    // One layer whose colours all have the same opacity.
+    const layers = [{ layerId: 'median_home_value', weight: 5 }]
+    const alphas = async (query: object) => {
+      state.query.apply({ layers, ...query } as never)
+      await flushPromises()
+      return [alphaOf('13121'), alphaOf('28033')].sort()
+    }
+    const [full] = await alphas({ limit: null })
+    const top = await alphas({ limit: 1 })
+    expect(top[0]).toBeCloseTo(full * 0.35)
+    expect(top[1]).toBeCloseTo(full)
+
+    const chosen = await alphas({ limit: null, only: ['13121'] })
+    expect(chosen[0]).toBeCloseTo(full * 0.1)
+    expect(chosen[1]).toBeCloseTo(full)
+    expect(alphaOf('13121')).toBe(chosen[1])
+    wrapper.unmount()
+  })
+
   it('publishes window.__bloMap only for the canvas that claims it', async () => {
     const pane = await mountCanvas()
     expect((window as any).__bloMap).toBeUndefined()

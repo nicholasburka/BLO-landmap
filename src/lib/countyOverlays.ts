@@ -1,13 +1,15 @@
 /**
  * The county outline layers a map draws on top of the choropleth (P6-10).
  *
- * Five line layers, all on the `counties` source, all created hidden and
+ * Seven line layers, all on the `counties` source, all created hidden and
  * driven afterwards by `setFilter` / `visibility`:
  *
  *  - the hover outline, which `MapCanvas` owns (it is part of the choropleth's
  *    hover feedback);
  *  - the set and active outlines and the inspect halo and outline, which the
- *    public map's walkthrough and inspect rail drive (`Map.vue`).
+ *    public map's walkthrough and inspect rail drive (`Map.vue`);
+ *  - the marked-places outline and its casing, which `MapCanvas` drives from
+ *    its `outlined` prop.
  *
  * They live here rather than in either component because the layers are map
  * plumbing with no state of their own, and because a canvas and the chrome
@@ -31,6 +33,16 @@ export const HOVER_OUTLINE_LAYER = "county-hover-outline";
 // underlying Mapbox basemap detail (roads, towns, water) shows through.
 export const INSPECT_HALO_LAYER = "inspect-halo";
 export const INSPECT_OUTLINE_LAYER = "inspect-outline";
+// Marked places: ink inside a light casing, so it reads over any choropleth
+// colour, and by lightness alone for a reader who cannot tell the hues apart.
+export const MARKED_CASING_LAYER = "marked-places-casing";
+export const MARKED_OUTLINE_LAYER = "marked-places-outline";
+
+/** These counties, as a layer filter. `match` looks a GEOID up; `in` would
+ *  scan the whole list once per county. It refuses a repeat or an empty list. */
+export function geoIdFilter(geoIds: readonly string[]): unknown[] {
+  return ["match", ["get", "GEOID"], geoIds.length ? [...new Set(geoIds)] : ["__none__"], true, false];
+}
 
 /** Created once per style. Filters update reactively via watchers. */
 export function addCountyOverlayLayers(map: OverlayMapLike): void {
@@ -109,4 +121,23 @@ export function addCountyOverlayLayers(map: OverlayMapLike): void {
     filter: ["==", ["get", "GEOID"], "__none__"],
     layout: { visibility: "none" },
   });
+
+  // Marked places — last, so a marked county that is also the one being
+  // inspected still shows its mark, with the green halo around it.
+  for (const [id, color, near, far] of [
+    [MARKED_CASING_LAYER, "#ffffff", 4, 7],
+    [MARKED_OUTLINE_LAYER, "#111111", 2, 3.5],
+  ] as const) {
+    map.addLayer({
+      id,
+      type: "line",
+      source: "counties",
+      paint: {
+        "line-color": color,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 3, near, 8, far],
+      },
+      filter: geoIdFilter([]),
+      layout: { visibility: "none", "line-join": "round" },
+    });
+  }
 }

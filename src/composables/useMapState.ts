@@ -51,6 +51,7 @@ import { stateCodeFor, stateCodeForFips } from '@/config/stateFips'
 // dictates, the places we hold no polygon for, and the "<name>, <ST>" label.
 import { countyLabelFor, countyNameFor, type CountyFeatureName } from '@/lib/countyNames'
 import type { ScoringQuery, ScoringFilter } from '@/types/mapTypes'
+import { scoredTitle } from '@/lib/lensHeader'
 import { useMapData } from '@/composables/useMapData'
 import { usePersonalizedScore, type DataMaps } from '@/composables/usePersonalizedScore'
 import {
@@ -492,7 +493,8 @@ export function useMapState(init: MapStateInit = {}) {
    *  only one on this used to fall through to "BLO Livability Index" over a
    *  map whose counties were not even drawn (2026-12-08). What is on screen
    *  then is the state wash, so it is named — in selection order, like the
-   *  drawn overlays MW-4 names — and the index only when nothing else is. */
+   *  drawn overlays MW-4 names — and the index only when nothing else is.
+   *  Several scored layers are named, not called the index they are not. */
   const activeLayerName = computed(() => {
     if (allSelectedLayers.value.length === 0) {
       const states = selectedInternalLayers.value
@@ -504,7 +506,8 @@ export function useMapState(init: MapStateInit = {}) {
     if (allSelectedLayers.value.length === 1) {
       return LAYER_REGISTRY[allSelectedLayers.value[0]]?.name ?? allSelectedLayers.value[0]
     }
-    return 'BLO Livability Index'
+    // Two or more are a score of their own, and never the BLO Livability Index.
+    return scoredTitle(allSelectedLayers.value.map(id => LAYER_REGISTRY[id]?.name ?? id))
   })
 
   /**

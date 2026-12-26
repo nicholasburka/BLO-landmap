@@ -85,6 +85,15 @@ describe('useMapState — one map, one answer', () => {
     expect(DEMOGRAPHIC_LAYERS.find(l => l.id === 'combined_scores_v2')?.visible).toBe(true)
   })
 
+  it('names the layers when several are scored, and never calls them the BLO Livability Index', () => {
+    const { layers, query } = useMapState()
+    const score = (...ids: string[]) => query.apply({ layers: ids.map(layerId => ({ layerId, weight: 5 })) } as never)
+    score('pct_Black', 'life_expectancy')
+    expect(layers.activeName.value).toBe('Percent Black + Life Expectancy')
+    score('pct_Black', 'life_expectancy', 'median_home_value', 'commute_time')
+    expect(layers.activeName.value).toBe('Percent Black + Life Expectancy + 2 more')
+  })
+
   it('starts on the BLO Livability Index, whichever instance it is', () => {
     const a = useMapState()
     a.toggleDemographicLayer('combined_scores_v2') // a turns it off

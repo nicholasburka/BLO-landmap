@@ -96,6 +96,23 @@ describe('MapPane (P6-14)', () => {
     expect(paneWith().find('[data-testid="map-pane-note"]').exists()).toBe(false)
   })
 
+  it('puts a host’s county line and its own note in the header, and outlines what it is told', async () => {
+    const w = mount(MapPane, {
+      props: { layers: state.layers, query: state.query, data: state.data, note: 'unused', outlined: ['13121'] },
+      slots: { county: '<b data-testid="county">Fulton County, GA</b>', note: '<button data-testid="own-note" />' },
+      global: { plugins: [testRouter()] },
+    })
+    expect(w.find('.pane-head [data-testid="county"]').exists()).toBe(true)
+    expect(w.find('.pane-head [data-testid="own-note"]').exists()).toBe(true)
+    expect(w.find('[data-testid="map-pane-note"]').exists()).toBe(false)
+    await settleCanvas()
+    expect(lastStubMap().getLayer('marked-places-outline')!.visibility).toBe('visible')
+  })
+
+  it('has no county line without one', () => {
+    expect(paneWith().find('.pane-county').exists()).toBe(false)
+  })
+
   it('asks to be closed and does not close itself — the host owns whether it exists', async () => {
     const w = paneWith()
     await w.get('[data-testid="map-pane-close"]').trigger('click')

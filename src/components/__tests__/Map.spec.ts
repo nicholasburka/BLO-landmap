@@ -53,6 +53,8 @@ import { clearInternalLayerCache } from '@/lib/internalLayers'
 import { carriedScore } from '@/composables/useShowOnMap'
 import { clearStateOutlines } from '@/lib/stateGeometry'
 import { resetWelcomeSession, WELCOME_KEY } from '@/lib/welcome'
+import { loadPlaces, resetPlacesForTests } from '@/lib/selections'
+import { resetCurrentSetForTests } from '@/composables/useCurrentSet'
 import DATASETS from '@/config/datasetsManifest.generated.json'
 
 /**
@@ -451,6 +453,81 @@ describe('Map — deep links are honoured or refused aloud (DP-A7)', () => {
     expect(vmOf(wrapper).selectedInternalLayers).toContain('internal-broadband-county')
     expect(vmOf(wrapper).selectedDemographicLayers).toContain('pct_Black')
     wrapper.unmount()
+  })
+
+  describe('the outline around marked places', () => {
+    const set = (slug: string, name: string, places: string[], over = {}) => ({
+      slug, name, datasets: [], layers: ['pct_Black'], framing: null, status: 'published',
+      selections: [{ id: 'places', name: 'Marked places', places, live: false, savedAt: '' }],
+      ...over,
+    })
+    const MINE = set('mine', 'My set', ['13121'])
+    const OTHER = set('other', 'Other set', ['28033'])
+    const outlined = (map: ReturnType<typeof lastStubMap>) => {
+      const layer = map.getLayer('marked-places-outline')!
+      return layer.visibility === 'visible' ? (layer.filter as any[])[2] : []
+    }
+    const key = (w: { find: (s: string) => any }) => {
+      const found = w.find('[data-testid="marked-key"]')
+      return found.exists() ? found.text() : null
+    }
+    const answers = (currentSet: string | null, other: unknown = OTHER) => ({
+      '/api/profile/prefs': { prefs: { currentSet } },
+      '/api/working-sets/mine': MINE,
+      '/api/working-sets/other': other,
+      '/api/working-sets': { sets: [MINE, OTHER] },
+    })
+    beforeEach(() => {
+      resetPlacesForTests()
+      resetCurrentSetForTests()
+    })
+    afterEach(() => {
+      resetPlacesForTests()
+      resetCurrentSetForTests()
+    })
+
+    it('is the current set’s, with a key', async () => {
+      await signedIn(answers('mine'))
+      const { wrapper, map } = await mountMap()
+      await loadPlaces()
+      await settle()
+      expect(outlined(map)).toEqual(['13121'])
+      expect(key(wrapper)).toBe('Outlined: marked places')
+      wrapper.unmount()
+    })
+
+    it('is nothing for a visitor, whose own shortlist is not a set’s', async () => {
+      localStorage.setItem('blo:shortlist', JSON.stringify(['13121']))
+      const { wrapper, map } = await mountMap()
+      await loadPlaces()
+      await settle()
+      expect(outlined(map)).toEqual([])
+      expect(key(wrapper)).toBeNull()
+      wrapper.unmount()
+    })
+
+    it('is nothing with no current set', async () => {
+      await signedIn(answers(null))
+      const { wrapper, map } = await mountMap()
+      await loadPlaces()
+      await settle()
+      expect(outlined(map)).toEqual([])
+      expect(key(wrapper)).toBeNull()
+      wrapper.unmount()
+    })
+
+    it.each([
+      ['unframed', OTHER],
+      ['framed', { ...OTHER, framing: { layers: [{ layerId: 'pct_Black', weight: 5 }], filters: [], limit: null, regionStates: [], viewport: null } }],
+    ])('takes in the %s set a link opened, and names both', async (_, other) => {
+      await signedIn(answers('mine', other))
+      const { wrapper, map } = await mountMap('/?set=other')
+      await loadPlaces()
+      await settle()
+      expect(outlined(map)).toEqual(['13121', '28033'])
+      expect(key(wrapper)).toBe('Outlined: marked places in My set and Other set')
+      wrapper.unmount()
+    })
   })
 
   it('says so when a set is one this reader may not open', async () => {

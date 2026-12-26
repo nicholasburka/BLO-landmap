@@ -12,6 +12,7 @@
       :data="data"
       :hover-tooltip="!inspectActive && !walkthroughActive"
       :control-inset="mapControlInset"
+      :outlined="outlinedPlaces"
       expose-handle
       @ready="onCanvasReady"
       @counties-ready="onCountiesReady"
@@ -166,6 +167,7 @@
         <CurrentSetBar
           class="lens-current-set"
           testid="map-current-set"
+          compact
           :start-from="startSetFromMap"
           :scratch-layers="scratchLayerCount"
           @draft-made="onDraftMade"
@@ -184,6 +186,7 @@
           :layer-weights="layerWeights"
           :has-active-filters="activeFilters.length > 0"
         />
+        <MarkedKey v-if="outlinedPlaces.length" :sets="outlinedSets" />
         <!-- DP-D2 (review move 4): the verb that KEEPS a weighting, directly
              under the breakdown that shows it. The legend is where a reader
              reads "what's in this score", so it is where they can save it;
@@ -344,6 +347,8 @@ import { focusPointByLabel } from "@/lib/focusPointEntity";
 import { completeFirstRunStep } from "@/lib/firstRun";
 import Lens from "@/components/Lens.vue";
 import CurrentSetBar, { type StartFromThisPage } from "@/components/CurrentSetBar.vue";
+import MarkedKey from "@/components/MarkedKey.vue";
+import { places, placesSet, selectionOf } from "@/lib/selections";
 import { useScratch } from "@/composables/useScratch";
 import LensHeader from "@/components/LensHeader.vue";
 import { pointLayerNamesOf, scoringChipsOf } from "@/lib/lensHeader";
@@ -654,6 +659,7 @@ const resetQueryScoring = () => {
 
 const clearActiveQuery = () => {
   resetQueryScoring();
+  openedSet.value = null;
   // D3: chat narration goes stale once the query clears — drop it.
   chat.clearConversation();
   // Phase 4e: clear any open inspect rail; its context is gone too.
@@ -2441,6 +2447,35 @@ const applyMapState = async (saved: SavedMapViewState) => {
   await restoreSiteLayers(saved.siteLayers);
 };
 
+/** The set a `?set=` link opened, and its marked places. Kept here because
+ *  the URL drops `set` once the map has been restored from it. */
+const openedSet = ref<{ slug: string; name: string; places: string[] } | null>(null);
+
+watch(internalUser, user => {
+  if (!user) openedSet.value = null;
+});
+
+/** The sets whose marked places are outlined: the reader's current one, and
+ *  one a link opened. The current set's are read live, so a mark shows as it
+ *  is made. Nothing for a visitor: `places` would be their own shortlist. */
+const outlinedFrom = computed(() => {
+  if (!internalUser.value) return [];
+  const current = placesSet.value;
+  const from = current ? [{ slug: current.slug, name: current.name, places: places.value }] : [];
+  const opened = openedSet.value;
+  if (opened && opened.slug !== current?.slug) from.push(opened);
+  return from.filter(set => set.places.length > 0);
+});
+const outlinedPlaces = computed(() => outlinedFrom.value.flatMap(set => set.places));
+
+/** Named only when they are not simply the current set's, which the panel
+ *  already names. */
+const outlinedSets = computed(() =>
+  outlinedFrom.value.some(set => set.slug !== placesSet.value?.slug)
+    ? outlinedFrom.value.map(set => set.name)
+    : [],
+);
+
 /**
  * `?set=<slug>` — open a working set's own framing on the full map (P11-2).
  *
@@ -2464,6 +2499,7 @@ const applySetFraming = async (slug: string) => {
       console.warn(`[sets] no such working set: ${slug}`);
       return;
     }
+    openedSet.value = { slug: set.slug, name: set.name, places: selectionOf(set)?.places ?? [] };
     if (set.framing?.layers?.length) {
       await applyMapState(readMapState(set.framing as unknown as Record<string, unknown>));
       return;

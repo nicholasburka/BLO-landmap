@@ -35,6 +35,52 @@
       >Work in a set ▾</button>
     </p>
 
+    <!-- STATE 1, over a map: two lines. Where the next Add goes, and the way
+         to it. Changing or leaving is behind the "⋯". -->
+    <template v-else-if="current && compact">
+      <p class="csb-compact" :data-testid="`${testid}-working`">
+        <span class="csb-compact-name" :title="compactTip">
+          <span class="csb-label">Working in </span>
+          <strong class="csb-name" :data-testid="`${testid}-name`">{{ current.name }}</strong>
+        </span>
+        <button
+          type="button"
+          class="blo-act csb-more"
+          :data-testid="`${testid}-more`"
+          :aria-expanded="moreOpen"
+          aria-label="Change or leave this set"
+          title="Change or leave this set"
+          @click="toggleMore"
+        >⋯</button>
+      </p>
+      <p class="csb-line">
+        <template v-if="marked">
+          <RouterLink class="blo-type-action" :data-testid="`${testid}-marked`" :to="marked.to">{{ marked.label }}</RouterLink>
+          <span class="csb-sep" aria-hidden="true"> · </span>
+        </template>
+        <RouterLink class="blo-type-action" :data-testid="`${testid}-open`" :to="setWorkspaceHref(current.slug)">
+          Open set
+        </RouterLink>
+      </p>
+      <div v-if="moreOpen" class="csb-menu" :data-testid="`${testid}-menu`">
+        <p class="csb-why" :data-testid="`${testid}-why`">{{ why }}</p>
+        <button
+          type="button"
+          class="blo-act"
+          :data-testid="`${testid}-change`"
+          :aria-expanded="pickerOpen"
+          @click="togglePicker"
+        >Change</button>
+        <button
+          type="button"
+          class="blo-act"
+          :data-testid="`${testid}-done`"
+          :disabled="busy"
+          @click="done"
+        >Leave set</button>
+      </div>
+    </template>
+
     <!-- STATE 1: working in a set. Go (Open set), Show (Change), and the way
          out (Leave set) — P9-13's grammar, in that order. -->
     <p v-else-if="current" class="csb-line" :data-testid="`${testid}-working`">
@@ -107,7 +153,7 @@
     </p>
 
     <!-- What being in a set changes, and what choosing one is for. -->
-    <p v-if="why" class="csb-why blo-type-meta" :data-testid="`${testid}-why`">{{ why }}</p>
+    <p v-if="why && !(compact && current)" class="csb-why blo-type-meta" :data-testid="`${testid}-why`">{{ why }}</p>
 
     <!-- The picker. One per surface, shared by every Add control on it — see
          `useCurrentSet`'s `openPicker`. Published sets and the reader's own
@@ -223,9 +269,11 @@ const props = withDefaults(
      * either way — see `useScratch`.
      */
     scratchLayers?: number
+    /** Two lines while working in a set, for a panel that covers a map. */
+    compact?: boolean
     testid?: string
   }>(),
-  { startFrom: null, scratchLayers: 0, testid: 'current-set-bar' },
+  { startFrom: null, scratchLayers: 0, compact: false, testid: 'current-set-bar' },
 )
 
 const emit = defineEmits<{
@@ -281,6 +329,18 @@ const why = computed(() => {
   return showScratch.value ? '' : 'Choose a set to collect datasets and layers as you go.'
 })
 
+/** Compact: what the two lines leave out, on hover. */
+const compactTip = computed(() =>
+  current.value ? [current.value.name, pill.value, holds.value].filter(Boolean).join(' · ') + `. ${why.value}` : '',
+)
+
+const moreOpen = ref(false)
+function toggleMore(): void {
+  moreOpen.value = !moreOpen.value
+  // The picker is opened from in here, so it does not outlive it.
+  if (!moreOpen.value) closePicker()
+}
+
 function togglePicker(): void {
   error.value = ''
   if (pickerOpen.value) closePicker()
@@ -293,6 +353,7 @@ async function pick(slug: string): Promise<void> {
   try {
     const ok = await choose(slug)
     closePicker()
+    moreOpen.value = false
     // Not an error to show as one: nothing the reader did failed, and the
     // honest thing is to say the choice will not be remembered.
     note.value = ok ? '' : 'Your current set could not be remembered, so you will have to choose it again next time.'
@@ -309,6 +370,7 @@ async function done(): Promise<void> {
   try {
     await clear()
     note.value = ''
+    moreOpen.value = false
   } catch (err) {
     error.value = friendlyError(err, 'That could not be changed.')
   } finally {
@@ -364,6 +426,37 @@ const saveAsDraft = start
   align-items: baseline;
   gap: 0.2rem;
   margin: 0;
+}
+
+.csb-compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.csb-compact-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.csb-more {
+  flex: 0 0 auto;
+  padding: 0 8px;
+  font-weight: 700;
+}
+
+.csb-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.csb-menu .csb-why {
+  flex: 1 1 100%;
 }
 
 .csb-label {
