@@ -63,4 +63,21 @@ describe('Lens panel (P5-74)', () => {
     expect(children).toEqual(['lens-tabs', 'lens-actions', 'lens-body'])
     w.unmount()
   })
+
+  it('tells the host when a phone has it collapsed, so the header can carry one more line', async () => {
+    const peek = '<template #peek="{ collapsed }"><i v-if="collapsed" class="note" /></template>'
+    const wide = mount(Lens, { slots: { peek } })
+    expect(wide.find('.note').exists()).toBe(false)
+    wide.unmount()
+
+    const width = window.innerWidth
+    window.innerWidth = 390
+    const phone = mount(Lens, { slots: { peek } })
+    await phone.vm.$nextTick()
+    expect(phone.find('.lens-header .note').exists()).toBe(true)
+    await phone.get('.lens-header').trigger('click')
+    expect(phone.find('.note').exists()).toBe(false)
+    phone.unmount()
+    window.innerWidth = width
+  })
 })

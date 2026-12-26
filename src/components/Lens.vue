@@ -40,6 +40,9 @@
       <slot name="header">
         <span class="lens-header-fallback">This map</span>
       </slot>
+      <!-- One more line for the host, which is told when the panel is
+           collapsed: nothing below this header is on screen then. -->
+      <slot name="peek" :collapsed="isMobile && !mobileExpanded" />
     </header>
 
     <div
@@ -464,6 +467,12 @@ onBeforeUnmount(() => {
 
   .lens--mobile-peek {
     max-height: 56px;
+  }
+  .lens--mobile-peek:has(.marked-key) {
+    max-height: 84px;
+  }
+  .lens--mobile-peek :deep(.marked-key) {
+    flex: 1 1 100%;
   }
   .lens--mobile-peek .lens-tabs-and-body {
     /* Already hidden via class; ensure no scroll height */
