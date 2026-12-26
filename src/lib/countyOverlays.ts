@@ -6,10 +6,11 @@
  *
  *  - the hover outline, which `MapCanvas` owns (it is part of the choropleth's
  *    hover feedback);
- *  - the set and active outlines and the inspect halo and outline, which the
- *    public map's walkthrough and inspect rail drive (`Map.vue`);
- *  - the marked-places outline and its casing, which `MapCanvas` drives from
- *    its `outlined` prop.
+ *  - the set and active outlines, which the public map's walkthrough drives
+ *    (`Map.vue`);
+ *  - the inspect halo and outline and the marked-places outline and its
+ *    casing, which `MapCanvas` drives from its `selectedGeoId` and `outlined`
+ *    props.
  *
  * They live here rather than in either component because the layers are map
  * plumbing with no state of their own, and because a canvas and the chrome
@@ -25,11 +26,23 @@ export interface OverlayMapLike {
   addLayer: (layer: any) => void
 }
 
+/**
+ * The basemap layer every county fill goes under: its first boundary line, or
+ * failing that its first label. A fill with no `beforeId` lands on top of the
+ * whole style, and city and state names were read through the county colours.
+ */
+export function fillAnchor(map: {
+  getStyle: () => { layers?: readonly object[] } | null | undefined
+}): string | undefined {
+  const layers = (map.getStyle()?.layers ?? []) as readonly { id: string; type: string; "source-layer"?: string }[]
+  return layers.find((l) => l["source-layer"] === "admin" || l.type === "symbol")?.id
+}
+
 export const SET_OUTLINE_LAYER = "walkthrough-set-outline";
 export const ACTIVE_OUTLINE_LAYER = "walkthrough-active-outline";
 export const HOVER_OUTLINE_LAYER = "county-hover-outline";
-// Inspect mode (single county selected via click): a soft halo, a crisp
-// green outline, and a fill-opacity drop inside the polygon so the
+// The selected county: a crisp green outline in a light rim, so it reads over
+// a green choropleth with the whole country in view, and a fill-opacity drop inside the polygon so the
 // underlying Mapbox basemap detail (roads, towns, water) shows through.
 export const INSPECT_HALO_LAYER = "inspect-halo";
 export const INSPECT_OUTLINE_LAYER = "inspect-outline";
@@ -42,6 +55,15 @@ export const MARKED_OUTLINE_LAYER = "marked-places-outline";
  *  scan the whole list once per county. It refuses a repeat or an empty list. */
 export function geoIdFilter(geoIds: readonly string[]): unknown[] {
   return ["match", ["get", "GEOID"], geoIds.length ? [...new Set(geoIds)] : ["__none__"], true, false];
+}
+
+/** How wide the selected county's two lines are. Round a marked county they
+ *  widen past the mark's own, or it would cover them. */
+export function selectedWidths(marked: boolean): { halo: unknown; outline: unknown } {
+  const byZoom = (near: number, far: number) => ["interpolate", ["linear"], ["zoom"], 3, near, 8, far];
+  return marked
+    ? { halo: byZoom(12, 16), outline: byZoom(8, 12) }
+    : { halo: byZoom(6, 7), outline: 3 };
 }
 
 /** Created once per style. Filters update reactively via watchers. */
@@ -91,17 +113,15 @@ export function addCountyOverlayLayers(map: OverlayMapLike): void {
     layout: { visibility: "none" },
   });
 
-  // Inspect halo — wide, soft green glow that gives the selected county
-  // presence even when the user has zoomed out or is scanning the map.
+  // The selected county's light rim.
   map.addLayer({
     id: INSPECT_HALO_LAYER,
     type: "line",
     source: "counties",
     paint: {
-      "line-color": "#1f7a2e",
-      "line-width": 10,
-      "line-opacity": 0.22,
-      "line-blur": 4,
+      "line-color": "#ffffff",
+      "line-width": selectedWidths(false).halo,
+      "line-opacity": 0.9,
     },
     filter: ["==", ["get", "GEOID"], "__none__"],
     layout: { visibility: "none" },
@@ -115,7 +135,7 @@ export function addCountyOverlayLayers(map: OverlayMapLike): void {
     source: "counties",
     paint: {
       "line-color": "#1f7a2e",
-      "line-width": 3,
+      "line-width": selectedWidths(false).outline,
       "line-opacity": 1,
     },
     filter: ["==", ["get", "GEOID"], "__none__"],
@@ -123,7 +143,7 @@ export function addCountyOverlayLayers(map: OverlayMapLike): void {
   });
 
   // Marked places — last, so a marked county that is also the one being
-  // inspected still shows its mark, with the green halo around it.
+  // selected still shows its mark, with the green outline around it.
   for (const [id, color, near, far] of [
     [MARKED_CASING_LAYER, "#ffffff", 4, 7],
     [MARKED_OUTLINE_LAYER, "#111111", 2, 3.5],

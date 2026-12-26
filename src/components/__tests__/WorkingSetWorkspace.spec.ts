@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
-import { mapboxStubModule, resetMapboxStub } from '@/testing/mapboxStub'
+import { lastStubMap, mapboxStubModule, resetMapboxStub } from '@/testing/mapboxStub'
 
 /**
  * Two interfaces over one working set (P7-2).
@@ -2481,6 +2481,67 @@ describe('the Marked places tab (PP-A4)', () => {
     expect(w.findAll('[data-testid="county-row"]')).toHaveLength(1)
     await w.get('[data-testid="counties-places-only"]').setValue(false)
     expect(w.findAll('[data-testid="county-row"]').length).toBeGreaterThan(1)
+    w.unmount()
+  })
+
+  it('"Show every county" goes back to where the map was, or to the whole country', async () => {
+    const w = await mountAt(mapView())
+    await settleMap()
+    const map = lastStubMap()
+    map.jumpTo({ center: [-90, 33], zoom: 5 })
+    await map.fire('moveend')
+    const fit = () => w.findComponent(MapPane).props('fit')
+    const toggleElsewhere = async (on: boolean) => {
+      await switchTo(w, 'counties')
+      await w.get('[data-testid="counties-places-only"]').setValue(on)
+      await switchTo(w, 'map')
+      await settleMap()
+    }
+    await toggleElsewhere(true)
+    expect(fit()).toMatchObject({ geoIds: ['28033'] })
+    await w.get('[data-testid="places-filter-clear"]').trigger('click')
+    expect(fit()).toEqual({ center: [-90, 33], zoom: 5 })
+    w.unmount()
+
+    // Filtered before the map was ever open: there is nowhere to go back to.
+    const fresh = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
+    await fresh.get('[data-testid="places-only"]').setValue(true)
+    await switchTo(fresh, 'map')
+    await settleMap()
+    await fresh.get('[data-testid="places-filter-clear"]').trigger('click')
+    expect(fresh.findComponent(MapPane).props('fit')).toMatchObject({ bbox: [-124.8, 24.4, -66.9, 49.4] })
+    fresh.unmount()
+  })
+
+  it('has the public map’s scale under its layers, and the pressed county highlighted', async () => {
+    const w = await mountAt(mapView())
+    await settleMap()
+    const legend = w.get('[data-testid="set-layer-list-panel"] [data-testid="set-map-legend"]')
+    expect(legend.find('.lens-legend-gradient').exists()).toBe(true)
+    const pane = w.findComponent(MapPane)
+    expect(pane.props('selectedGeoId')).toBeNull()
+    pane.vm.$emit('county-click', '28033')
+    await flushPromises()
+    expect(pane.props('selectedGeoId')).toBe('28033')
+    w.unmount()
+  })
+
+  it('gives the map the height the window has left, within reason', async () => {
+    const height = window.innerHeight
+    const top = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 400 } as DOMRect)
+    const w = await mountAt(mapView())
+    await settleMap()
+    const at = async (innerHeight: number) => {
+      window.innerHeight = innerHeight
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      return (w.get('[data-testid="interface-map"]').element as HTMLElement).style.getPropertyValue('--set-map-height')
+    }
+    expect(await at(900)).toBe('488px')
+    expect(await at(500)).toBe('340px')
+    expect(await at(3000)).toBe('860px')
+    window.innerHeight = height
+    top.mockRestore()
     w.unmount()
   })
 

@@ -71,6 +71,7 @@ import { defaultRollupOf, parentIdOf, rollupsOf, type RollupLike } from '@/lib/r
 // DP-D3: the same national figure the public map's rail colours a stat
 // against, so one county reads alike in the rail and in the pane.
 import { NATIONAL_AVERAGES } from '@/config/nationalAverages'
+import { hasCountyValue } from '@/lib/noData'
 import type { EntityRef } from '@/lib/entityRail'
 import type { QueryStateInput, RankedCountyInfo } from '@/lib/mapTools'
 // Type only — DP-B4's framing builders below answer "this map, as the thing a
@@ -210,6 +211,12 @@ export interface MapLayerState {
    * the outer object.
    */
   rawValue: (layerId: string, geoId: string) => unknown
+  /**
+   * The drawn areas that what is shaded says nothing about, by GEOID: the one
+   * layer, or a score none of whose layers has a value there. The canvas
+   * hatches them, the legend counts them and the tooltip says so.
+   */
+  noData: ComputedRef<ReadonlySet<string>>
   /**
    * DP-D2: re-read the library's layer manifest into this map.
    *
@@ -674,6 +681,30 @@ export function useMapState(init: MapStateInit = {}) {
         return undefined
     }
   }
+
+  /** See `MapLayerState.noData`. */
+  const noDataGeoIds = computed<ReadonlySet<string>>(() => {
+    const none: ReadonlySet<string> = new Set()
+    const scored = allSelectedLayers.value
+    let isBlank: (geoId: string) => boolean
+    if (scored.length >= 2) {
+      // A library layer still on its way is not a layer with nothing in it.
+      if (scored.some(id => isInternalLayerId(id) && !internalLayerValues.value[id])) return none
+      const scores = personalizedScores.value
+      isBlank = geoId => {
+        const county = scores.get(geoId)
+        return !county || (county.score === null && !county.filteredOut)
+      }
+    } else {
+      // The index is drawn from its own column and is in no scoring query.
+      const layerId = scored[0] ?? selectedDemographicLayers.value[0]
+      if (!layerId) return none
+      isBlank = geoId => !hasCountyValue(layerId, getRawLayerValueFor(layerId, geoId))
+    }
+    const blank = [...drawnGeoIds.value].filter(isBlank)
+    // Nothing anywhere is a file that has not landed, not a map with no data.
+    return blank.length === drawnGeoIds.value.size ? none : new Set(blank)
+  })
 
   /** The 2-letter state code for a GEOID. The GEOID's own FIPS prefix answers
    *  it outright (P6-19's one state table); `diversityData`'s STNAME is the
@@ -1329,6 +1360,7 @@ export function useMapState(init: MapStateInit = {}) {
     pointCountyFilters,
     countyLabel,
     rawValue: getRawLayerValueFor,
+    noData: noDataGeoIds,
     reload: loadInternalLayers,
     showPointsInCounty,
     showCountyRollup,
@@ -1577,9 +1609,9 @@ function statSourceOf(layerId: string, source: string): { href: string; label: s
  * above (`countyScoreOf`). A shaded state layer is excluded for the same
  * reason it is excluded from the query — it has no county value to show.
  *
- * Blank is not zero: a layer with no value for this county formats as the
- * registry's own missing string rather than being dropped, so a reader can
- * see that the map is drawing a layer this county is not in.
+ * Blank is not zero: a layer with no value for this county says "No data"
+ * rather than being dropped, so a reader can see that the map is drawing a
+ * layer this county is not in.
  */
 export function countyStatsOf(
   layers: MapLayerState,
@@ -1610,7 +1642,7 @@ export function countyStatsOf(
     return {
       layerId,
       name: layerNameOf(layers, layerId),
-      value: reg?.formatValue(raw) ?? '—',
+      value: hasCountyValue(layerId, raw) ? (reg?.formatValue(raw ?? 0) ?? '—') : 'No data',
       delta,
       tooltip: [reg?.description, sourceLine].filter(Boolean).join('\n'),
       ...(link ? { sourceHref: link.href, sourceLabel: link.label } : {}),

@@ -119,6 +119,8 @@
       </li>
     </template>
     </ul>
+    <!-- The scale those layers are drawn in, where a host has one to show. -->
+    <slot />
   </div>
 </template>
 
@@ -188,7 +190,7 @@ const props = withDefaults(
   { grouped: false, loading: false },
 )
 
-/** The default swatch for a layer whose manifest declares no colour. */
+/** The default swatch for a drawn layer whose manifest declares no colour. */
 const FALLBACK = '#6b7280'
 
 /** What this panel is, in two words. It floats over the canvas now, so it
@@ -272,8 +274,8 @@ const rows = computed<Row[]>(() =>
       return {
         id,
         known: true,
-        // The list has always drawn a square for a layer with no colour of
-        // its own, so the rows line up whatever the manifest says.
+        // Only a drawn layer has a colour of its own. A county layer is a
+        // ramp, which is the legend's to show.
         layer: { ...toFeatureRowLayer(feature), color: feature.color ?? FALLBACK },
         on: drawn?.on ?? props.layers.points.value.includes(id),
         county: false,
@@ -286,7 +288,7 @@ const rows = computed<Row[]>(() =>
       return {
         id,
         known: true,
-        layer: { ...toRowLayer(county), color: FALLBACK },
+        layer: toRowLayer(county),
         on: props.layers.internal.value.includes(id),
         county: true,
         category: null,
@@ -306,7 +308,7 @@ const rows = computed<Row[]>(() =>
       return {
         id,
         known: true,
-        layer: { ...toRowLayer(def), color: FALLBACK },
+        layer: toRowLayer(def),
         // The contamination choropleth is one boolean rather than a list, so
         // it is still toggleable — just not through a category array.
         on: category
@@ -414,6 +416,8 @@ function measuresLabel(count: number): string {
    itself is unchanged — what moved is where it sits, because a control for
    the map belongs ON the map and not below the fold under it. */
 .set-layers-panel {
+  display: flex;
+  flex-direction: column;
   padding: 8px 10px;
 }
 
@@ -432,6 +436,10 @@ function measuresLabel(count: number): string {
   padding: 0;
   display: grid;
   gap: 0.2rem;
+  /* Over a short map a long list scrolls, and the scale under it stays put. */
+  flex: 0 1 auto;
+  min-height: 3rem;
+  overflow-y: auto;
 }
 /* DW-1: the one rule this grouping gets — a measure reads as nested
    under its dataset by being indented under it, nothing else. */

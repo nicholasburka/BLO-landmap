@@ -13,6 +13,8 @@
       :hover-tooltip="!inspectActive && !walkthroughActive"
       :control-inset="mapControlInset"
       :outlined="outlinedPlaces"
+      :selected-geo-id="inspectActive ? currentCounty?.id : null"
+      :home="isMobileViewport ? PHONE_HOME : null"
       expose-handle
       @ready="onCanvasReady"
       @counties-ready="onCountiesReady"
@@ -173,6 +175,10 @@
           @draft-made="onDraftMade"
         />
       </template>
+      <!-- A phone's collapsed panel: what the outlines on the map mean. -->
+      <template #peek="{ collapsed }">
+        <MarkedKey v-if="collapsed && outlinedPlaces.length" :sets="outlinedSets" />
+      </template>
       <template #legend>
         <LensLegend
           :selected-demographic-layers="selectedDemographicLayers"
@@ -185,6 +191,7 @@
           :layer-directions="layerDirections"
           :layer-weights="layerWeights"
           :has-active-filters="activeFilters.length > 0"
+          :no-data-count="state.layers.noData.value.size"
         />
         <MarkedKey v-if="outlinedPlaces.length" :sets="outlinedSets" />
         <!-- DP-D2 (review move 4): the verb that KEEPS a weighting, directly
@@ -317,8 +324,6 @@ import { useMapState } from "@/composables/useMapState";
 import {
   SET_OUTLINE_LAYER,
   ACTIVE_OUTLINE_LAYER,
-  INSPECT_HALO_LAYER,
-  INSPECT_OUTLINE_LAYER,
 } from "@/lib/countyOverlays";
 import {
   DEV_MODE_DEMOGRAPHICS_ONLY,
@@ -834,7 +839,8 @@ const PHONE_RAIL_HEADER = 76;
 
 const mapControlInset = computed(() => {
   const railIsUp = railVisible.value || entityRailVisible.value;
-  if (!railIsUp) return null;
+  // Clear of the second line the collapsed panel gains with marked places.
+  if (!railIsUp) return isMobileViewport.value && outlinedPlaces.value.length ? { bottom: 28 } : null;
   return isMobileViewport.value
     ? { bottom: PHONE_RAIL_HEADER }
     : { right: RAIL_WIDTH_WITH_GUTTERS };
@@ -863,6 +869,8 @@ const railQueryDescriptor = computed(() => {
 /** Cheap reactive viewport-width check; updates on resize. The 768px
  *  threshold matches the existing rail/RankingPanel media-query
  *  breakpoint. SSR-safe — returns false when window is undefined. */
+/** The strip of a phone's map between the Ask box and the collapsed panel. */
+const PHONE_HOME = { top: 100, right: 12, bottom: 100, left: 12 };
 const isMobileViewport = ref(typeof window !== 'undefined' && window.innerWidth <= 768);
 if (typeof window !== 'undefined') {
   window.addEventListener('resize', () => {
@@ -1254,47 +1262,6 @@ const updateActiveOutline = () => {
   }
 };
 
-/** Update the inspect-mode highlight (halo + outline + fill reveal) so the
- *  user can clearly see which county was just clicked, even after the
- *  map has finished its zoom-to-center. Drops choropleth opacity inside
- *  the polygon to ~0.4 so basemap labels and roads show through. */
-const updateInspectOutline = () => {
-  if (!map.value) return;
-  const id = inspectActive.value ? currentCounty.value?.id : null;
-  const visible = !!id;
-
-  if (map.value.getLayer(INSPECT_HALO_LAYER)) {
-    if (visible) {
-      map.value.setFilter(INSPECT_HALO_LAYER, ["==", ["get", "GEOID"], id]);
-      map.value.setLayoutProperty(INSPECT_HALO_LAYER, "visibility", "visible");
-    } else {
-      map.value.setLayoutProperty(INSPECT_HALO_LAYER, "visibility", "none");
-    }
-  }
-  if (map.value.getLayer(INSPECT_OUTLINE_LAYER)) {
-    if (visible) {
-      map.value.setFilter(INSPECT_OUTLINE_LAYER, ["==", ["get", "GEOID"], id]);
-      map.value.setLayoutProperty(INSPECT_OUTLINE_LAYER, "visibility", "visible");
-    } else {
-      map.value.setLayoutProperty(INSPECT_OUTLINE_LAYER, "visibility", "none");
-    }
-  }
-  // Reveal basemap detail through the choropleth inside the inspected
-  // county. When nothing is inspected, restore the flat 0.7 opacity.
-  if (map.value.getLayer("county-choropleth")) {
-    if (visible) {
-      map.value.setPaintProperty("county-choropleth", "fill-opacity", [
-        "case",
-        ["==", ["get", "GEOID"], id],
-        0.4,
-        0.7,
-      ]);
-    } else {
-      map.value.setPaintProperty("county-choropleth", "fill-opacity", 0.7);
-    }
-  }
-};
-
 // ----- Numbered marker chips -----
 
 /** Pool of mapboxgl.Markers, keyed by GEOID. Recycled across walkthrough steps. */
@@ -1392,9 +1359,6 @@ watch([walkthroughActive, currentCounty], () => {
   updateWalkthroughMarkers();
 }, { deep: true });
 
-watch([inspectActive, currentCounty], () => {
-  updateInspectOutline();
-}, { deep: true });
 
 
 

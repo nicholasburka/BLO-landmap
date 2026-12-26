@@ -322,6 +322,21 @@ describe('compact, over a map', () => {
     expect(has(w, 'none')).toBe(true)
   })
 
+  it('with no set, is one line, the rest on hover and in the picker', async () => {
+    mockedPrefs.mockResolvedValue({ currentSet: null })
+    for (const scratchLayers of [0, 3]) {
+      const w = await bar({ compact: true, scratchLayers, startFrom: { name: 'x', layers: ['pct_Black'] } })
+      const line = w.get('[data-testid="current-set-bar-none"]')
+      expect(line.text()).toBe('Not working in a set · Choose a set ▾')
+      expect(line.attributes('title')).toContain('Choose a set to collect datasets and layers as you go')
+      expect(w.get('.current-set-bar').element.children).toHaveLength(1)
+      await w.get('[data-testid="current-set-bar-pick"]').trigger('click')
+      expect(has(w, 'picker-start')).toBe(true)
+      w.unmount()
+      resetCurrentSetForTests()
+    }
+  })
+
   it('draws nothing for a visitor', async () => {
     userRef.value = null
     expect((await bar({ compact: true })).find('.current-set-bar').exists()).toBe(false)
