@@ -32,8 +32,8 @@
           type="button"
           class="prompt-clear"
           @click="clearConversation"
-          aria-label="Reset map and conversation"
-          title="Reset everything (filters, conversation, listings) to default view"
+          aria-label="Start over: clear the filters, the conversation and the listings"
+          title="Start over: clears the filters, the conversation and the listings"
         >×</button>
       </form>
 

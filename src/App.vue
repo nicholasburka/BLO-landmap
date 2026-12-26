@@ -60,7 +60,7 @@ const inKnowledgeBase = computed(() => !!internalUser.value && INTERNAL_PATHS.te
 // the one internal page that genuinely belongs to the person, not the library.
 const OWN_PAGES = /^\/(account)(\/|$)/
 const inLibrary = computed(() => inKnowledgeBase.value && !OWN_PAGES.test(route.path))
-const siteTitle = computed(() => (inKnowledgeBase.value ? 'BLO Knowledge Base' : 'U.S. Livability Index'))
+const siteTitle = computed(() => (inKnowledgeBase.value ? 'BLO Library' : 'U.S. Livability Index'))
 // One <h1> per page (UX audit 2026-11-27, finding 9; open since the 2026-10-09
 // coherence review). Every page but two has a title of its own — About and
 // login included — so the site's name is a <p> there. The two without one
@@ -236,7 +236,7 @@ function keepAsked(): void {
           {{ scratchToMove.count === 1 ? 'it' : 'them' }} in {{ scratchToMove.setName }}? Everyone on the team can see
           this set.
         </span>
-        <button type="button" class="blo-act blo-act--write" :disabled="moving" data-testid="places-move" @click="moveAsked">
+        <button type="button" class="blo-act" :disabled="moving" data-testid="places-move" @click="moveAsked">
           {{ moving ? 'Marking…' : scratchToMove.count === 1 ? 'Mark it' : 'Mark them' }}
         </button>
         <button type="button" class="blo-act" :disabled="moving" data-testid="places-keep" @click="keepAsked">
@@ -280,7 +280,9 @@ function keepAsked(): void {
   height: 100vh;
 }
 
-header {
+/* The site header only. A bare `header` styled every <header> on every page,
+   which indented and underlined the headings inside other components. */
+.app-container > header {
   background-color: var(--blo-cream);
   border-bottom: 1px solid var(--blo-cream-divider);
   padding: 12px 20px;

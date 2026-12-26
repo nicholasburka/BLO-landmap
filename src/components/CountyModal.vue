@@ -51,7 +51,7 @@
       <div v-if="canShortlist" class="shortlist-row">
         <PlaceToggle :geo-id="countyId" :name="placeCounty" testid="modal-shortlist" />
         <!-- P5-58: the same county, checked against every data source. -->
-        <LeaveForPlaceReport v-slot="{ ask }" :to="placeReportLink" :county="placeCounty">
+        <LeaveForPlaceReport v-slot="{ ask }" :to="placeReportLink" :county="placeCounty" :nothing-to-lose="nothingToLose">
           <RouterLink
             class="shortlist-link"
             :to="placeReportLink"
@@ -104,12 +104,16 @@
       <!-- BLO Livability Index Section -->
       <div v-if="hasBLOV2Data" class="blo-v2-section">
         <div class="score-header">
-          <h3 class="section-title inline">
-            {{ activeStats.length > 0 ? 'Every public measure' : 'BLO Livability Index' }}:
-          </h3>
+          <!-- The number beside it is the index whether or not the reader has
+               layers of their own on, so it is named as the index either way. -->
+          <h3 class="section-title inline">BLO Livability Index:</h3>
           <span class="score-value">{{ formatBLOScoreV2 }}</span>
           <span v-html="getBLOScoreDiff"></span>
         </div>
+
+        <p v-if="activeStats.length > 0" class="every-measure" data-testid="modal-every-measure">
+          Every public measure for this county
+        </p>
 
         <h4 class="subsection-title">Demographics</h4>
         <table class="county-stats-table compact">
@@ -212,7 +216,7 @@ import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
 import { getStateNameFromFips, stateCodeForFips } from '@/config/stateFips'
 import PlaceToggle from '@/components/PlaceToggle.vue'
 import { MAX_COMPARE_COUNTIES } from '@/lib/compare'
-import { placesCount, placesSet } from '@/lib/selections'
+import { isPlaced, placesCount, placesSet } from '@/lib/selections'
 import { useAuth } from '@/composables/useAuth'
 import type {
   CountyDiversityData,
@@ -274,6 +278,9 @@ interface Props {
   scoreScale?: 5 | 100
   scoreLabel?: string
   scoreRank?: { rank: number; total: number } | null
+  /** Leaving for the place report loses nothing here — see
+   *  `LeaveForPlaceReport`. Absent, it asks. */
+  nothingToLose?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -292,7 +299,7 @@ const props = withDefaults(defineProps<Props>(), {
  *  same number the same way. */
 const activeScoreLabel = computed(() => {
   if (props.scoreLabel) return `${props.scoreLabel}:`
-  return props.scoreScale === 5 ? 'BLO Livability Index:' : 'Match score:'
+  return props.scoreScale === 5 ? 'BLO Livability Index:' : 'Your score:'
 })
 
 const emit = defineEmits<{
@@ -343,12 +350,15 @@ onMounted(async () => {
 const { internalUser } = useAuth()
 const canShortlist = computed(() => !!internalUser.value)
 /** What the comparison will open on, which is not this county unless it is
- *  marked. A set holds more places than a comparison draws, so it says so. */
+ *  marked — so the line says when it is not. A set holds more places than a
+ *  comparison draws, and it says that too. */
 const compareLine = computed(() => {
   const n = placesCount.value
-  const what = placesSet.value ? (n === 1 ? 'marked place' : 'marked places') : n === 1 ? 'county' : 'counties'
-  if (n > MAX_COMPARE_COUNTIES) return `Compare ${MAX_COMPARE_COUNTIES} of ${n.toLocaleString()} ${what} →`
-  return `Compare ${n} ${what} →`
+  const what = placesSet.value
+    ? n === 1 ? 'marked place' : 'marked places'
+    : n === 1 ? 'shortlisted county' : 'shortlisted counties'
+  const some = n > MAX_COMPARE_COUNTIES ? `${MAX_COMPARE_COUNTIES} of ${n.toLocaleString()}` : `${n}`
+  return `Compare ${some} ${what}${isPlaced(props.countyId) ? '' : ', not including this one'} →`
 })
 
 /**
@@ -871,6 +881,11 @@ const getBlackProgressIndexDiff = computed(() => {
   color: #2d5016;
 }
 
+.every-measure {
+  margin: 0;
+  font-size: 13px;
+  color: var(--blo-stone, #6b6560);
+}
 .subsection-title {
   color: #34495e;
   font-size: 14px;

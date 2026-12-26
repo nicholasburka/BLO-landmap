@@ -5,10 +5,10 @@
  * Nothing has happened. The model called a write tool and the server turned
  * the call into this card instead of running it, so the card asks the
  * question plainly: what it would do, the arguments that matter, and two
- * buttons. **Run** confirms the STORED proposal — the arguments shown are the
- * arguments that execute. **Dismiss** does nothing at all: a proposal nobody
- * confirms stays proposed forever, harmless, and there is no delete tool
- * anywhere on this server to undo one with.
+ * buttons. The first is named after what it does ("Save the note") and
+ * confirms the STORED proposal — the arguments shown are the arguments that
+ * execute. **Not now** only quietens the card: a proposal nobody confirms
+ * stays proposed forever, harmless, so the button stays too.
  */
 import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -18,8 +18,32 @@ import type { ActionState } from '@/composables/useLibraryChat'
 const props = defineProps<{ call: ChatToolCall; state: ActionState }>()
 const emit = defineEmits<{ (e: 'run', actionId: string): void }>()
 
-/** Dismissing is a client-side act — it leaves the proposal unrun. */
+/** "Not now" is a client-side act — it leaves the proposal as it was. */
 const dismissed = ref(false)
+
+/** What pressing the button does, in the words of the thing it changes. */
+const ACTS: Record<string, string> = {
+  create_note: 'Save the note',
+  append_to_page: 'Add to the page',
+  update_page: 'Replace the page',
+  drop_link: 'Add the link',
+  save_view: 'Save the view',
+  create_working_set: 'Make the set',
+  add_working_set_datasets: 'Add to the set',
+  remove_working_set_datasets: 'Remove from the set',
+  set_working_set_datasets: 'Replace the datasets',
+  publish_working_set: 'Publish to the library',
+  build_index: 'Save the index',
+  measure_proximity: 'Measure the distances',
+  rename_column: 'Rename it',
+  remove_column: 'Remove it',
+}
+
+const actLabel = computed(() => {
+  // With `create` it makes a page that is not there, and may still replace one.
+  if (props.call.tool === 'update_page' && props.call.args?.create === true) return 'Save the page'
+  return ACTS[props.call.tool] ?? 'Yes, do it'
+})
 
 /** The arguments worth reading, in the order a person would check them.
  *  Everything is shown; the named ones just come first. */
@@ -133,29 +157,31 @@ const openHref = computed(() => {
       <RouterLink v-if="openHref" :to="openHref" data-testid="chat-proposal-open">Open it</RouterLink>
     </div>
     <p v-else-if="state === 'failed'" class="proposal-said bad" data-testid="chat-proposal-failed">
-      It did not run. Nothing was changed.
-    </p>
-    <p v-else-if="dismissed" class="proposal-said" data-testid="chat-proposal-dismissed">
-      Left unrun. It stays here if you change your mind.
+      That did not work. Nothing was changed.
     </p>
     <div v-else class="proposal-buttons">
+      <p v-if="dismissed" class="proposal-said proposal-later" data-testid="chat-proposal-dismissed">
+        Not done. It stays here if you change your mind.
+      </p>
+      <!-- Put off, it is no longer the thing to do next, so it loses its fill. -->
       <button
         type="button"
-        class="proposal-run"
+        :class="dismissed ? 'proposal-dismiss' : 'proposal-run'"
         :disabled="state === 'running'"
         data-testid="chat-proposal-run"
         @click="emit('run', call.id)"
       >
-        {{ state === 'running' ? 'Running…' : 'Run' }}
+        {{ state === 'running' ? 'Working…' : actLabel }}
       </button>
       <button
+        v-if="!dismissed"
         type="button"
         class="proposal-dismiss"
         :disabled="state === 'running'"
         data-testid="chat-proposal-dismiss"
         @click="dismissed = true"
       >
-        Dismiss
+        Not now
       </button>
     </div>
   </section>
@@ -225,6 +251,8 @@ const openHref = computed(() => {
 
 .proposal-buttons {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 10px;
 }
@@ -262,6 +290,10 @@ const openHref = computed(() => {
   font-size: 13px;
   font-weight: 600;
   color: var(--blo-stone, #6b6560);
+}
+
+.proposal-later {
+  margin: 0;
 }
 
 .proposal-said a {

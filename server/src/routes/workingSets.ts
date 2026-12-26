@@ -93,7 +93,7 @@ const COLUMN_LABEL_MAX = 120
 
 /** One sentence, used by both column routes. */
 function notFoundSet(res: any, slug: string): void {
-  res.status(404).json({ error: `There is no working set called “${slug}”.` })
+  res.status(404).json({ error: `There is no set called “${slug}”.` })
 }
 const NAME_MAX = 200
 
@@ -195,7 +195,7 @@ function sendLifecycleError(res: any, slug: string, result: LifecycleError): voi
       // rebuilt a set that already exists, and the useful answer is the link
       // to it. `force: true` is the other answer.
       res.status(409).json({
-        error: `“${result.title}” already holds exactly these datasets and layers. Open it, or publish anyway with force.`,
+        error: `“${result.title}” already has exactly these datasets and layers. Open it, or publish anyway.`,
         workingSet: result.slug,
         title: result.title,
       })
@@ -237,7 +237,7 @@ async function parseFields(body: Record<string, unknown>): Promise<{ error: stri
     const datasets = stringList(body.datasets)
     if (!datasets) return { error: 'datasets must be a list of catalog slugs.' }
     if (datasets.length > WORKING_SET_DATASETS_MAX) {
-      return { error: `A working set holds at most ${WORKING_SET_DATASETS_MAX} datasets.` }
+      return { error: `A set can have at most ${WORKING_SET_DATASETS_MAX} datasets.` }
     }
     const bad = datasets.find(slug => !SLUG_RE.test(slug))
     if (bad !== undefined) return { error: `That is not a slug: ${bad}` }
@@ -255,7 +255,7 @@ async function parseFields(body: Record<string, unknown>): Promise<{ error: stri
     const layers = stringList(body.layers)
     if (!layers) return { error: 'layers must be a list of layer ids.' }
     if (layers.length > WORKING_SET_LAYERS_MAX) {
-      return { error: `A working set holds at most ${WORKING_SET_LAYERS_MAX} layers.` }
+      return { error: `A set can have at most ${WORKING_SET_LAYERS_MAX} layers.` }
     }
     const known = await knownLayerIds(layers)
     const bad = layers.find(id => !known.has(id))
@@ -740,7 +740,7 @@ router.post('/api/working-sets/:slug/hold', async (req, res) => {
     if (!set) return
     const actor = actorOf(res)
     if (!(actor.role === 'admin' || (set.savedById !== null && set.savedById === actor.id))) {
-      res.status(403).json({ error: 'That is not yours to hold as a dataset.' })
+      res.status(403).json({ error: 'Only the set’s owner or an admin can save it as a dataset.' })
       return
     }
     const body = (req.body ?? {}) as Record<string, unknown>
@@ -931,7 +931,7 @@ router.post('/api/working-sets', async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name) {
-      res.status(400).json({ error: 'A working set needs a name.' })
+      res.status(400).json({ error: 'A set needs a name.' })
       return
     }
     if (name.length > NAME_MAX) {
@@ -1016,7 +1016,7 @@ router.put('/api/working-sets/:slug', async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const name = body.name === undefined ? undefined : typeof body.name === 'string' ? body.name.trim() : ''
     if (name !== undefined && !name) {
-      res.status(400).json({ error: 'A working set needs a name.' })
+      res.status(400).json({ error: 'A set needs a name.' })
       return
     }
     if (name !== undefined && name.length > NAME_MAX) {
@@ -1094,7 +1094,7 @@ router.post('/api/working-sets/from-view/:slug', async (req, res) => {
       // Not an error worth hiding: a second set made from the same view would
       // leave two objects claiming the same thing, which is the mess §F.1's
       // second argument is about.
-      res.status(409).json({ error: 'That view already presents a working set.', workingSet: view.workingSet })
+      res.status(409).json({ error: 'That view already belongs to a set.', workingSet: view.workingSet })
       return
     }
 

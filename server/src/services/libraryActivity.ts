@@ -16,8 +16,8 @@ import { entryHref } from './kbConfig.js'
  *  action are absent on purpose. */
 export const ACTIVITY_VERBS: Readonly<Record<string, string>> = Object.freeze({
   'library.upload': 'uploaded',
-  'library.link': 'dropped the link',
-  'library.file': 'filed',
+  'library.link': 'added the link',
+  'library.file': 'described',
   'library.note': 'wrote the note',
   'library.note.update': 'updated the note',
   'library.download': 'downloaded',
@@ -29,8 +29,8 @@ export const ACTIVITY_VERBS: Readonly<Record<string, string>> = Object.freeze({
   // P5-58: a whole place checked against every source at once. The target is
   // a place key, not a catalog slug, so the line reads on its own.
   'place.report': 'ran a place report',
-  'library.push': 'pushed files from the command line',
-  'catalog.reindex': 'reindexed the library',
+  'library.push': 'uploaded files from the command line',
+  'catalog.reindex': 'refreshed the library list',
   'wiki.create': 'created the page',
   'wiki.update': 'updated the page',
   'view.create': 'saved the map view',

@@ -63,13 +63,13 @@ async function upload(filed: boolean): Promise<void> {
         : {},
     )
     message.value = filed
-      ? `Filed “${title.value.trim() || file.name}”. Reading it now — a suggested filing will appear on the entry.`
-      : `“${file.name}” is in the to-file queue.`
+      ? `Saved “${title.value.trim() || file.name}” to the library. Reading it now — suggestions will appear on its page.`
+      : `“${file.name}” is uploaded. It is under “To file” in Docs until someone describes it.`
     clear()
     emit('uploaded', result)
   } catch (err: unknown) {
     failed.value = true
-    message.value = friendlyError(err, 'The upload did not land — try again.')
+    message.value = friendlyError(err, 'The upload did not work. Try again.')
   } finally {
     busy.value = false
   }
@@ -88,9 +88,9 @@ defineExpose({ take, clear, count })
       <TaxonomyFields v-model:category="category" v-model:tags="tags" :disabled="busy" />
       <textarea v-model="description" rows="2" placeholder="Notes / description" aria-label="Description"></textarea>
       <div class="actions">
-        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Uploading…' : 'File' }}</button>
-        <button type="button" class="plain" :disabled="busy" title="Upload now, file later" @click="upload(false)">
-          Quick drop
+        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Uploading…' : 'Save to library' }}</button>
+        <button type="button" class="plain" :disabled="busy" @click="upload(false)">
+          Upload now, describe later
         </button>
         <button type="button" class="plain" :disabled="busy" @click="clear">Cancel</button>
       </div>
@@ -141,7 +141,7 @@ defineExpose({ take, clear, count })
   padding: 9px 16px;
   border: none;
   border-radius: 6px;
-  background: var(--blo-green, #2f5d3a);
+  background: var(--blo-green-deep, #1f7a2e);
   color: #fff;
   font: inherit;
   font-weight: 600;

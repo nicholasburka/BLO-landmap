@@ -152,13 +152,13 @@ async function look(): Promise<void> {
     fresh.value = result.inspection
     say(
       result.inspection.kind === 'unreachable'
-        ? 'We could not reach it. Check the link, or try again in a minute.'
-        : `Looked at it: ${result.summary}`,
+        ? 'We could not reach it. Make sure the address is right, or try again in a minute.'
+        : `Checked: ${result.summary}`,
       result.inspection.kind === 'unreachable',
     )
     emit('changed')
   } catch (err: unknown) {
-    say(friendlyError(err, 'we could not look at that link.'), true)
+    say(friendlyError(err, 'we could not check that link.'), true)
   } finally {
     busy.value = ''
   }
@@ -171,9 +171,9 @@ async function register(): Promise<void> {
   try {
     const proposal = await fetchSourceProposal(props.entry.slug)
     emit('register', proposal)
-    say('Filled the data-source form in below. Everything the machine worked out is marked "inferred" — check it, then press File.')
+    say('Filled in the external-source form below. Everything we worked out for you is marked "inferred" — check it, then save.')
   } catch (err: unknown) {
-    say(friendlyError(err, 'we could not build a proposal for this link.'), true)
+    say(friendlyError(err, 'we could not fill in the form for this link.'), true)
   } finally {
     busy.value = ''
   }
@@ -185,10 +185,10 @@ async function choosePlan(plan: IngestPlanName, mode?: IngestMode): Promise<void
   say('')
   try {
     await setIngestPlan(props.entry.slug, { plan, ...(mode ? { mode } : {}) })
-    say(`Plan saved: ${PLAN_LABELS[plan]}.`)
+    say(`Saved: ${PLAN_LABELS[plan]}.`)
     emit('changed')
   } catch (err: unknown) {
-    say(friendlyError(err, 'we could not save the plan.'), true)
+    say(friendlyError(err, 'we could not save that choice.'), true)
   } finally {
     busy.value = ''
   }
@@ -211,7 +211,7 @@ async function pullIn(): Promise<void> {
     chosen.value = chosen.value.filter(url => failed.has(url))
     if (results.some(r => r.status === 'stored')) emit('changed')
   } catch (err: unknown) {
-    say(friendlyError(err, 'we could not pull those documents in.'), true)
+    say(friendlyError(err, 'we could not download those documents.'), true)
   } finally {
     busy.value = ''
   }
@@ -223,7 +223,7 @@ async function copyItIn(): Promise<void> {
   say('')
   try {
     await replicateEntryNow(props.entry.slug)
-    say('Copying it in now. It can take a few minutes; the dataset appears in the library when it lands.')
+    say('Copying it into our archive. It can take a few minutes; the dataset appears in the library when it is done.')
   } catch (err: unknown) {
     say(friendlyError(err, 'we could not start the copy.'), true)
   } finally {
@@ -238,7 +238,7 @@ async function copyItIn(): Promise<void> {
 
     <p v-if="summary" class="inspect-line" data-testid="inspection-summary">{{ summary }}</p>
     <p v-else class="inspect-line muted" data-testid="inspection-summary">
-      Nobody has looked at this link yet.
+      Nobody has checked this link yet.
     </p>
 
     <p v-if="inspection?.notes?.length" class="inspect-notes" data-testid="inspection-notes">
@@ -254,7 +254,7 @@ async function copyItIn(): Promise<void> {
         :disabled="!!busy"
         @click="look"
       >
-        {{ busy === 'inspect' ? 'Looking…' : inspection ? 'Look again' : 'Inspect this link' }}
+        {{ busy === 'inspect' ? 'Checking…' : inspection ? 'Check again' : 'Check this link' }}
       </button>
       <button
         v-if="canRegister"
@@ -264,7 +264,7 @@ async function copyItIn(): Promise<void> {
         :disabled="!!busy"
         @click="register"
       >
-        Register as a data source
+        Add as an external source
       </button>
       <button
         v-if="canReplicate"
@@ -274,19 +274,19 @@ async function copyItIn(): Promise<void> {
         :disabled="!!busy"
         @click="copyItIn"
       >
-        {{ busy === 'replicate' ? 'Starting…' : 'Copy it in now' }}
+        {{ busy === 'replicate' ? 'Starting…' : 'Copy into our archive' }}
       </button>
     </div>
 
     <!-- A service holds several layers; we pick none of them on purpose. -->
     <div v-if="serviceLayers.length" class="link-list" data-testid="service-layers">
-      <p class="source-key">Layers in this service — drop the one you want</p>
+      <p class="source-key">Layers in this service — add the one you want</p>
       <ul>
         <li v-for="layer in serviceLayers" :key="layer.id">
           <span class="link-name">{{ layer.id }} · {{ layer.name }}</span>
           <span v-if="layer.geometry" class="muted">{{ layer.geometry }}</span>
           <button type="button" class="link-btn" data-testid="drop-layer" @click="emit('drop-link', layer.url)">
-            Drop this link
+            Add this one
           </button>
         </li>
       </ul>
@@ -316,7 +316,7 @@ async function copyItIn(): Promise<void> {
               {{ openReason === link.url ? 'Hide why' : 'Why?' }}
             </button>
             <button type="button" class="link-btn" data-testid="drop-portal-link" @click="emit('drop-link', link.url)">
-              Drop this link
+              Add this one
             </button>
           </div>
           <p v-if="link.reason && openReason === link.url" class="link-reason" data-testid="link-reason">
@@ -394,9 +394,9 @@ async function copyItIn(): Promise<void> {
           :disabled="!!busy || !chosen.length"
           @click="pullIn"
         >
-          {{ busy === 'documents' ? 'Pulling them in…' : `Pull in selected${chosen.length ? ` (${chosen.length})` : ''}` }}
+          {{ busy === 'documents' ? 'Downloading…' : `Download selected${chosen.length ? ` (${chosen.length})` : ''}` }}
         </button>
-        <span class="muted" data-testid="documents-note">They are stored on this entry and appear under Files.</span>
+        <span class="muted" data-testid="documents-note">We keep a copy of each here, under Files.</span>
       </div>
       <ul v-if="pulled.length" class="dropped-list" data-testid="pull-results">
         <li v-for="result in pulled" :key="result.url" data-testid="pull-result">
@@ -407,14 +407,14 @@ async function copyItIn(): Promise<void> {
 
     <!-- The decision. Admin-only: an ingest plan is a call about our work. -->
     <div class="plan-block">
-      <p class="source-key">Ingest plan</p>
+      <p class="source-key">How we use it</p>
       <p v-if="ingest" class="plan-now" data-testid="plan-now">
         <strong>{{ PLAN_LABELS[ingest.plan] }}</strong>
         <span v-if="ingest.mode"> · {{ ingest.mode === 'auto' ? 'automatic' : 'by hand' }}</span>
         <span v-if="ingest.owner"> · {{ ingest.owner }}</span>
         <span v-if="ingest.done" class="badge done-chip" data-testid="plan-done">done</span>
       </p>
-      <p v-else class="plan-now muted" data-testid="plan-now">No plan yet.</p>
+      <p v-else class="plan-now muted" data-testid="plan-now">Not decided yet.</p>
       <p v-if="nextStep" class="plan-next" data-testid="plan-next">{{ nextStep }}</p>
       <p v-if="ingest?.note" class="plan-next muted" data-testid="plan-note">{{ ingest.note }}</p>
 
@@ -433,7 +433,7 @@ async function copyItIn(): Promise<void> {
         </button>
       </div>
       <p v-else class="plan-next muted" data-testid="plan-admin-only">
-        An admin decides the plan. Ask Nick, or leave a note on this entry.
+        An admin decides this. Ask Nick, or leave a note here.
       </p>
     </div>
 

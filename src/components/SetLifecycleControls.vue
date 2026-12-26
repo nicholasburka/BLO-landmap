@@ -5,12 +5,13 @@
  * Mounted twice, in two shapes:
  *
  *  - **Full**, in the set page's header: the status pill with its owner and
- *    last edit, then Publish · Unpublish · Archive · Restore · Delete draft ·
- *    Share · Work in this set.
- *  - **Compact** (`compact`), as the Verbs cell of a Your work row: the same
- *    verbs minus the two that only make sense where you already are (Share
+ *    last edit, then Publish · Archive · Restore · Delete draft · Copy link ·
+ *    Work in this set, and Unpublish last.
+ *  - **Compact** (`compact`), as the Actions cell of a Your work row: the same
+ *    verbs minus the two that only make sense where you already are (Copy link
  *    wants a page to share, Work-in-this-set wants a set you are looking at),
- *    plus Open and Fork, which only make sense where you are NOT.
+ *    plus Open and Make my own copy, which only make sense where you are NOT.
+ *    Nothing in a row is filled until it is a question being answered.
  *
  * One component rather than two because every one of these controls carries a
  * sentence — a confirm, a refusal, an undo — and two copies of a sentence is
@@ -29,8 +30,8 @@
  * `not-published`), which is why the draft row has no Archive: a control that
  * can only refuse is an advertisement, not a tool.
  *
- * **Nothing destructive happens on one click.** Archive asks once; deleting a
- * draft asks once and then stands an Undo for a day (DP-A2's rule, applied to
+ * **Nothing destructive happens on one click.** Unpublish and Archive ask once;
+ * deleting a draft asks once and then stands an Undo for a day (DP-A2's rule, applied to
  * the set itself). The host is told what happened and reloads its own list;
  * this component never navigates, because Undo has to stay reachable.
  */
@@ -92,7 +93,8 @@ const busy = ref('')
  *  usually elsewhere on the page (a set leaving a list, a link on a clipboard). */
 const note = ref('')
 const error = ref('')
-/** Which confirm is open: 'archive' | 'delete' | ''. Asked once, never twice. */
+/** Which confirm is open: 'unpublish' | 'archive' | 'delete' | ''. Asked once,
+ *  never twice. */
 const asking = ref('')
 /** Set after a delete, so the Undo stands where the controls were. */
 const deleted = ref(false)
@@ -110,10 +112,10 @@ const canPublish = computed(() => !!purpose.value.trim() && !!whatItAnswers.valu
 
 /** What the twin says. Built from THIS set's members, which is sound because
  *  being a twin is holding exactly them — and from datasets and layers only,
- *  because that is what the server compared. A derived column is not part of
+ *  because that is what the server compared. An index is not part of
  *  the question. */
 const twinLine = computed(() =>
-  twin.value ? `“${twin.value.title}” already holds exactly these — ${holdsLine(props.set)}.` : '',
+  twin.value ? `“${twin.value.title}” already has exactly these: ${holdsLine(props.set)}.` : '',
 )
 
 function openForm(): void {
@@ -175,7 +177,11 @@ async function run(verb: string, call: () => Promise<WorkingSetRow>, said: strin
 }
 
 const unpublish = () =>
-  run('unpublish', () => unpublishWorkingSet(props.set.slug), 'Back to a draft. It has a new share link.')
+  run(
+    'unpublish',
+    () => unpublishWorkingSet(props.set.slug),
+    'Back to a private draft. Links you shared before no longer work; it has a new one.',
+  )
 const archive = () =>
   run('archive', () => archiveWorkingSet(props.set.slug), 'Archived. Links to it keep working.')
 const restore = () => run('restore', () => restoreWorkingSet(props.set.slug), 'Restored to the library.')
@@ -209,10 +215,10 @@ async function fork(): Promise<void> {
   note.value = ''
   try {
     const made = await forkWorkingSet(props.set)
-    note.value = `Forked as a draft of your own: ${made.name}.`
+    note.value = `Copied as a private draft of your own: ${made.name}.`
     emit('forked', made)
   } catch (err: unknown) {
-    error.value = friendlyError(err, 'That set could not be forked. Try again in a moment.')
+    error.value = friendlyError(err, 'That set could not be copied. Try again in a moment.')
   } finally {
     busy.value = ''
   }
@@ -256,7 +262,7 @@ async function workHere(): Promise<void> {
   try {
     // Through the shared state, not the route alone: the bar, the badge and
     // every "Mark" elsewhere follow it.
-    if (!(await choose(props.set.slug))) note.value = 'Current set is not wired up yet.'
+    if (!(await choose(props.set.slug))) note.value = 'Your current set could not be remembered. Try again in a moment.'
   } catch (err: unknown) {
     error.value = friendlyError(err, 'That is not your current set yet. Try again in a moment.')
   } finally {
@@ -272,6 +278,10 @@ async function workHere(): Promise<void> {
     <p v-if="!compact" class="standing" data-testid="set-standing">
       <span class="pill" :class="`pill--${status}`" data-testid="set-status-pill">{{ statusLabel(set) }}</span>
       <span v-if="ownerLine(set)" class="standing-who" data-testid="set-owner-line">{{ ownerLine(set) }}</span>
+    </p>
+    <!-- Its owner alone: to anybody else who can read this, it is not true. -->
+    <p v-if="!compact && mayDelete && !deleted" class="blo-type-meta standing-private" data-testid="set-draft-private">
+      Only you can see this set, unless you share its link.
     </p>
 
     <!-- The two lines publishing requires. A save asks for neither; this is
@@ -318,7 +328,7 @@ async function workHere(): Promise<void> {
         <RouterLink :to="setWorkspaceHref(twin.slug)" class="blo-act" data-testid="publish-twin-open">Open it</RouterLink>
         <button
           type="button"
-          class="blo-act blo-act--write"
+          class="blo-act"
           :disabled="!!busy"
           data-testid="publish-force"
           @click="publish(true)"
@@ -338,20 +348,24 @@ async function workHere(): Promise<void> {
       <button
         v-if="status === 'draft' && mayManage && !formOpen"
         type="button"
-        class="blo-act blo-act--write"
+        class="blo-act"
+        :class="{ 'blo-act--write': !compact && !asking }"
         :disabled="!!busy"
         data-testid="set-publish"
         @click="openForm"
       >Publish to the library</button>
 
+      <!-- A published set of somebody else's, as a draft of your own. In a row
+           rather than on the page, because it is a thing you do to a set in a
+           list of them. -->
       <button
-        v-if="status === 'published' && mayManage"
+        v-if="compact && status === 'published'"
         type="button"
-        class="blo-act blo-act--write"
+        class="blo-act"
         :disabled="!!busy"
-        data-testid="set-unpublish"
-        @click="unpublish"
-      >{{ busy === 'unpublish' ? 'Unpublishing…' : 'Unpublish' }}</button>
+        data-testid="set-fork"
+        @click="fork"
+      >{{ busy === 'fork' ? 'Copying…' : 'Make my own copy' }}</button>
 
       <!-- Archive asks once. It is reversible and nothing is deleted, but it
            takes the set out of every list the team reads, which is a visible
@@ -385,23 +399,12 @@ async function workHere(): Promise<void> {
       <button
         v-if="status === 'archived' && mayManage"
         type="button"
-        class="blo-act blo-act--write"
+        class="blo-act"
+        :class="{ 'blo-act--write': !compact }"
         :disabled="!!busy"
         data-testid="set-restore"
         @click="restore"
       >{{ busy === 'restore' ? 'Restoring…' : 'Restore' }}</button>
-
-      <!-- Fork: take a published set of somebody else's as a draft of your
-           own. In a row rather than on the page, because it is a thing you do
-           to a set in a list of them. -->
-      <button
-        v-if="compact && status === 'published'"
-        type="button"
-        class="blo-act blo-act--write"
-        :disabled="!!busy"
-        data-testid="set-fork"
-        @click="fork"
-      >{{ busy === 'fork' ? 'Forking…' : 'Fork' }}</button>
 
       <!-- A published set is never deleted, so this is draft-only, and the
            owner's alone: an admin may unpublish or archive somebody's set and
@@ -436,7 +439,7 @@ async function workHere(): Promise<void> {
            object is a misclick somebody can take back. -->
       <span v-if="deleted" class="undo-line" role="status" data-testid="set-deleted">
         Deleted ·
-        <button type="button" class="blo-act blo-act--write" :disabled="!!busy" data-testid="set-undo" @click="undo">
+        <button type="button" class="blo-act" :disabled="!!busy" data-testid="set-undo" @click="undo">
           {{ busy === 'undelete' ? 'Bringing it back…' : 'Undo' }}
         </button>
       </span>
@@ -449,7 +452,7 @@ async function workHere(): Promise<void> {
           :disabled="!!busy"
           data-testid="set-share"
           @click="copyShareLink"
-        >Share</button>
+        >Copy link</button>
 
         <span
           v-if="workingHere"
@@ -467,6 +470,42 @@ async function workHere(): Promise<void> {
           data-testid="set-work-here"
           @click="workHere"
         >{{ busy === 'current' ? 'Saving…' : 'Work in this set' }}</button>
+        <!-- Said on the page as well as on hover: a phone has no hover. -->
+        <span v-if="mayWorkHere" class="blo-type-meta work-why" data-testid="set-work-why">{{
+          workingHere ? 'Anything you add goes into this set.' : 'Then anything you add goes into it.'
+        }}</span>
+      </template>
+
+      <!-- Last, and it asks: it takes the set away from the whole team. -->
+      <template v-if="status === 'published' && mayManage">
+        <template v-if="asking === 'unpublish'">
+          <span class="blo-type-unavailable ask" data-testid="set-unpublish-ask">
+            Take “{{ set.name }}” back to a private draft? Your team will lose access and links you have shared will
+            stop working. You can publish it again.
+          </span>
+          <button
+            type="button"
+            class="blo-act blo-act--write"
+            :disabled="!!busy"
+            data-testid="set-unpublish-confirm"
+            @click="unpublish"
+          >{{ busy === 'unpublish' ? 'Unpublishing…' : 'Unpublish it' }}</button>
+          <button
+            type="button"
+            class="blo-act"
+            :disabled="!!busy"
+            data-testid="set-unpublish-cancel"
+            @click="asking = ''"
+          >Keep it</button>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="blo-act"
+          :disabled="!!busy"
+          data-testid="set-unpublish"
+          @click="asking = 'unpublish'"
+        >Unpublish</button>
       </template>
     </p>
 
@@ -533,8 +572,12 @@ async function workHere(): Promise<void> {
   gap: 8px;
 }
 
+/* In the ink of a sentence: it is the part to read before the filled button
+   after it. */
 .ask {
-  font-size: 12px;
+  max-width: 64ch;
+  font-size: 13px;
+  color: var(--blo-ink, #111);
 }
 
 .working-here {

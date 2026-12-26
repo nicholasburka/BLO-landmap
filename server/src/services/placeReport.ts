@@ -702,7 +702,7 @@ export function resetPlaceReportDefaults(): void {
  * The report was asked for a scope it cannot honour (P7-1).
  *
  * Separate from `PlaceFetchError`, whose codes all describe a conversation
- * with an agency. "There is no working set called that" is a sentence about
+ * with an agency. "There is no set called that" is a sentence about
  * the request, so it leaves as a 400 with its own words rather than being
  * dressed up as somebody else's 502.
  */
@@ -775,7 +775,7 @@ async function scopeFor(input: PlaceReportInput): Promise<string[] | undefined> 
   const name = typeof input.workingSet === 'string' ? input.workingSet.trim() : ''
   if (!name) return asked
   const members = await workingSetMemberSlugs(name)
-  if (!members) throw new PlaceScopeError(`There is no working set called “${name}”.`)
+  if (!members) throw new PlaceScopeError(`There is no set called “${name}”.`)
   if (members.length === 0) {
     throw new PlaceScopeError(`“${name}” names no datasets yet, so there is nothing in it to ask.`)
   }

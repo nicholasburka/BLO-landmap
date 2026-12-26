@@ -14,17 +14,17 @@
          surface has a map with something on it. The scratch IS the context,
          so the bar names it rather than pretending there is none. -->
     <p v-if="showScratch" class="csb-line" :data-testid="`${testid}-scratch`">
-      <span class="csb-label">Scratch</span>
+      <span class="csb-label">This map, not saved to a set</span>
       <span class="csb-sep" aria-hidden="true"> · </span>
       <span class="csb-holds" :data-testid="`${testid}-count`">{{ scratchHolds }}</span>
       <span class="csb-sep" aria-hidden="true"> · </span>
       <button
         type="button"
-        class="blo-act blo-act--write"
+        class="blo-act"
         :data-testid="`${testid}-save-draft`"
         :disabled="busy"
         @click="saveAsDraft"
-      >{{ busy ? 'Saving…' : 'Save as draft' }}</button>
+      >{{ busy ? 'Saving…' : 'Save as a private set' }}</button>
       <span class="csb-sep" aria-hidden="true"> · </span>
       <button
         type="button"
@@ -36,7 +36,7 @@
     </p>
 
     <!-- STATE 1: working in a set. Go (Open set), Show (Change), and the way
-         out (Done) — P9-13's grammar, in that order. -->
+         out (Leave set) — P9-13's grammar, in that order. -->
     <p v-else-if="current" class="csb-line" :data-testid="`${testid}-working`">
       <!-- The trailing space is load-bearing: Vue's whitespace condensing
            drops the newline between these two elements, and "Working
@@ -55,6 +55,10 @@
       <span class="csb-sep" aria-hidden="true"> · </span>
       <span class="csb-holds" :data-testid="`${testid}-holds`">{{ holds }}</span>
       <span class="csb-sep" aria-hidden="true"> · </span>
+      <template v-if="marked">
+        <RouterLink class="blo-type-action" :data-testid="`${testid}-marked`" :to="marked.to">{{ marked.label }}</RouterLink>
+        <span class="csb-sep" aria-hidden="true"> · </span>
+      </template>
       <RouterLink class="blo-type-action" :data-testid="`${testid}-open`" :to="setWorkspaceHref(current.slug)">
         Open set
       </RouterLink>
@@ -73,7 +77,7 @@
         :data-testid="`${testid}-done`"
         :disabled="busy"
         @click="done"
-      >Done</button>
+      >Leave set</button>
     </p>
 
     <!-- STATE 2: no set and nothing to start one from. -->
@@ -94,13 +98,16 @@
         <span class="csb-sep" aria-hidden="true"> · </span>
         <button
           type="button"
-          class="blo-act blo-act--write"
+          class="blo-act"
           :data-testid="`${testid}-start`"
           :disabled="busy"
           @click="start"
-        >{{ busy ? 'Starting…' : 'Start a set from this page' }}</button>
+        >{{ busy ? 'Starting…' : 'Start a set from this page (private draft)' }}</button>
       </template>
     </p>
+
+    <!-- What being in a set changes, and what choosing one is for. -->
+    <p v-if="why" class="csb-why blo-type-meta" :data-testid="`${testid}-why`">{{ why }}</p>
 
     <!-- The picker. One per surface, shared by every Add control on it — see
          `useCurrentSet`'s `openPicker`. Published sets and the reader's own
@@ -130,11 +137,11 @@
       <button
         v-if="startFrom"
         type="button"
-        class="blo-act blo-act--write csb-picker-start"
+        class="blo-act csb-picker-start"
         :data-testid="`${testid}-picker-start`"
         :disabled="busy"
         @click="start"
-      >Start a set from this page</button>
+      >Start a set from this page (private draft)</button>
     </div>
 
     <!-- One line, where the control was. Every refusal here is somebody's
@@ -151,11 +158,15 @@
  * Three states and no more:
  *
  *  - **Working in a set** — the name, what it holds, and Go/Show/Write:
- *    *Open set · Change · Done*.
+ *    *Open set · Change · Leave set*.
  *  - **Not working in a set** — *Choose a set ▾*, plus *Start a set from this
  *    page* where there is something to start from.
- *  - **Scratch** (DP-B4) — on a map surface with layers on and no set
- *    chosen: *Scratch · 3 layers · Save as draft · Work in a set ▾*.
+ *  - **This map, not saved to a set** (DP-B4; "the scratch" in the code) — on
+ *    a map surface with layers on and no set chosen: *… · 3 layers · Save as
+ *    a private set · Work in a set ▾*.
+ *
+ * None of its controls is filled: it is chrome on somebody else's screen, and
+ * the main job there is never this.
  *
  * ## Where it sits
  *
@@ -183,6 +194,7 @@ import { useAuth } from '@/composables/useAuth'
 import { useCurrentSet } from '@/composables/useCurrentSet'
 import { holdsLine, setWorkspaceHref, statusPill, type SetFraming } from '@/lib/workingSets'
 import { friendlyError } from '@/lib/errors'
+import { placesCount, placesSet } from '@/lib/selections'
 
 /** What "Start a set from this page" would make. */
 export interface StartFromThisPage {
@@ -248,11 +260,26 @@ onMounted(() => {
 const holds = computed(() => (current.value ? holdsLine(current.value) : ''))
 const pill = computed(() => (current.value ? statusPill(current.value) : ''))
 
+/** How many counties are marked in it, and the way to them. */
+const marked = computed(() => {
+  const n = placesCount.value
+  if (!n || !current.value || placesSet.value?.slug !== current.value.slug) return null
+  return {
+    label: `${n.toLocaleString()} marked ${n === 1 ? 'place' : 'places'}`,
+    to: `${setWorkspaceHref(current.value.slug)}?tab=places`,
+  }
+})
+
 /** The scratch state: a map with something on it and no set chosen. */
 const showScratch = computed(() => !current.value && props.scratchLayers > 0)
 const scratchHolds = computed(
   () => `${props.scratchLayers} ${props.scratchLayers === 1 ? 'layer' : 'layers'}`,
 )
+
+const why = computed(() => {
+  if (current.value) return 'Anything you add goes into this set.'
+  return showScratch.value ? '' : 'Choose a set to collect datasets and layers as you go.'
+})
 
 function togglePicker(): void {
   error.value = ''
@@ -268,7 +295,7 @@ async function pick(slug: string): Promise<void> {
     closePicker()
     // Not an error to show as one: nothing the reader did failed, and the
     // honest thing is to say the choice will not be remembered.
-    note.value = ok ? '' : 'Your current set could not be remembered on this deployment.'
+    note.value = ok ? '' : 'Your current set could not be remembered, so you will have to choose it again next time.'
   } catch (err) {
     error.value = friendlyError(err, 'That set could not be chosen.')
   } finally {
@@ -298,7 +325,7 @@ async function start(): Promise<void> {
   try {
     const draft = await startFromThis(from)
     closePicker()
-    note.value = `Started ${draft.name} as a draft`
+    note.value = `Started ${draft.name} as a private draft`
     emit('draft-made', draft.slug)
   } catch (err) {
     error.value = friendlyError(err, 'That set could not be started.')
@@ -307,7 +334,7 @@ async function start(): Promise<void> {
   }
 }
 
-/** "Save as draft" from the scratch state — the same creation path, so a
+/** "Save as a private set" from the scratch state — the same creation path, so a
  *  scratch and a "Start a set from this page" produce the same kind of
  *  object, and the host is told so it can forget the scratch. */
 const saveAsDraft = start
@@ -328,7 +355,7 @@ const saveAsDraft = start
 /* The separator is a text node with its own spaces (" · ") rather than a bare
    "·" leaning on `gap`: Vue's whitespace condensing drops the newlines
    between these elements, so a bare glyph would make the line read
-   "Scratch·3 layers·Save as draft" to anything that takes the text — a
+   "This map·3 layers·Save as a private set" to anything that takes the text — a
    screen reader, a copy-paste, a test. The gap is then only the slack
    between a word and a button. */
 .csb-line {
@@ -424,6 +451,10 @@ const saveAsDraft = start
 }
 
 .csb-note {
+  margin: 0;
+}
+
+.csb-why {
   margin: 0;
 }
 

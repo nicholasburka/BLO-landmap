@@ -35,7 +35,7 @@ describe('LensLegend with internal layers', () => {
       { id: 'internal-t', slug: 't', geometry: 'county', name: 'Plan target index', dataType: 'index', unit: '', direction: 'higher_better', range: null, description: '', source: '', year: '', dates: {}, file: null, color: null, popupFields: [], bbox: null, updatedAt: null },
     ])
     const w = mount(LensLegend, { props: { ...base, selectedDemographicLayers: ['pct_Black'], selectedInternalLayers: ['internal-t'] } })
-    expect(w.get('.lens-legend-title').text()).toContain('Custom score')
+    expect(w.get('.lens-legend-title').text()).toContain('Your score')
     expect(w.text()).toContain('Plan target index') // listed in the score breakdown
   })
 

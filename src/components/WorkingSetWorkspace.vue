@@ -60,6 +60,7 @@ import { isTopic } from '@/config/taxonomy'
 import { contextCell } from '@/lib/countyJoin'
 import { getCountyByGeoId, initCountyLookup } from '@/lib/countyLookup'
 import { PLACE_HOME } from '@/lib/selections'
+import { compareUrl } from '@/lib/compare'
 import { compareIndices, shiftLineOf } from '@/lib/indexCompare'
 import { isInternalLayerId } from '@/lib/internalLayers'
 import { defaultRollupOf } from '@/lib/rollupMeasures'
@@ -69,6 +70,8 @@ import { clearIndexDraft, readIndexDraft, writeIndexDraft } from '@/lib/indexDra
 import { invalidateInternalManifest } from '@/lib/internalLayers'
 import { DEFAULT_SET_TAB, SET_OPEN_KEY, SET_TAB_KEY, parseSetTab, type SetTab } from '@/lib/views'
 import {
+  calculatedPhrase,
+  columnsHeading,
   derivedFreshnessBadge,
   derivedFreshnessLine,
   derivedRange,
@@ -1056,7 +1059,7 @@ const unsoundLine = computed(() => {
   const parts: string[] = []
   if (stale.length) {
     parts.push(
-      `${stale.length === 1 ? 'A derived column is' : `${stale.length} derived columns are`} out of date: ` +
+      `${calculatedPhrase(stale)} ${stale.length === 1 ? 'is' : 'are'} out of date: ` +
         `${stale.map(c => c.label).join(', ')}.`,
     )
   }
@@ -1069,7 +1072,7 @@ const unsoundLine = computed(() => {
   }
   // Named on the map interface, where each one also carries its own sentence
   // and its own re-run.
-  if (stale.length) parts.push('The numbers still show, with what changed, on the Map interface.')
+  if (stale.length) parts.push('The numbers still show. The Map tab says what changed.')
   return parts.join(' ')
 })
 
@@ -1095,7 +1098,7 @@ const columnError = ref('')
  * doing it. If renaming becomes common, it earns the inline field then.
  */
 async function startRename(id: string, current: string): Promise<void> {
-  const next = window.prompt('What should this column be called?', current)
+  const next = window.prompt('What should this be called?', current)
   if (next === null) return
   const label = next.trim()
   if (!label || label === current) return
@@ -1264,19 +1267,15 @@ function showCountyOnMap(geoId: string): void {
  * pad the line with things that need no finding. What needed finding is what
  * sits under 560 pixels of choropleth.
  */
-/** True when one of the derived columns is an index, which is what makes the
- *  last entry worth naming for its verb rather than its noun. */
-const indexHere = computed(() => columns.value.some(column => column.rerun?.type === 'composite'))
-
 const onThisPage = computed(() => {
   const items: { id: string; name: string }[] = []
   if (!map.isOpen.value) return items
-  if (analysableLayers.value.length) items.push({ id: 'set-analysis', name: 'Look at a layer' })
+  if (analysableLayers.value.length) items.push({ id: 'set-analysis', name: 'Layer statistics' })
   if (columns.value.filter(column => column.rerun?.type === 'composite').length >= 2) {
     items.push({ id: 'set-compare', name: 'Compare versions' })
   }
   if (mapColumns.value.length) {
-    items.push({ id: 'set-derived', name: indexHere.value ? 'Columns, and weighing them' : 'Derived columns' })
+    items.push({ id: 'set-derived', name: columnsHeading(columns.value) })
   }
   return items
 })
@@ -1336,7 +1335,7 @@ const placesAccess = computed(() => {
   if (!set.value || !internalUser.value) return ''
   if (setStatus.value === 'archived') return 'This set is archived. Restore it to change what is marked.'
   if (setStatus.value === 'published') return 'Everyone on the team can see and change these.'
-  if (mayEditPlaces.value) return 'This set is a draft: only you, and anyone you give its share link, can see these.'
+  if (mayEditPlaces.value) return 'This set is a draft: only you can see these, unless you share its link.'
   return `This is ${set.value.owner || 'somebody else'}’s draft, so only they can change what is marked.`
 })
 
@@ -1384,6 +1383,17 @@ const placesIndex = computed(() => {
   return pick ? { label: pick.label, values: joined.value[list.indexOf(pick)]!.values } : null
 })
 
+/** These counties side by side, in this order, on what the set can say about
+ *  them. Named outright: the set on screen is not always the current one,
+ *  which is all a bare `/compare` can open on. */
+const compareHref = computed(() =>
+  compareUrl({
+    counties: places.value,
+    layers: [...analysableLayers.value.map(layer => layer.id), ...columns.value.map(column => column.layerId ?? '')],
+    set: props.slug,
+  }),
+)
+
 /** Mounted from the first visit on, so an Undo outlives a look at the map. */
 const placesSeen = ref(false)
 watch(iface, tab => (placesSeen.value ||= tab === 'places'), { immediate: true })
@@ -1410,9 +1420,7 @@ const holds = computed(() => {
   // One phrase, shared with the row on /analysis (UX audit 2026-11-27): a
   // set drawing eleven layers used to open with "0 datasets".
   const parts = s.datasets.length || s.layers.length ? [holdsLine(s)] : []
-  if (columns.value.length) {
-    parts.push(`${columns.value.length} derived ${columns.value.length === 1 ? 'column' : 'columns'}`)
-  }
+  if (columns.value.length) parts.push(calculatedPhrase(columns.value))
   return parts.join(' · ')
 })
 
@@ -1487,7 +1495,7 @@ onMounted(async () => {
     columns.value = stored.columns
     unreadable.value = stored.unreadable
   } catch (err) {
-    error.value = friendlyError(err, 'That working set could not be loaded.')
+    error.value = friendlyError(err, 'That set could not be loaded.')
   } finally {
     loading.value = false
   }
@@ -1498,9 +1506,9 @@ onMounted(async () => {
   <div class="set-workspace" data-testid="set-workspace">
     <!-- P9-16: the other surface you could not navigate from. The workspace
          is the densest page in the product and offered exactly one way out. -->
-    <RouterLink to="/analysis" class="back-link">← Analysis</RouterLink>
+    <RouterLink to="/sets" class="back-link">← Sets</RouterLink>
 
-    <p v-if="loading" class="state-note" data-testid="workspace-loading">Opening the working set…</p>
+    <p v-if="loading" class="state-note" data-testid="workspace-loading">Opening the set…</p>
     <p v-else-if="error" class="state-note error" data-testid="workspace-error">{{ error }}</p>
 
     <!-- P11-2: the slug IS the set now, so this is a plain 404 rather than a
@@ -1508,9 +1516,9 @@ onMounted(async () => {
          mistyped or archived slug is the common cause and the reader can see
          it in the URL. -->
     <div v-else-if="setGone" class="state-note" data-testid="workspace-set-gone">
-      <p>There is no working set called “{{ slug }}”.</p>
+      <p>There is no set called “{{ slug }}”.</p>
       <p class="gone-links">
-        <RouterLink to="/analysis">Working sets</RouterLink>
+        <RouterLink to="/sets">Sets</RouterLink>
         ·
         <RouterLink to="/">The map</RouterLink>
       </p>
@@ -1526,7 +1534,7 @@ onMounted(async () => {
         <p class="blo-type-meta set-line" data-testid="workspace-set">
           <span class="set-holds" data-testid="workspace-holds">{{ holds }}</span>
           ·
-          <RouterLink :to="workingSetHref(set.slug)" data-testid="workspace-set-link">Its library entry</RouterLink>
+          <RouterLink :to="workingSetHref(set.slug)" data-testid="workspace-set-link">Its page in the library</RouterLink>
         </p>
         <p v-if="set.purpose" class="blo-type-body blo-type-body--measure set-purpose" data-testid="workspace-purpose">{{ set.purpose }}</p>
         <!-- DP-B2: what this set IS in the library, and what can be done to
@@ -1567,7 +1575,7 @@ onMounted(async () => {
              Worth saying here, because it is the reason the set and the view
              are two objects at all. -->
         <p v-if="siblingViews.length" class="blo-type-meta set-siblings" data-testid="workspace-siblings">
-          Also presented by
+          {{ siblingViews.length === 1 ? 'Saved view' : 'Saved views' }} of this set:
           <RouterLink
             v-for="other in siblingViews"
             :key="other.slug"
@@ -1626,7 +1634,7 @@ onMounted(async () => {
       <!-- PP-A4: said on the tabs it narrows, with the way out, because the
            control that did it is on another one. -->
       <p
-        v-if="placesFilter && (iface === 'map' || iface === 'counties')"
+        v-if="placesFilter && iface === 'map'"
         class="state-note places-filter"
         data-testid="places-filter-note"
       >
@@ -1634,6 +1642,15 @@ onMounted(async () => {
         <button type="button" class="blo-act" data-testid="places-filter-clear" @click="onlyPlaces = false">
           Show every county
         </button>
+      </p>
+      <!-- Above the table it narrows, the switch itself: the one on the Marked
+           places tab acts here, and a reader here could not turn it on. -->
+      <p v-else-if="places.length && iface === 'counties'" class="state-note places-filter">
+        <label class="places-only">
+          <input v-model="onlyPlaces" type="checkbox" data-testid="counties-places-only" />
+          Only marked places
+        </label>
+        <span v-if="placesFilter" data-testid="places-filter-note">Showing only {{ placesPhrase }}.</span>
       </p>
 
       <p v-if="countyFile === 'failed' && (iface === 'counties' || iface === 'places')" class="state-note error" role="alert" data-testid="county-file-error">
@@ -1668,7 +1685,7 @@ onMounted(async () => {
               :expanded="map.expanded.value"
               :note="paneNote"
               :address-search="true"
-              label="This working set on the map"
+              label="This set on the map"
               @close="show('counties')"
               @county-click="clickedGeoId = $event"
               @expand="map.expand()"
@@ -1780,7 +1797,7 @@ onMounted(async () => {
         <!-- The map's reading of the set's derived columns: the same values the
              table is sorting, over the counties this map is drawing. -->
         <section v-if="mapColumns.length" id="set-derived" class="derived" data-testid="derived-columns">
-          <h2 class="blo-type-section derived-heading">Derived columns</h2>
+          <h2 class="blo-type-section derived-heading">{{ columnsHeading(columns) }}</h2>
           <ul class="derived-list">
             <li
               v-for="column in mapColumns"
@@ -1807,12 +1824,12 @@ onMounted(async () => {
               <button
                 v-if="column.freshness === 'stale' && column.canRerun"
                 type="button"
-                class="blo-act blo-act--write"
+                class="blo-act"
                 :disabled="!!rerunning"
                 data-testid="derived-rerun"
                 @click="rerun(column.column)"
               >
-                {{ rerunning === column.id ? 'Measuring…' : 'Run again' }}
+                {{ rerunning === column.id ? 'Updating…' : 'Update the numbers' }}
               </button>
               <button
                 v-if="column.layerId"
@@ -1822,7 +1839,7 @@ onMounted(async () => {
                 :aria-pressed="column.drawing"
                 @click="drawIndex(column.layerId)"
               >
-                {{ column.drawing ? 'Show the set’s layers' : 'Draw on the map' }}
+                {{ column.drawing ? 'Show the set’s layers' : 'Show on map' }}
               </button>
               <!-- P9-6a: offered where the formula is READ, for the same reason
                    the re-run is — the terms are in the stored record, so there
@@ -1841,11 +1858,11 @@ onMounted(async () => {
                     ? 'Opening…'
                     : column.weighing
                       ? 'Close the weights'
-                      : 'Weigh it differently'
+                      : 'Change the weights'
                 }}
               </button>
               <span v-else-if="column.isIndex" class="derived-why" data-testid="derived-weigh-why">
-                Weigh it differently — needs a wider window, so the map can show what the weights do
+                Changing the weights needs a wider window, so the map can show what they do
               </span>
               <!-- P10-5: a column could be made and never changed. Iterating
                    on a formula left dead columns behind against a cap of 24,
@@ -1889,20 +1906,19 @@ onMounted(async () => {
           <p v-if="rerunError" class="state-note error" data-testid="derived-rerun-error">{{ rerunError }}</p>
           <p v-if="columnError" class="state-note error" data-testid="derived-column-error">{{ columnError }}</p>
           <p class="derived-note">
-            Stored on the set, not recomputed to draw this. The table sorts these same numbers.
+            Saved on this set. The Counties tab sorts these same numbers.
           </p>
 
         </section>
         <!-- P9-6a: where a first formula comes from, for a set that has the
              layers to weigh but nothing weighing them yet. -->
         <p v-if="couldWeigh" class="state-note" data-testid="index-none-yet">
-          This set has layers that could be ranked together, but nothing ranking them yet.
-          <RouterLink to="/analysis">Create a combined ranking on the Analysis page</RouterLink> — then its
-          weights can be dragged around here.
+          This set has layers that could be scored together, but no index yet.
+          <RouterLink to="/analysis">Create an index on the Analysis page</RouterLink>, then change its weights here.
         </p>
         <p v-if="unreadable.length" class="state-note warn" data-testid="derived-unreadable">
-          {{ unreadable.length === 1 ? 'One derived column' : `${unreadable.length} derived columns` }} could not be
-          read: {{ unreadable.join(', ') }}.
+          {{ unreadable.length === 1 ? 'One index or calculated column' : `${unreadable.length} indexes or calculated columns` }}
+          could not be read: {{ unreadable.join(', ') }}.
         </p>
       </section>
 
@@ -1953,6 +1969,7 @@ onMounted(async () => {
           :error="placesError"
           :can-edit="mayEditPlaces"
           :access="placesAccess"
+          :compare-href="compareHref"
           :has-map="map.canOpen.value && drawsLayers"
           :removed="placeRemoved"
           :index="placesIndex"
@@ -1997,6 +2014,7 @@ onMounted(async () => {
           :missing="set.missing"
           :set-name="set.name"
           :slug="set.slug"
+          :add-first="setStatus === 'published'"
           :extra-columns="joined"
           :host-map="datasetHostMap"
           @shown="onShown"
@@ -2123,6 +2141,11 @@ onMounted(async () => {
   gap: 6px 10px;
   margin: 10px 0 0;
   font-size: 13px;
+}
+
+.places-only {
+  margin-right: 10px;
+  cursor: pointer;
 }
 
 .places-said {

@@ -230,8 +230,8 @@ describe('the tool cards (P6-4)', () => {
     // none of them could be started from here.
     const w = await mountIt()
     const inside = w.get('[data-testid="set-inside"]').text()
-    expect(inside).toContain('weigh an index differently')
-    expect(inside).toContain('look at how a layer covers the country')
+    expect(inside).toContain('change an index')
+    expect(inside).toContain('see how a layer covers the country')
     expect(inside).toContain('find an address in its data')
     for (const id of ['weigh', 'describe', 'address']) {
       expect(w.find(`[data-tool="${id}"]`).exists()).toBe(false)
@@ -268,7 +268,7 @@ describe('the tool cards (P6-4)', () => {
     expect(w.find('[data-testid="explore-map"]').exists()).toBe(false)
   })
 
-  /** DP-C3 placement 4: the picker the "New working set" button opens is the
+  /** DP-C3 placement 4: the picker the "New set" button opens is the
    *  one layer browser, not a flat list of 234 drawable layers. */
   it('opens the one layer browser as its picker', async () => {
     // A map beside a page wants a desktop (P6-14), and jsdom lays nothing
@@ -486,7 +486,7 @@ describe('working sets (P7-1)', () => {
     const links = w.findAll('[data-testid="set-view-link"]')
     expect(links.map(l => l.text())).toEqual(['Memphis cluster', 'Memphis by distance'])
     expect(links[0].attributes('href')).toBe('/views/memphis-cluster')
-    expect(w.get('[data-testid="set-views"]').text()).toContain('Saved framings')
+    expect(w.get('[data-testid="set-views"]').text()).toContain('Saved views')
   })
 
   it('says nothing at all when a set has no saved framing', async () => {
@@ -510,7 +510,7 @@ describe('working sets (P7-1)', () => {
   it('says what to do first when there are none', async () => {
     mockedSets.mockResolvedValue([])
     const w = await mountIt()
-    expect(w.get('[data-testid="sets-empty"]').text()).toContain('make a working set from it')
+    expect(w.get('[data-testid="sets-empty"]').text()).toContain('make a set from it')
   })
 
   it('still shows the tools and the recent list when the sets could not be loaded', async () => {
@@ -550,7 +550,7 @@ describe('your work, and the team’s (DP-B3)', () => {
     expect(w.findAll('[data-testid="set-title"]').map(t => t.text())).toContain('Memphis redevelopment')
   })
 
-  it('says New working set makes a draft, before anybody presses it', async () => {
+  it('says New set makes a draft, before anybody presses it', async () => {
     const w = await mountIt()
     expect(w.get('[data-testid="sets-new-why"]').text()).toContain('saved as a draft only you can see')
   })
@@ -692,7 +692,7 @@ describe('the proximity tool on a set', () => {
 
   it('offers the tool on a set that has both halves of the question', async () => {
     const w = await mountIt()
-    expect(w.get('[data-testid="set-proximity"]').text()).toBe('Measure proximity')
+    expect(w.get('[data-testid="set-proximity"]').text()).toBe('Measure distances')
   })
 
   /**
@@ -710,7 +710,7 @@ describe('the proximity tool on a set', () => {
     mockedSets.mockResolvedValue([{ ...MEASURABLE[0], sites: null }])
     const w = await mountIt()
     expect(w.find('[data-testid="set-proximity"]').exists()).toBe(false)
-    expect(w.get('[data-testid="set-unavailable"]').text()).toContain('anchor table')
+    expect(w.get('[data-testid="set-unavailable"]').text()).toContain('needs a dataset of sites')
   })
 
   /** Nothing to measure TO is not a precondition a reader can read off the
@@ -853,7 +853,7 @@ describe('the proximity tool on a set', () => {
   })
 })
 
-// --- P7-8: Create a combined ranking -----------------------------------------
+// --- P7-8: Create an index -----------------------------------------
 
 describe('the index tool on a set', () => {
   /** A set naming two county layers that can be weighed — one held, one from
@@ -912,7 +912,7 @@ describe('the index tool on a set', () => {
     const w = await mountIt()
     // P9-6a: "Build an index" read like a commitment; this is the start of an
     // experiment whose weights are draggable the moment it exists.
-    expect(w.get('[data-testid="set-index"]').text()).toBe('Create a combined ranking')
+    expect(w.get('[data-testid="set-index"]').text()).toBe('Create an index')
   })
 
   it('does NOT offer it on a set with only one county layer — that is the layer', async () => {
@@ -993,7 +993,7 @@ describe('the index tool on a set', () => {
     expect(scales[0]).toBe('Black voter registration ×6, higher is better, over 38.6 to 80.2')
     expect(scales[1]).toBe('Poverty Rate (Black) ×4, lower is better, over 3.1 to 44.2')
     // And it is a layer, which is the half that makes it citable on a map.
-    expect(w.get('[data-testid="index-layer"]').text()).toContain('internal-memphis-redevelopment~political-efficacy')
+    expect(w.get('[data-testid="index-layer"]').text()).toContain('a county layer of its own')
   })
 
   it('says a stored index was served rather than letting it read as a fresh run', async () => {

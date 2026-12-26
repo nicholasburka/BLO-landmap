@@ -188,8 +188,8 @@ function tally(value: number): string {
 const recentNote = computed(() => {
   if (error.value) return 'Nothing to show — the library did not load.'
   return isAdmin.value
-    ? 'Nothing here yet. Add a page, drop a file, or push a dataset and reindex from Account.'
-    : 'Nothing here yet. Add a page or drop a file.'
+    ? 'Nothing here yet. Add a page or a file, or upload a dataset from the command line and refresh the library list from Account.'
+    : 'Nothing here yet. Add a page or a file.'
 })
 </script>
 
@@ -199,7 +199,7 @@ const recentNote = computed(() => {
       <header class="kb-header">
         <h1>Library</h1>
         <p class="kb-lede">
-          Everything the team holds, indexes or has written down.<span class="kbd-hint"> Searchable with <kbd>⌘K</kbd>.</span>
+          Everything the team has collected, written and made.<span class="kbd-hint"> Searchable with <kbd>⌘K</kbd>.</span>
         </p>
       </header>
 
@@ -262,7 +262,7 @@ const recentNote = computed(() => {
         <button type="button" class="kb-help-link" data-testid="kb-help-link" @click="openHelpDrawer">
           How do I…?
         </button>
-        <span class="kb-foot-hint">Short recipes for finding, asking, filtering, mapping and filing.<span class="kbd-hint"> Press <kbd>?</kbd> any time.</span></span>
+        <span class="kb-foot-hint">Short recipes for finding, asking, filtering, mapping and adding.<span class="kbd-hint"> Press <kbd>?</kbd> any time.</span></span>
       </footer>
     </div>
   </div>

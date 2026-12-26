@@ -416,7 +416,7 @@ describe('inspection runs first (P5-59)', () => {
 
     const entry = await getCatalogEntry('svc')
     expect((entry!.meta.fetch as any).status).toBe('later')
-    expect((entry!.meta.fetch as any).reason).toMatch(/service we query/i)
+    expect((entry!.meta.fetch as any).reason).toMatch(/service we look things up in/i)
     expect((entry!.meta.suggested as any).title).toBe('EPA NPL sites')
   })
 

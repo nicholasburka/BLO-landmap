@@ -380,7 +380,7 @@ describe('the two interfaces', () => {
     // redevelopment" under an h1 that is now the same words; what it is for
     // is the link to the set's library ENTRY, which is a different object
     // from this working surface.
-    expect(w.get('[data-testid="workspace-set-link"]').text()).toBe('Its library entry')
+    expect(w.get('[data-testid="workspace-set-link"]').text()).toBe('Its page in the library')
     expect(w.get('[data-testid="workspace-holds"]').text()).toContain('2 datasets · 1 layer')
     expect(w.get('[data-testid="workspace-purpose"]').text()).toBe('What bears on siting')
     // Every saved framing of the set, not "the others" — there is no current
@@ -746,7 +746,7 @@ describe('a derived column whose inputs have moved', () => {
     // is not a caveat, so the count sits in the header, outside both panes.
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets&open=memphis-sites')
     const line = w.get('[data-testid="workspace-unsound"]').text()
-    expect(line).toContain('A derived column is out of date')
+    expect(line).toContain('1 calculated column is out of date')
     expect(line).toContain('Miles to nearest transmission line')
     // And the table still carries the numbers.
     expect(w.findAll('[data-testid="context-cell"]').map(td => td.text())).toEqual(['1.4 mi', '6.2 mi', '—'])
@@ -805,10 +805,10 @@ describe('a derived column whose inputs have moved', () => {
     expect(w.get('[data-testid="workspace-unsound"]').text()).toContain('cannot be checked')
   })
 
-  it('says the column is stored rather than recomputed to draw this', async () => {
+  it('says the numbers are saved on the set', async () => {
     const w = await mountAt(mapView())
     await settleMap()
-    expect(w.get('.derived-note').text()).toContain('Stored on the set, not recomputed')
+    expect(w.get('.derived-note').text()).toContain('Saved on this set')
   })
 })
 
@@ -844,7 +844,7 @@ describe('what the set does not have', () => {
     const w = await mountAt(mapView())
     const panel = w.get('[data-testid="workspace-set-gone"]')
     expect(panel.text()).toContain('memphis-redevelopment')
-    expect(panel.findAll('a').map(a => a.attributes('href'))).toEqual(['/analysis', '/'])
+    expect(panel.findAll('a').map(a => a.attributes('href'))).toEqual(['/sets', '/'])
     expect(w.find('[data-testid="interface-switch"]').exists()).toBe(false)
   })
 
@@ -978,7 +978,7 @@ describe('a composite index on the map interface', () => {
     await w.get('[data-testid="derived-draw"]').trigger('click')
     await settleMap()
     expect(w.findComponent(MapPane).props('layers').internal.value).toEqual(['internal-sites'])
-    expect(w.get('[data-testid="derived-draw"]').text()).toBe('Draw on the map')
+    expect(w.get('[data-testid="derived-draw"]').text()).toBe('Show on map')
   })
 
   it('says which state it is in, for a reader who is not watching the canvas', async () => {
@@ -1114,11 +1114,7 @@ describe('a composite index on the map interface', () => {
       return w.findAll('[data-testid="weight-row"]')[row].find('input[type="range"]')
     }
 
-    it('tells a free press apart from one that writes (P9-13)', async () => {
-      // Six buttons on this screen shared one class and covered three kinds
-      // of action: a reversible canvas toggle, a disclosure, and a
-      // server-side recompute that rewrites a stored column. A reader could
-      // not tell which press was free.
+    it('fills none of a column’s row of controls, and says what each one does', async () => {
       mockedColumns.mockResolvedValue(
         columnsBody({
           columns: [{ ...INDEX, freshness: 'stale', staleNote: '“votes” has changed since this ran.' }],
@@ -1128,19 +1124,18 @@ describe('a composite index on the map interface', () => {
       await settleMap()
 
       const cls = (id: string) => w.get(`[data-testid="${id}"]`).classes()
-      // Show: changes this screen, free, reversible.
       expect(cls('derived-draw')).toContain('blo-act')
       expect(cls('derived-draw')).not.toContain('blo-act--write')
       expect(cls('derived-weigh')).toContain('blo-act')
       expect(cls('derived-weigh')).not.toContain('blo-act--write')
-      // Write: recomputes on the server and rewrites the column.
-      expect(cls('derived-rerun')).toContain('blo-act--write')
+      expect(cls('derived-rerun')).not.toContain('blo-act--write')
+      expect(w.get('[data-testid="derived-rerun"]').text()).toBe('Update the numbers')
     })
 
     it('offers the editor on a formula, and nothing of the sort on a measurement', async () => {
       const w = await mountAt(mapView())
       await settleMap()
-      expect(w.get('[data-testid="derived-weigh"]').text()).toBe('Weigh it differently')
+      expect(w.get('[data-testid="derived-weigh"]').text()).toBe('Change the weights')
 
       // Nothing in "miles to the nearest line" can be weighed against anything,
       // so there is no control rather than one that refuses.
@@ -1563,8 +1558,8 @@ describe('a composite index on the map interface', () => {
       const w = await mountAt(mapView())
       await settleMap()
       const note = w.get('[data-testid="index-none-yet"]')
-      expect(note.text()).toContain('nothing ranking them yet')
-      expect(note.get('a').text()).toContain('Create a combined ranking')
+      expect(note.text()).toContain('no index yet')
+      expect(note.get('a').text()).toContain('Create an index')
       expect(note.get('a').attributes('href')).toBe('/analysis')
       expect(w.find('[data-testid="index-weight-editor"]').exists()).toBe(false)
     })
@@ -1813,9 +1808,9 @@ describe('the Datasets tab (P11-6)', () => {
       expect.stringContaining('Memphis candidate sites'),
       expect.stringContaining('EPA Superfund NPL'),
     ])
-    expect(rows[0].text()).toContain('held')
+    expect(rows[0].text()).toContain('in our archive')
     // A source we point at has no rows to open, so it offers where it lives.
-    expect(rows[1].text()).toContain('indexed, not held')
+    expect(rows[1].text()).toContain('external source')
     expect(w.get('[data-testid="dataset-source"]').attributes('href')).toBe('/library/epa-superfund-npl')
   })
 
@@ -2319,7 +2314,7 @@ describe('the lifecycle controls on the set page (DP-B2)', () => {
  * to, which standing it is offered on, and the layer topics the form's
  * filing sentence reads.
  */
-describe('Hold as dataset, from the set page (DP-D1)', () => {
+describe('Save as a dataset for the team, from the set page (DP-D1)', () => {
   const auth = useAuth()
 
   afterEach(() => {
@@ -2332,7 +2327,7 @@ describe('Hold as dataset, from the set page (DP-D1)', () => {
     mockedSet.mockResolvedValue(published)
     const w = await mountAt(mapView())
     await switchTo(w, 'counties')
-    expect(w.get('[data-testid="counties-hold"]').text()).toBe('Hold as dataset')
+    expect(w.get('[data-testid="counties-hold"]').text()).toBe('Save as a dataset for the team')
 
     // And the form opens on the set's own columns, with the layer's topic
     // read off the manifest — so the sentence can say where it will be filed.
@@ -2350,7 +2345,7 @@ describe('Hold as dataset, from the set page (DP-D1)', () => {
     const w = await mountAt(mapView())
     await switchTo(w, 'counties')
     expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
-    expect(w.get('[data-testid="counties-hold-publish-first"]').text()).toBe('Publish the set first')
+    expect(w.get('[data-testid="counties-hold-publish-first"]').text()).toBe('To save this as a dataset, publish the set first')
     // The control it points at is in the header, with the id it jumps to.
     expect(w.find('#set-lifecycle [data-testid="set-publish"]').exists()).toBe(true)
     w.unmount()
@@ -2444,6 +2439,12 @@ describe('the Marked places tab (PP-A4)', () => {
     await settleMap()
     expect(paneOnly(w)).toBeNull()
     await switchTo(w, 'counties')
+    expect(w.findAll('[data-testid="county-row"]').length).toBeGreaterThan(1)
+
+    // The same switch, above the table it narrows.
+    await w.get('[data-testid="counties-places-only"]').setValue(true)
+    expect(w.findAll('[data-testid="county-row"]')).toHaveLength(1)
+    await w.get('[data-testid="counties-places-only"]').setValue(false)
     expect(w.findAll('[data-testid="county-row"]').length).toBeGreaterThan(1)
     w.unmount()
   })
@@ -2590,6 +2591,18 @@ describe('the Marked places tab (PP-A4)', () => {
     w.unmount()
   })
 
+  it('compares them in their order, on this set’s layers and index', async () => {
+    mockedSet.mockResolvedValue(detail({ selections: [{ ...PLACES, places: ['47157', '28033'] }] }))
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
+    const link = w.get('[data-testid="places-compare"]')
+    expect(link.text()).toBe('Compare these')
+    const query = new URLSearchParams(link.attributes('href')!.split('?')[1])
+    expect(query.get('counties')).toBe('47157,28033')
+    expect(query.get('set')).toBe('memphis-redevelopment')
+    expect(query.get('layers')).toContain('internal-sites')
+    w.unmount()
+  })
+
   it.each([
     ['a colleague, on a published set', 'sam', 'published', true],
     ['its owner, on an archived one', 'maria', 'archived', false],
@@ -2602,7 +2615,6 @@ describe('the Marked places tab (PP-A4)', () => {
     mockedSet.mockResolvedValue(row)
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=places')
     expect(w.find('[data-testid="place-remove"]').exists()).toBe(may)
-    expect(w.find('[data-testid="places-rename"]').exists()).toBe(may)
     w.unmount()
   })
 })

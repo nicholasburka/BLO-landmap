@@ -40,7 +40,7 @@ const proposedLines = computed(() => {
   if (!s) return []
   return [
     s.summary ? { label: 'Summary', value: s.summary } : null,
-    s.organization ? { label: 'Organization', value: organizationLabel(s.organization) } : null,
+    s.organization ? { label: 'Publisher', value: organizationLabel(s.organization) } : null,
     s.category ? { label: 'Topic', value: categoryLabel(s.category) } : null,
     s.purpose && s.purpose !== s.category ? { label: 'Purpose', value: categoryLabel(s.purpose) } : null,
     s.shape ? { label: 'Type', value: shapeLabel(s.shape) } : null,
@@ -61,10 +61,10 @@ const failureLine = computed(() => {
   if (props.row.suggested?.error === 'unavailable') {
     const tail = props.isAdmin && reason
       ? ADMIN_REASON_TEXT[reason as AskFailureReason].replace(/\.$/, '')
-      : 'the model was unavailable'
-    return `No model pass — ${tail}.`
+      : 'the assistant was unavailable'
+    return `No suggestions — ${tail}.`
   }
-  return props.row.reason ?? 'The pass did not finish.'
+  return props.row.reason ?? 'Reading it did not finish.'
 })
 
 const editing = ref(false)
@@ -93,10 +93,10 @@ watch(
   <li class="row" :class="[row.state, { accepted }]" data-testid="bulk-row" :data-state="accepted ? 'accepted' : row.state">
     <div class="head">
       <span class="file" data-testid="bulk-row-file">{{ row.file }}</span>
-      <span class="chip" data-testid="bulk-row-state">{{ accepted ? 'Filed' : STATE_TEXT[row.state] }}</span>
+      <span class="chip" data-testid="bulk-row-state">{{ accepted ? 'Saved' : STATE_TEXT[row.state] }}</span>
     </div>
 
-    <p v-if="accepted" class="filed" data-testid="bulk-row-filed">Filed as “{{ row.title }}”.</p>
+    <p v-if="accepted" class="filed" data-testid="bulk-row-filed">Saved to the library as “{{ row.title }}”.</p>
 
     <template v-else-if="proposed && !editing">
       <p class="title suggested" data-testid="bulk-row-title">
@@ -110,8 +110,8 @@ watch(
         </template>
       </dl>
       <div class="actions">
-        <button type="button" class="primary" :disabled="busy" data-testid="accept-row" @click="emit('accept', row.slug)">
-          Accept
+        <button type="button" class="plain" :disabled="busy" data-testid="accept-row" @click="emit('accept', row.slug)">
+          Save to library
         </button>
         <button type="button" class="plain" :disabled="busy" data-testid="edit-row" @click="startEdit">Edit</button>
         <RouterLink class="plain link" :to="`/library/${row.slug}`">Open</RouterLink>
@@ -140,7 +140,7 @@ watch(
       <p class="why" data-testid="bulk-row-why">{{ failureLine }}</p>
       <div class="actions">
         <button type="button" class="plain" :disabled="busy" data-testid="look-again" @click="emit('look-again', row.slug)">
-          Look again
+          Read it again
         </button>
         <RouterLink class="plain link" :to="`/library/${row.slug}`">Open</RouterLink>
       </div>
@@ -271,7 +271,7 @@ watch(
   padding: 7px 14px;
   border: none;
   border-radius: 6px;
-  background: var(--blo-green, #2f5d3a);
+  background: var(--blo-green-deep, #1f7a2e);
   color: #fff;
   font: inherit;
   font-weight: 600;

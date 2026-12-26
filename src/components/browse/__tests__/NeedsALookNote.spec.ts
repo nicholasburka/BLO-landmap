@@ -86,7 +86,7 @@ describe('what it says', () => {
     expect(fields(w).map(f => [f.field, f.state])).toEqual([['topic', 'unverified']])
     // The label from the taxonomy, not the raw id.
     expect(w.get('[data-testid="needs-a-look-value"]').text()).toBe('Land')
-    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the model')
+    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the assistant')
     expect(w.get('[data-testid="needs-a-look-evidence"]').text()).toContain('fifteen million acres')
     // All three actions, because there is something to decide about.
     for (const action of ['keep', 'edit', 'clear']) {
@@ -200,7 +200,7 @@ describe('the answers line (P7-7)', () => {
     const w = mount(NeedsALookNote, { props: { entry: unverifiedAnswer() } })
     expect(fields(w).map(f => [f.field, f.state])).toEqual([['whatItAnswers', 'unverified']])
     expect(w.get('[data-testid="needs-a-look-value"]').text()).toBe(ANSWER)
-    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the model')
+    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the assistant')
     expect(w.get('[data-testid="needs-a-look-evidence"]').text()).toContain('transmission corridor')
   })
 
@@ -252,7 +252,7 @@ describe('when the data is from (P7-10)', () => {
     const w = mount(NeedsALookNote, { props: { entry: dated() } })
     expect(fields(w).map(f => [f.field, f.state])).toEqual([['published', 'unverified']])
     expect(w.get('[data-testid="needs-a-look-value"]').text()).toBe('2024-03-12')
-    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the model')
+    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the assistant')
     expect(w.get('[data-testid="needs-a-look-evidence"]').text()).toContain('March 12, 2024')
   })
 

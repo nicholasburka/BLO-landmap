@@ -562,22 +562,22 @@ describe('source presentation helpers (P5-56)', () => {
   })
 
   it('says what we actually hold', () => {
-    expect(replicationSummary({ provider: 'X' })).toEqual({ text: 'Indexed — not copied here', datasetSlug: null })
-    expect(replicationSummary({ provider: 'X', replication: { status: 'indexed' } }).text).toBe('Indexed — not copied here')
+    expect(replicationSummary({ provider: 'X' })).toEqual({ text: 'We link to this; we do not have a copy', datasetSlug: null })
+    expect(replicationSummary({ provider: 'X', replication: { status: 'indexed' } }).text).toBe('We link to this; we do not have a copy')
     expect(replicationSummary({ provider: 'X', replication: { status: 'partial', slices: ['a', 'b'] } })).toEqual({
-      text: 'Partly copied: 2 slices',
+      text: 'We have a copy for 2 places',
       datasetSlug: null,
     })
-    expect(replicationSummary({ provider: 'X', replication: { status: 'partial', slices: ['a'] } }).text).toBe('Partly copied: 1 slice')
+    expect(replicationSummary({ provider: 'X', replication: { status: 'partial', slices: ['a'] } }).text).toBe('We have a copy for 1 place')
     expect(replicationSummary({ provider: 'X', replication: { status: 'replicated', dataset: 'npl-sites' } })).toEqual({
-      text: 'Copied as',
+      text: 'Copied into our archive as',
       datasetSlug: 'npl-sites',
     })
   })
 
   it('prefills the Ask box with the question a source is for', () => {
     expect(askQuestionForSource('EPA Superfund NPL sites')).toBe(
-      'What does EPA Superfund NPL sites cover and how do I query it for a place?',
+      'What does EPA Superfund NPL sites cover, and how do I look up a place in it?',
     )
   })
 })
@@ -706,9 +706,9 @@ describe('readiness (P5-82)', () => {
     expect(readinessLine({ as: 'collection', placeReport: 'never', notes: ['served over http'] })).toBe(
       'Ready as: a document collection · Place report: never · served over http',
     )
-    expect(readinessLine({ as: 'source', placeReport: 'runs', notes: [] })).toBe('Ready as: a data source · Place report: runs')
+    expect(readinessLine({ as: 'source', placeReport: 'runs', notes: [] })).toBe('Ready as: an external source · Place report: runs')
     expect(readinessLine({ as: 'link', placeReport: 'candidate', notes: ['not read yet'] })).toBe(
-      'Ready as: a link · Place report: could run if registered as a source · not read yet',
+      'Ready as: a link · Place report: could run if added as an external source · not read yet',
     )
   })
 
@@ -796,7 +796,7 @@ describe('reading a pruned inspection (P5-61)', () => {
       'folder of files',
       'API',
       'map layer',
-      'query form / viewer',
+      'search form',
       'docs',
       'page',
     ])

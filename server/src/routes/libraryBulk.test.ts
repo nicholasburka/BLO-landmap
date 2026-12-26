@@ -119,7 +119,7 @@ describe('the caps', () => {
       .attach('files', COUNTIES, 'b.csv')
       .attach('files', COUNTIES, 'c.csv')
     expect(res.status).toBe(400)
-    expect(res.body.error).toBe('That is more than 2 files. Drop them in a few smaller batches.')
+    expect(res.body.error).toBe('That is more than 2 files. Add them in a few smaller batches.')
   })
 
   it('refuses a file over the per-file cap with a readable message', async () => {
@@ -137,7 +137,7 @@ describe('the caps', () => {
       .attach('files', Buffer.alloc(24, 0x61), 'a.csv')
       .attach('files', Buffer.alloc(24, 0x61), 'b.csv')
     expect(res.status).toBe(413)
-    expect(res.body.error).toContain('too large')
+    expect(res.body.error).toContain('too much at once')
   })
 
   it('needs at least one file', async () => {
@@ -273,7 +273,7 @@ describe('the annotation', () => {
     const status = await request(app).get(`/api/library/bulk/${res.body.dropId}`).set('Cookie', auth.cookie)
     const row = status.body.rows[0]
     expect(row.state).toBe('failed')
-    expect(row.reason).toBe('no model pass')
+    expect(row.reason).toBe('no suggestions came back')
     expect(row.suggested).toMatchObject({ error: 'unavailable', reason: 'refused' })
     expect(status.body.spentCents).toBe(0)
     // Nothing is lost: the entry is exactly where the floor put it.

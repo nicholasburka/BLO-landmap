@@ -76,6 +76,7 @@
       :score="walkthroughScore"
       :score-scale="walkthroughScoreScale"
       :score-rank="walkthroughRank"
+      :nothing-to-lose="nothingToLose"
       @close="handleModalClose"
     />
 
@@ -133,6 +134,7 @@
               ✕
             </button>
           </form>
+          <span v-if="!saveViewNote" class="save-view-who">Everyone on the team can open it.</span>
           <span v-if="saveViewNote" class="save-view-note">
             <RouterLink v-if="savedViewSlug" :to="`/views/${savedViewSlug}`" class="save-view-link">{{ saveViewNote }}</RouterLink>
             <template v-else>{{ saveViewNote }}</template>
@@ -283,6 +285,7 @@
       v-model:selected-state="rankingStateFilter"
       :rankings-limit="activeLimit"
       :place-href="railPlaceHref"
+      :nothing-to-lose="nothingToLose"
       :land-search="railLandSearchState"
       @prev="walkthroughPrev"
       @next="walkthroughNext"
@@ -1674,6 +1677,19 @@ const railPlaceHref = computed(() => {
 });
 
 /**
+ * Leaving for the place report asks first only when something here would be
+ * gone on the way back. The map is in the address and the conversation is kept
+ * in this browser; land listings already looked up and a half-named view are
+ * neither. Nor is a map whose address is too long to be carried as `from=`.
+ */
+const nothingToLose = computed(
+  () =>
+    listings.value.length === 0 &&
+    !(saveViewOpen.value && saveViewName.value.trim()) &&
+    parseMapDeepLink({ from: route.fullPath, fromTitle: "the map" }).origin !== null
+);
+
+/**
  * P5-71 / P5-74: "Show a layer on the map" ticks off the first-run checklist
  * the moment a layer actually goes on — a checkbox, a `?layers=` deep link, a
  * saved view, the chat's show_layer tool, all of them. Watching the count
@@ -2659,6 +2675,14 @@ const onCountyClick = (geoId: string) => {
   min-height: 0;
 }
 
+/* The canvas fills the map without taking a place in the flow. In it, a
+   phone's Ask box and Back strip — which are in the flow there — started
+   below the bottom of the screen. */
+.map-root > .map-canvas {
+  position: absolute;
+  inset: 0;
+}
+
 /* DP-B5: the current-set bar sits under the Lens headline, separated by the
    same hairline the panel uses elsewhere. One slim line and no box. */
 .lens-hd {
@@ -3049,6 +3073,11 @@ const onCountyClick = (geoId: string) => {
 .save-view-cancel {
   background-color: #eee;
   color: #333;
+}
+
+.save-view-who {
+  font-size: 11px;
+  color: var(--blo-stone, #6b6560);
 }
 
 .save-view-note {

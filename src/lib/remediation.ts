@@ -15,7 +15,7 @@ export type VerifyAction = (typeof VERIFY_ACTIONS)[number]
 
 /** What each action is called on the button, and what it does. */
 export const VERIFY_LABELS: Record<VerifyAction, string> = {
-  keep: 'Keep',
+  keep: 'Looks right',
   edit: 'Edit',
   clear: 'Clear',
 }

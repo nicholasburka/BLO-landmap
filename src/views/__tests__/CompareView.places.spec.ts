@@ -82,7 +82,13 @@ describe('bare /compare', () => {
     const w = await open()
     await vi.waitFor(() => expect(w.findAll('[data-testid="direction-cue"]')).toHaveLength(2))
     expect(w.get('[data-testid="compare-heading"]').text()).toBe('Comparing 2 counties across 2 layers')
-    expect(w.get('[data-testid="compare-lede"]').text()).toContain('Comparing the marked places in Memphis.')
+    expect(w.get('[data-testid="compare-lede"]').text()).toContain(
+      'Comparing the marked places in Memphis. They are in the order they are marked. “Best”',
+    )
+    expect(w.findAll('[data-testid="compare-row"]').map(row => row.find('.county-cell').text().split(' ')[0])).toEqual([
+      '47157',
+      '28033',
+    ])
     expect(w.text()).not.toContain('shortlist')
 
     // One layer out, and the rest is a link like any other.
@@ -118,6 +124,6 @@ describe('bare /compare', () => {
     shortlist.value = ['47157', '28033']
     const w = await open()
     expect(chips(w)).toEqual([])
-    expect(w.get('[data-testid="shortlist-waiting"]').text()).toContain('2 counties are waiting on your shortlist')
+    expect(w.get('[data-testid="shortlist-waiting"]').text()).toContain('2 counties are on your shortlist, kept in this browser only')
   })
 })

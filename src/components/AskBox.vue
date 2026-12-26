@@ -21,6 +21,7 @@ import {
   askUrl,
   askLibrary,
   askErrorMessage,
+  rememberQuestion,
   QUESTION_MAX_CHARS,
   type AskAnswer,
 } from '@/lib/ask'
@@ -81,6 +82,8 @@ async function submit(): Promise<void> {
   const q = question.value.trim()
   if (!q || asking.value) return
   emit('ask', q)
+  // What the page editor's "Insert citation" offers to quote.
+  rememberQuestion(q, props.dataset)
   question.value = ''
 
   if (!props.view) {
@@ -113,17 +116,17 @@ async function submit(): Promise<void> {
       class="ask-input"
       :maxlength="QUESTION_MAX_CHARS"
       :placeholder="inputPlaceholder"
-      :aria-label="label ?? 'Ask the knowledge base'"
+      :aria-label="label ?? 'Ask about the library'"
       :autofocus="autofocus"
       autocomplete="off"
       data-testid="ask-input"
     />
     <button
       type="submit"
-      class="blo-act blo-act--write blo-act--lg ask-submit"
+      class="blo-act blo-act--lg ask-submit"
       :disabled="!question.trim() || asking"
       data-testid="ask-submit"
-    >Ask</button>
+    >{{ view ? 'Ask' : 'Ask in Chat →' }}</button>
 
     <!-- MW-6's second mode only. Inside the form, full width, so a host's own
          layout around the box is untouched by a mode it may never use. -->

@@ -17,8 +17,8 @@
         data-testid="leave-place"
       >
         <p id="leave-place-text" class="leave-text">
-          Place report opens the data comparison tool for <strong>{{ county }}</strong>. You will leave this page;
-          unsaved changes here are lost.
+          This opens a place report for <strong>{{ county }}</strong>: {{ sources }} that covers it, checked at
+          once. You will leave this page.
         </p>
         <p class="blo-actions leave-acts">
           <!-- A Go, so a link, and not filled: it writes nothing. -->
@@ -48,6 +48,17 @@
  *     <RouterLink :to="placeHref" @click.capture="ask">Place report →</RouterLink>
  *   </LeaveForPlaceReport>
  *
+ * It asks only where leaving loses something the way back cannot bring back.
+ * The safe answer is the default, so a host has to say `nothing-to-lose`:
+ *
+ *  - `CountyRail` and `CountyModal` on the public map: nothing, unless land
+ *    listings are on screen or a view is half named. The map itself is in the
+ *    address, which the report's Back link carries (`Map.vue` decides).
+ *  - `CountyRail` in a page's map pane: asks. The pane's layers and weights
+ *    are in no address.
+ *  - `SetCountyDrawer`: asks. The table's sort, "Only marked places" and any
+ *    open form on the set's page are in no address.
+ *
  * `.capture` is load-bearing: `RouterLink` runs its own click handler before a
  * plain `@click` on it, and by then the page has already changed.
  *
@@ -58,8 +69,8 @@
  * This ships in the PUBLIC bundle with the rail, so it must not import
  * `@/lib/placeReport`, which pulls in the knowledge base's API clients.
  */
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { parseMapDeepLink } from '@/lib/mapDeepLinks'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock'
@@ -69,9 +80,17 @@ const props = defineProps<{
   to: string
   /** "Shelby County, TN" — what the question names. */
   county: string
+  /** The way back restores all of this page, so go without asking. */
+  nothingToLose?: boolean
 }>()
 
 const route = useRoute()
+const router = useRouter()
+
+/** From a set the report asks that set's sources and no others. */
+const sources = computed(() =>
+  new URLSearchParams(props.to.split('?')[1]).get('set') ? 'every source in this set' : 'every source we have',
+)
 
 /** Where Continue goes. '' is closed. */
 const destination = ref('')
@@ -107,6 +126,10 @@ function ask(event: MouseEvent): void {
   // presses `RouterLink` itself leaves to the browser.
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
   event.preventDefault()
+  if (props.nothingToLose) {
+    void router.push(withWayBack(props.to))
+    return
+  }
   focusTrap.capture(event.currentTarget as HTMLElement)
   destination.value = withWayBack(props.to)
 }

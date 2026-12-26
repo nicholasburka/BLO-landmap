@@ -137,8 +137,11 @@ describe('SaveAsSetControl — the button and what it offers to save (MW-5)', ()
     )
   })
 
-  it('is written in the .blo-act vocabulary — Save as working set and Save both write, Cancel does not', async () => {
+  it('is written in the .blo-act vocabulary — the form’s Save is filled, and the button that opens it only where it is the main job', async () => {
     const w = control()
+    expect(w.get('[data-testid="save-as-set"]').text()).toBe('Save as a private set')
+    expect(w.get('[data-testid="save-as-set"]').classes()).toEqual(['blo-act'])
+    await w.setProps({ primary: true })
     expect(w.get('[data-testid="save-as-set"]').classes()).toEqual(['blo-act', 'blo-act--write'])
     await w.get('[data-testid="save-as-set"]').trigger('click')
     expect(w.get('[data-testid="save-as-set-save"]').classes()).toEqual(['blo-act', 'blo-act--write'])

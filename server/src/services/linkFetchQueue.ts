@@ -444,14 +444,14 @@ function skipDownload(inspection: Inspection | null): { reason: string; file: st
     case 'arcgis-layer':
     case 'arcgis-service':
     case 'socrata':
-      return { reason: 'this is a service we query, not a file we download', file: 'the service description' }
+      return { reason: 'this is a data service we look things up in, not a file we download', file: 'the service description' }
     case 'page':
     case 'portal':
       // P5-61: the page's own links were pruned and stored; what there is
       // nothing to download from is the PAGE, and its data links are each a
       // drop of their own.
       return inspection.links?.length
-        ? { reason: 'a web page — its data links are listed on the entry; the page itself is not a download', file: 'the page' }
+        ? { reason: 'a web page — its data links are listed here; the page itself is not a download', file: 'the page' }
         : { reason: 'a web page — its text was read for the summary; nothing to download', file: 'the page' }
     default:
       return null

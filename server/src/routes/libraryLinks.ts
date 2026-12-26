@@ -51,7 +51,7 @@ router.post('/api/library/links', async (req, res) => {
       return
     }
     if (result.error === 'bad-source') {
-      res.status(400).json({ error: 'a data source needs a provider — who publishes it', dropped: result.dropped })
+      res.status(400).json({ error: 'an external source needs a publisher — who puts it out', dropped: result.dropped })
       return
     }
     void writeAudit({
@@ -96,7 +96,7 @@ router.post('/api/library/catalog/:slug/refetch', internalRateLimit, async (req,
       return
     }
     if (typeof entry.meta.url !== 'string' || !entry.meta.url) {
-      res.status(400).json({ error: 'This entry has no link to fetch.' })
+      res.status(400).json({ error: 'This item has no link to fetch.' })
       return
     }
     // Already on its way: say so rather than queue the same download twice.

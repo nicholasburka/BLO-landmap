@@ -329,7 +329,7 @@ describe('with a current set', () => {
     expect(done.text()).toContain('Saved as Broadband, hospitals and water on Infrastructure access')
     expect(w.get('[data-testid="save-as-index-open"]').text()).toBe('Open set')
     expect(w.get('[data-testid="save-as-index-open"]').attributes('href')).toBe('/sets/infrastructure-access')
-    expect(w.get('[data-testid="save-as-index-draw"]').text()).toBe('Draw it')
+    expect(w.get('[data-testid="save-as-index-draw"]').text()).toBe('Show on map')
     // The form is gone: the press has become a thing, not a form still open.
     expect(w.find('[data-testid="save-as-index-form"]').exists()).toBe(false)
   })

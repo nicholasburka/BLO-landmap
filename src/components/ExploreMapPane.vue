@@ -39,7 +39,7 @@
            control the library pane's Lens uses, so there is one
            implementation rather than two that can drift. -->
       <div class="explore-save" data-testid="explore-save">
-        <SaveAsSetControl :layers="state.layers" :query="state.query" />
+        <SaveAsSetControl primary :layers="state.layers" :query="state.query" />
       </div>
     </template>
 

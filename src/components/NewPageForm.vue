@@ -54,7 +54,7 @@ function createPage(): void {
         data-testid="new-page-title"
         required
       />
-      <button type="submit" class="create-btn" data-testid="new-page-submit">New page</button>
+      <button type="submit" class="blo-act create-btn" data-testid="new-page-submit">New page</button>
     </form>
     <p v-if="title.trim() && slug" class="slug-preview" data-testid="new-page-slug">→ /wiki/{{ slug }}</p>
     <p v-if="error" class="state-note error" data-testid="new-page-error">{{ error }}</p>
@@ -82,17 +82,13 @@ function createPage(): void {
   border-radius: 6px;
 }
 
+/* Bordered: finding something to read is this page's main job, not writing. */
 .create-btn {
   flex: 0 0 auto;
   padding: 7px 14px;
-  font: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: #fff;
-  background: var(--blo-green-deep, #1f7a2e);
-  border: 0;
   border-radius: 6px;
-  cursor: pointer;
 }
 
 .slug-preview {

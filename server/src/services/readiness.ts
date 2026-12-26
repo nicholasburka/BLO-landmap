@@ -160,7 +160,7 @@ const SLICEABLE_FORMAT = /geojson|json|csv/i
  * Returns the reason, or null when the source can run.
  */
 export function cannotAnswerPlace(source: SourceMeta, access: SourceAccess = runnableAccess(source) as SourceAccess): string | null {
-  if (!access) return 'no endpoint to query'
+  if (!access) return 'no address we can look places up at'
   if (access.type === 'rest') {
     const template = source.placeQuery?.template ?? access.url ?? ''
     return /\{(lat|lng|geoid|radiusMiles|bbox)\}/.test(template) ? null : 'its REST endpoint has no place template'
@@ -209,9 +209,9 @@ export function readinessOf(row: ReadinessRow): Readiness {
   if (as === 'link') notes.push(inspection?.kind === 'unreachable' ? 'could not be reached' : 'not read yet')
   if (files.length) notes.push(`text extracted from ${readable.length} of ${files.length} ${files.length === 1 ? 'file' : 'files'}`)
   const documents = inspection?.documents?.length ?? 0
-  if (documents) notes.push(`${documents} ${documents === 1 ? 'document' : 'documents'} on the page can be pulled in`)
+  if (documents) notes.push(`${documents} ${documents === 1 ? 'document' : 'documents'} on the page can be downloaded`)
   if (inspection?.page?.insecure) notes.push('served over http')
-  if (source && placeReport === 'never') notes.push('no endpoint to query')
+  if (source && placeReport === 'never') notes.push('no address we can look places up at')
   if (source && placeReport === 'by-hand') {
     const why = runnableAccess(source) ? cannotAnswerPlace(source) : null
     if (why) notes.push(why)

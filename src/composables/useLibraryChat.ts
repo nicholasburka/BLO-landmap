@@ -3,7 +3,7 @@
  *
  * One page, one conversation at a time. Everything the view renders lives
  * here: the thread list, the messages of the open thread, the answer being
- * written as it streams, and the proposals waiting for a person to press Run.
+ * written as it streams, and the proposals waiting for a person to say yes.
  *
  * The interesting part is the turn. A message sent is three things at once —
  * a question that should appear the instant it is typed, an answer assembled
@@ -52,6 +52,7 @@ import {
   type ChatToolCall,
   type PaneContext,
 } from '@/lib/libraryChat'
+import { recentQuestions, rememberQuestion } from '@/lib/ask'
 import { useAuth } from '@/composables/useAuth'
 
 /** The server's name for a thread nobody has titled yet. */
@@ -230,6 +231,14 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
     }
   }
 
+  /** An answer that cited something is what the page editor's "Insert citation"
+   *  offers. Kept under `blo:ask`, which logging out clears. One already there
+   *  came from an Ask box, which knew which dataset it was about; leave it. */
+  function rememberIfCited(asked: string, answer: ChatMessageView): void {
+    if (!answer.citations.some(source => source.cited)) return
+    if (!recentQuestions().some(item => item.q === asked)) rememberQuestion(asked)
+  }
+
   async function rename(chatId: number, title: string): Promise<void> {
     const trimmed = title.trim()
     if (!trimmed) return
@@ -320,6 +329,7 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
         // stays, exactly as a live stream's `error`-with-`messageId` keeps
         // it, and the banner says why the same way that path's does.
         if (isServerHonestyLine(found.assistant.text)) error.value = found.assistant.text
+        rememberIfCited(question.text, answer)
         touchThread(chatId)
       } else {
         answer.pending = false
@@ -404,6 +414,7 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
       // carries. Absent from an older server, hence the guard; the page then
       // keeps showing exactly what it showed before this field existed.
       if (done.text !== undefined) answer.text = done.text
+      rememberIfCited(body, answer)
       touchThread(chatId)
       // The server names an untitled thread from its first question; only
       // then is the list worth re-reading.
@@ -475,7 +486,7 @@ export function useLibraryChat(hooks: LibraryChatHooks = {}): LibraryChat {
       // A refused write leaves a message in the thread too: the assistant
       // reads it next turn and can talk about it instead of repeating itself.
       if (outcome.message) messages.value.push(outcome.message)
-      if (!outcome.ok) actionError.value = outcome.error ?? 'That could not be run. Please try again.'
+      if (!outcome.ok) actionError.value = outcome.error ?? 'That could not be done. Please try again.'
       else touchThread(chatId)
     } catch (err: unknown) {
       say(err, actionError)

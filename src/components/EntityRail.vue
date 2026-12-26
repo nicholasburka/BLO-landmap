@@ -131,7 +131,7 @@ watch(
     class="entity-rail blo-panel blo-panel--primary"
     :class="{ 'entity-rail--collapsed': collapsed, 'entity-rail--embedded': embedded }"
     role="complementary"
-    aria-label="Overlay layer entities"
+    aria-label="What this layer shows"
     data-testid="entity-rail"
     @click.stop
   >

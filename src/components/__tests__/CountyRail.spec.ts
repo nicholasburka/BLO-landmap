@@ -407,6 +407,23 @@ describe('CountyRail — mounted inside a pane (DP-D3)', () => {
     expect(named({ countyName: 'Acadia Parish', stateName: 'Louisiana' })).toBe('Acadia Parish, LA')
   })
 
+  it('puts the county’s own actions under its name, above the numbers', () => {
+    const w = mount(CountyRail, { props: { ...INLINE, placeHref: '/place?geoid=22001' }, global: { stubs } })
+    const order = [...w.element.querySelectorAll('.rail-county, .rail-exits, .rail-score, .rail-stats')].map(el => el.classList[0])
+    expect(order.slice(0, 2)).toEqual(['rail-county', 'rail-exits'])
+    expect(order.length).toBeGreaterThan(2)
+    w.unmount()
+  })
+
+  it('asks before the place report unless the host says nothing would be lost', () => {
+    const losing = (over: Record<string, unknown>) =>
+      mount(CountyRail, { props: { ...INLINE, placeHref: '/place?geoid=22001', ...over }, global: { stubs } })
+        .getComponent(LeaveForPlaceReport)
+        .props('nothingToLose')
+    expect(losing({})).toBe(false)
+    expect(losing({ nothingToLose: true })).toBe(true)
+  })
+
   it('keeps walk mode out of an inspect rail, however it is placed', () => {
     const w = mount(CountyRail, {
       props: { ...INLINE, placement: 'inline' as const },

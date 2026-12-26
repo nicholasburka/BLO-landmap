@@ -258,8 +258,8 @@ describe('the files decide', () => {
     const wrapper = await onFileSide()
     // The old lede's one load-bearing sentence, now where the decision is made.
     const empty = wrapper.find('[data-testid="new-hint"]').text()
-    expect(empty).toContain('Drop one thing and you describe it')
-    expect(empty).toContain('until you accept it')
+    expect(empty).toContain('Add one file and you describe it')
+    expect(empty).toContain('until you save it')
 
     await dropFiles(wrapper, [fileOf('a.pdf')])
     expect(wrapper.find('[data-testid="new-hint"]').text()).toContain('you describe it')
@@ -401,7 +401,7 @@ describe('accepting', () => {
       organization: 'usda',
       shape: 'statistics',
     })
-    expect(wrapper.find('[data-testid="bulk-row-filed"]').text()).toContain('Filed as')
+    expect(wrapper.find('[data-testid="bulk-row-filed"]').text()).toContain('Saved to the library as')
   })
 
   it('opens the fields prefilled, and saves what the person typed', async () => {
@@ -429,7 +429,7 @@ describe('accepting', () => {
 
   it('accepts every outstanding row at once, and each one on its own', async () => {
     const wrapper = await started([row(), row({ slug: 'drop-2' }), row({ slug: 'drop-3', state: 'failed', suggested: undefined })])
-    expect(wrapper.find('[data-testid="accept-all"]').text()).toContain('Accept all (2)')
+    expect(wrapper.find('[data-testid="accept-all"]').text()).toContain('Save all 2 to library')
     await wrapper.find('[data-testid="accept-all"]').trigger('click')
     await flushPromises()
     expect(mockedAccept).toHaveBeenCalledTimes(2)
@@ -454,7 +454,7 @@ describe('when the model could not be asked', () => {
 
   it('keeps the floor and says so in words a member can act on', async () => {
     const wrapper = await refused()
-    expect(wrapper.find('[data-testid="bulk-row-why"]').text()).toBe('No model pass — the model was unavailable.')
+    expect(wrapper.find('[data-testid="bulk-row-why"]').text()).toBe('No suggestions — the assistant was unavailable.')
     expect(wrapper.find('[data-testid="bulk-total"]').text()).toContain('about 0¢')
     // The floor title is still what the row is called.
     expect(wrapper.find('[data-testid="bulk-row"]').text()).toContain('Land loss by county')
@@ -490,7 +490,7 @@ describe('the first-run checklist', () => {
     mockedUpload.mockResolvedValue({ slug: 'one' } as never)
     const wrapper = await onFileSide()
     await dropFiles(wrapper, [fileOf('a.pdf')])
-    await wrapper.find('[data-testid="document-form"] button[title="Upload now, file later"]').trigger('click')
+    await wrapper.findAll('[data-testid="document-form"] button').find(b => b.text() === 'Upload now, describe later')!.trigger('click')
     await flushPromises()
     expect(mockedStep).toHaveBeenCalledWith('add')
   })

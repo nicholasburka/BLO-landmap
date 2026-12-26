@@ -23,14 +23,14 @@ function panelMarkup(html: string): string {
 
 const LOGGED_OUT_PANEL =
   '<aside class="lens blo-panel" role="region" aria-label="Map context — what you\'re looking at">' +
-  '<header class="lens-header" tabindex="-1"><!--v-if--><span class="lens-header-fallback">Context</span>' +
+  '<header class="lens-header" tabindex="-1"><!--v-if--><span class="lens-header-fallback">This map</span>' +
   '</header><div id="lens-tabs-and-body" class="lens-tabs-and-body">' +
   '<div class="lens-tabs" role="tablist" aria-label="Lens views">' +
   '<button id="lens-tab-legend" type="button" role="tab" aria-selected="true" aria-controls="lens-panel-legend" tabindex="0" class="lens-tab lens-tab--active">Legend' +
   '</button>' +
   '<button id="lens-tab-layers" type="button" role="tab" aria-selected="false" aria-controls="lens-panel-layers" tabindex="-1" class="lens-tab">Layers' +
   '</button>' +
-  '<button id="lens-tab-context" type="button" role="tab" aria-selected="false" aria-controls="lens-panel-context" tabindex="-1" class="lens-tab">Context' +
+  '<button id="lens-tab-context" type="button" role="tab" aria-selected="false" aria-controls="lens-panel-context" tabindex="-1" class="lens-tab">Averages' +
   '</button></div><!--v-if--><div class="lens-body">' +
   '<transition-stub name="lens-fade" mode="out-in" appear="false" persisted="false" css="true">' +
   '<section id="lens-panel-legend" role="tabpanel" aria-labelledby="lens-tab-legend" class="lens-panel">' +

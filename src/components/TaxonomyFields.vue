@@ -34,7 +34,7 @@ const emit = defineEmits<{
   (event: 'update:tags', value: string): void
 }>()
 
-const categoryLabel = computed(() => (props.label ? `${props.label} category` : 'Category'))
+const categoryLabel = computed(() => (props.label ? `${props.label} topic or purpose` : 'Topic or purpose'))
 const tagsLabel = computed(() => (props.label ? `${props.label} tags` : 'Tags'))
 
 /** A word already on the entry that the taxonomy has never heard of. Kept as
@@ -75,7 +75,7 @@ function toggleTag(tag: string): void {
     data-testid="taxonomy-category"
     @change="emit('update:category', ($event.target as HTMLSelectElement).value)"
   >
-    <option value="">No category</option>
+    <option value="">No topic or purpose</option>
     <optgroup label="What it is about">
       <option v-for="topic in TOPICS" :key="topic.id" :value="topic.id" :title="topic.description">{{ topic.label }}</option>
     </optgroup>
@@ -84,7 +84,7 @@ function toggleTag(tag: string): void {
         {{ purpose.label }}
       </option>
     </optgroup>
-    <optgroup v-if="unknownCategory" label="Not in the taxonomy">
+    <optgroup v-if="unknownCategory" label="Not one of our topics">
       <option :value="unknownCategory">{{ unknownCategory }}</option>
     </optgroup>
   </select>

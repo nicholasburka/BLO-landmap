@@ -318,8 +318,8 @@ onBeforeUnmount(() => {
         <button type="button" class="tool" data-testid="tb-number" aria-label="Numbered list" title="Numbered list" @mousedown="keepSelection" @click="numberList">1. List</button>
         <button type="button" class="tool" data-testid="tb-link" title="Link (⌘K)" @mousedown="keepSelection" @click="openLink">Link</button>
         <button type="button" class="tool" data-testid="tb-table" title="Insert a table" @mousedown="keepSelection" @click="table">Table</button>
-        <button type="button" class="tool" data-testid="tb-embed" title="Embed an entry or saved view" @mousedown="keepSelection" @click="openEmbed">Embed</button>
-        <button type="button" class="tool" data-testid="tb-cite" title="Quote a recent Ask answer" @mousedown="keepSelection" @click="openCite">Insert citation</button>
+        <button type="button" class="tool" data-testid="tb-embed" title="Embed something from the library" @mousedown="keepSelection" @click="openEmbed">Embed</button>
+        <button type="button" class="tool" data-testid="tb-cite" title="Quote a recent answer" @mousedown="keepSelection" @click="openCite">Insert citation</button>
       </div>
 
       <!-- Two states of one thing, so a segmented control rather than two
@@ -367,7 +367,7 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="citeError" class="popover-note error" data-testid="cite-error">{{ citeError }}</p>
       <p v-if="!recent.length" class="popover-note" data-testid="cite-empty">
-        Nothing to quote yet — ask a question on the Ask page first, then come back.
+        Nothing to quote yet. Questions you ask in this browser, in Chat or from a dataset or layer page, are listed here.
       </p>
       <ul v-else class="cite-list">
         <li v-for="question in recent" :key="`${question.q}|${question.dataset ?? ''}`">
@@ -461,8 +461,8 @@ onBeforeUnmount(() => {
 
 .tool.primary {
   color: #ffffff;
-  background: var(--blo-ink);
-  border-color: var(--blo-ink);
+  background: var(--blo-green-deep, #1f7a2e);
+  border-color: var(--blo-green-deep, #1f7a2e);
 }
 
 /* A plain wrapper on a wide screen: it must not add a box of its own. */

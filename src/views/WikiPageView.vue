@@ -359,8 +359,8 @@ function onContentClick(event: MouseEvent): void {
   font-size: 13px;
   font-weight: 600;
   color: #ffffff;
-  background: var(--blo-ink);
-  border: 1px solid var(--blo-ink);
+  background: var(--blo-green-deep, #1f7a2e);
+  border: 1px solid var(--blo-green-deep, #1f7a2e);
   border-radius: 6px;
   cursor: pointer;
 }

@@ -233,8 +233,8 @@ describe('GET /api/library/activity', () => {
     expect(res.status).toBe(200)
     const rows = res.body.rows as any[]
     expect(rows.map(r => [r.actor, r.verb, r.target?.slug ?? null])).toEqual([
-      ['cli', 'pushed files from the command line', null],
-      ['maria', 'reindexed the library', null],
+      ['cli', 'uploaded files from the command line', null],
+      ['maria', 'refreshed the library list', null],
       ['maria', 'downloaded', 'organizations'],
       ['maria', 'uploaded', 'organizations'],
       ['maria', 'updated the page', 'home'],
@@ -250,7 +250,7 @@ describe('GET /api/library/activity', () => {
     await clearAudit()
     await audit('library.file', 'deleted-entry', { title: 'Gone' }, '2026-09-04T10:00:00Z')
     const res = await request(app).get('/api/library/activity').set('Cookie', auth.cookie)
-    expect(res.body.rows).toEqual([{ at: '2026-09-04T10:00:00.000Z', actor: 'maria', verb: 'filed', target: null }])
+    expect(res.body.rows).toEqual([{ at: '2026-09-04T10:00:00.000Z', actor: 'maria', verb: 'described', target: null }])
   })
 
   it('defaults to 12 rows and clamps limit to 1..100', async () => {

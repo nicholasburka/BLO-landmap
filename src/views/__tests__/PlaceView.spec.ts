@@ -543,14 +543,14 @@ describe('the report', () => {
     expect(reopened.find('[data-testid="place-rerun-stale"]').exists()).toBe(false)
   })
 
-  it('says a cached copy over a week old is due, with Run again beside the date (RF-3)', async () => {
+  it('says a cached copy over a week old is due, with Update the numbers beside the date (RF-3)', async () => {
     const generatedAt = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString()
     mockedRun.mockResolvedValue({ ...REPORT, generatedAt, cached: true })
     const w = await mountPlace('geoid=13121')
     expect(w.get('[data-testid="place-sub"]').text().replace(/\s+/g, ' ')).toContain(
-      `Checked ${new Date(generatedAt).toLocaleDateString()} · Run again`,
+      `Checked ${new Date(generatedAt).toLocaleDateString()} · Update the numbers`,
     )
-    // One Run again on the page, not two.
+    // One of them on the page, not two.
     expect(w.find('[data-testid="place-rerun"]').exists()).toBe(false)
 
     mockedRun.mockResolvedValue({ ...REPORT, generatedAt: new Date().toISOString() })
@@ -652,7 +652,7 @@ describe('the actions', () => {
 
 /**
  * P5-60: the place report on a phone. The form stacks, the county's numbers
- * go two-up, every section is a full-width card whose "Open the full slice"
+ * go two-up, every section is a full-width card whose "See all rows"
  * is a real button, the compact tables scroll inside their cards, and the
  * action row becomes a strip.
  */
@@ -694,7 +694,7 @@ describe('PlaceView — phone layout (P5-60)', () => {
     expect(phoneToolbar).toContain('min-width: 0')
     // Every action is on the page, buttons and links alike.
     const labels = w.get('.toolbar').findAll('.tool-btn').map(b => b.text())
-    expect(labels).toEqual(['Run again', 'Save as note', 'Add to page…', 'Download CSV', 'Show on map'])
+    expect(labels).toEqual(['Update the numbers', 'Save as note', 'Add to page…', 'Download CSV', 'Show on map'])
     expect(ruleFor(PLACE_PHONE, '.toolbar > .tool-btn')).toContain('flex: 0 0 auto')
   })
 
@@ -718,7 +718,7 @@ describe('PlaceView — phone layout (P5-60)', () => {
     expect(ruleFor(PLACE_PHONE, '.county-card .layer-list li')).toContain('font-size: 14px')
   })
 
-  it('makes "Open the full slice" and its neighbours 44 px buttons', async () => {
+  it('makes "See all rows" and its neighbours 44 px buttons', async () => {
     const w = await mountPlace()
     await flushPromises()
     expect(w.get('[data-testid="place-section-slice"]').classes()).toContain('touch-target')

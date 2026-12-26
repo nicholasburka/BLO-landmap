@@ -242,7 +242,7 @@ describe('SetLayerList — grouped mode (DW-1)', () => {
       { grouped: true },
     )
     const heading = wrapper.get('[data-testid="set-layer-group-working-sets"]')
-    expect(heading.text()).toBe('Working sets')
+    expect(heading.text()).toBe('Indexes from sets')
     expect(heading.classes()).toContain('blo-type-section')
 
     const rows = wrapper.findAll('[data-testid="set-layer"]')

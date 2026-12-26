@@ -1,12 +1,12 @@
 <template>
   <div class="save-as-set">
     <p v-if="made" class="save-as-set-done blo-type-meta" data-testid="save-as-set-done">
-      Saved as a draft · working in it now ·
+      Saved as a private set · working in it now ·
       <RouterLink :to="setWorkspaceHref(made.slug)">Open {{ made.name }}</RouterLink>
     </p>
 
     <form v-else-if="formOpen" class="save-as-set-form" data-testid="save-as-set-form" @submit.prevent="save">
-      <label class="save-as-set-label" for="save-as-set-name-input">Name this draft</label>
+      <label class="save-as-set-label" for="save-as-set-name-input">Name this set</label>
       <input
         id="save-as-set-name-input"
         v-model="name"
@@ -38,17 +38,18 @@
     <button
       v-else
       type="button"
-      class="blo-act blo-act--write"
+      class="blo-act"
+      :class="{ 'blo-act--write': primary }"
       data-testid="save-as-set"
       :disabled="!hasDrawn"
       @click="reveal"
-    >Save as draft</button>
+    >Save as a private set</button>
   </div>
 </template>
 
 <script setup lang="ts">
 /**
- * "Save as working set", from inside a map pane (MW-5).
+ * "Save as a private set", from inside a map pane (MW-5).
  *
  * The one implementation: `PaneLens` mounts this at the bottom of the pane's
  * overlay, and `ExploreMapPane` — which had its own copy of this form before
@@ -103,8 +104,11 @@ const props = withDefaults(
     /** MW-2's record this view was opened on, if any — forwarded into the
      *  saved framing so the set remembers it. */
     focus?: MapFocus | null
+    /** Keeping the combination is the main job here ("New set"), so this is the
+     *  filled control. Beside somebody else's page it is not. */
+    primary?: boolean
   }>(),
-  { focus: null },
+  { focus: null, primary: false },
 )
 
 const emit = defineEmits<{
@@ -174,7 +178,7 @@ async function save(): Promise<void> {
     formOpen.value = false
     emit('draft-made', draft.slug)
   } catch (err) {
-    error.value = friendlyError(err, 'That working set could not be saved.')
+    error.value = friendlyError(err, 'That set could not be saved.')
   } finally {
     saving.value = false
   }

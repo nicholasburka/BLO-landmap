@@ -827,7 +827,7 @@ describe('a map block in a page', () => {
     await hydrateEmbeds(container)
 
     const text = container.textContent!
-    expect(text).toContain('is a working set, not a view')
+    expect(text).toContain('is a set, not a saved view')
     expect(text).toContain('Memphis map')
     expect(text).toContain('Memphis sites by distance')
     // Nothing was mounted, so nothing map-shaped was fetched either.

@@ -331,7 +331,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 </script>
 
 <template>
-  <button type="button" class="search-trigger" aria-label="Search the knowledge base" data-testid="search-trigger" @click="openPalette">
+  <button type="button" class="search-trigger" aria-label="Search the library" data-testid="search-trigger" @click="openPalette">
     <span class="search-trigger-icon" aria-hidden="true">⌕</span>
     <span class="search-trigger-text">Search</span>
     <kbd class="search-trigger-kbd">{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd>
@@ -349,7 +349,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
           type="search"
           class="palette-input"
           placeholder="Search pages, datasets, documents, notes, views, layers…"
-          aria-label="Search the knowledge base"
+          aria-label="Search the library"
           autocomplete="off"
         />
         <button type="button" class="palette-close touch-target" aria-label="Close search" data-testid="search-close" @click="closePalette">✕</button>

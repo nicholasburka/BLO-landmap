@@ -34,6 +34,7 @@ import { fetchView, fetchViews, saveView, compareStateOf, type SavedViewSummary 
 import {
   COMPARE_CSV_FILENAME,
   MAX_COMPARE_COUNTIES,
+  MARKED_ORDER,
   MAX_COMPARE_LAYERS,
   NOTE_MAX_CHARS,
   buildCompareRows,
@@ -76,7 +77,7 @@ const geoIds = computed(() =>
   route.query.counties === undefined && !viewSlug.value && !emptied.value ? firstPlaces.value : urlState.value.counties,
 )
 
-const { current: currentSet } = useCurrentSet()
+const { current: currentSet, options: knownSets } = useCurrentSet()
 
 /**
  * The current set's layers that can be a column: the ones with a number per
@@ -104,6 +105,14 @@ const fromSet = computed(() => {
   return set && ids.length > 0 && ids.length === places.value.length && ids.every(id => places.value.includes(id))
     ? set.name
     : ''
+})
+
+/** Opened from a set's Marked places tab, which need not be the current set.
+ *  Gone from the URL at the first change, when it stops being true. */
+const linkedSet = computed(() => {
+  const slug = urlState.value.set
+  if (!slug || !geoIds.value.length) return ''
+  return knownSets.value.find(row => row.slug === slug)?.name ?? 'this set'
 })
 
 /** Said for as long as it is true: the counties here are the start of a list
@@ -222,12 +231,33 @@ const stillLoading = computed(() => selectedLayers.value.some(l => !columns.valu
 
 const sortKey = ref('name')
 const sortDir = ref<SortDirection>('asc')
+/** The reader has chosen an order, so nothing that arrives late changes it. */
+const sorted = ref(false)
+
+/** The counties came in a set's marked order, which is a ranking somebody made
+ *  and A–Z would lose. Once true it stays: taking a county out does not
+ *  unmake the order of the rest. */
+const inMarkedOrder = computed(() => {
+  const ids = geoIds.value.join()
+  return !!ids && !viewSlug.value && (!!urlState.value.set || ids === firstPlaces.value.join())
+})
+const canUseMarkedOrder = ref(false)
+watch(
+  inMarkedOrder,
+  on => {
+    if (!on || canUseMarkedOrder.value) return
+    canUseMarkedOrder.value = true
+    if (!sorted.value) sortKey.value = MARKED_ORDER
+  },
+  { immediate: true },
+)
 
 const rows = computed(() =>
   sortCompareRows(buildCompareRows(counties.value, selectedLayers.value, columns.value), sortKey.value, sortDir.value),
 )
 
 function sortBy(key: string): void {
+  sorted.value = true
   if (sortKey.value === key) sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   else {
     sortKey.value = key
@@ -456,8 +486,9 @@ function pick(county: CompareCounty): void {
         <h1 data-testid="compare-heading">{{ heading }}</h1>
         <p class="lede" data-testid="compare-lede">
           <span v-if="cutShort" data-testid="compare-first-of">{{ cutShort }}</span>
-          <template v-else-if="fromSet">Comparing the marked places in {{ fromSet }}.</template>
-          <template v-else>Put candidate counties next to each other on the layers that matter.</template>
+          <template v-else-if="linkedSet || fromSet">Comparing the marked places in {{ linkedSet || fromSet }}.</template>
+          <template v-else>See counties side by side on the layers you choose.</template>
+          {{ sortKey === MARKED_ORDER ? 'They are in the order they are marked.' : '' }}
           “Best” and “worst” are among these counties, not the whole country.
         </p>
         <p v-if="savedName" class="saved-banner" data-testid="compare-saved-banner">
@@ -493,7 +524,7 @@ function pick(county: CompareCounty): void {
             </li>
           </ul>
           <p v-if="waiting.length" class="waiting" data-testid="shortlist-waiting">
-            {{ waiting.length }} {{ waiting.length === 1 ? 'county is' : 'counties are' }} waiting on your shortlist.
+            {{ waiting.length }} {{ waiting.length === 1 ? 'county is' : 'counties are' }} on your shortlist, kept in this browser only.
             <button type="button" class="link-btn touch-target" data-testid="add-waiting" @click="addWaiting">Add them</button>
           </p>
           <input
@@ -530,6 +561,9 @@ function pick(county: CompareCounty): void {
           <p v-if="layerIds.length >= MAX_COMPARE_LAYERS" class="picker-note">
             A comparison holds at most {{ MAX_COMPARE_LAYERS }} layers. Uncheck one to add another.
           </p>
+          <!-- Scrolls in its own box, so the table people came to read is not a
+               screen and a half down. -->
+          <div class="layer-scroll" tabindex="0" role="group" aria-label="Layers to compare on">
           <div v-for="group in layerGroups" :key="group.category" class="layer-group">
             <h3 class="group-name" data-testid="layer-group-name">{{ group.label }}</h3>
             <ul class="layer-list">
@@ -547,6 +581,7 @@ function pick(county: CompareCounty): void {
               </li>
             </ul>
           </div>
+          </div>
         </div>
       </section>
 
@@ -560,16 +595,23 @@ function pick(county: CompareCounty): void {
           <button
             v-if="map.canOpen.value"
             type="button"
-            class="tool-btn touch-target"
+            class="blo-act tool-btn touch-target"
             data-testid="compare-map-open"
             :aria-expanded="map.isOpen.value"
             @click="map.toggle()"
           >Show on map</button>
-          <RouterLink v-else :to="mapHref" class="tool-btn touch-target" data-testid="compare-map">Show on map</RouterLink>
-          <button type="button" class="tool-btn touch-target" data-testid="compare-download" @click="downloadCsv">
+          <RouterLink v-else :to="mapHref" class="blo-act tool-btn touch-target" data-testid="compare-map">Show on map</RouterLink>
+          <button type="button" class="blo-act tool-btn touch-target" data-testid="compare-download" @click="downloadCsv">
             Download CSV
           </button>
-          <button v-if="!saveOpen" type="button" class="tool-btn touch-target" data-testid="compare-save" @click="saveOpen = true">
+          <button
+            v-if="canUseMarkedOrder && sortKey !== MARKED_ORDER"
+            type="button"
+            class="blo-act tool-btn touch-target"
+            data-testid="compare-marked-order"
+            @click="sortKey = MARKED_ORDER"
+          >Back to marked order</button>
+          <button v-if="!saveOpen" type="button" class="blo-act tool-btn touch-target" data-testid="compare-save" @click="saveOpen = true">
             Save view
           </button>
           <form v-else class="save-form" data-testid="compare-save-form" @submit.prevent="submitSave">
@@ -583,11 +625,12 @@ function pick(county: CompareCounty): void {
               :disabled="saving"
               data-testid="compare-save-name"
             />
-            <button type="submit" class="tool-btn touch-target primary" :disabled="saving || !saveName.trim()">
+            <button type="submit" class="blo-act blo-act--write tool-btn touch-target" :disabled="saving || !saveName.trim()">
               {{ saving ? 'Saving…' : 'Save' }}
             </button>
-            <button type="button" class="tool-btn touch-target" data-testid="compare-save-cancel" :disabled="saving" @click="saveOpen = false">Cancel</button>
+            <button type="button" class="blo-act tool-btn touch-target" data-testid="compare-save-cancel" :disabled="saving" @click="saveOpen = false">Cancel</button>
           </form>
+          <span class="blo-type-meta save-who" data-testid="compare-save-who">Everyone on the team can open it.</span>
         </div>
 
         <p v-if="saveError" class="state-note error" data-testid="compare-save-error">{{ saveError }}</p>
@@ -645,7 +688,7 @@ function pick(county: CompareCounty): void {
                     :aria-label="`Place report for ${row.county}`"
                     data-testid="compare-report"
                   >
-                    Report
+                    Place report
                   </RouterLink>
                 </th>
                 <td
@@ -946,6 +989,11 @@ function pick(county: CompareCounty): void {
   color: var(--blo-stone-soft);
 }
 
+.layer-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
 .layer-list {
   list-style: none;
   margin: 0;
@@ -980,35 +1028,8 @@ function pick(county: CompareCounty): void {
 
 .tool-btn {
   padding: 7px 12px;
-  font: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: var(--blo-ink);
-  background: #fff;
-  border: 1px solid var(--blo-cream-divider);
-  border-radius: 8px;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.tool-btn:hover:not(:disabled) {
-  border-color: var(--blo-green-deep);
-  color: var(--blo-green-deep);
-}
-
-.tool-btn:disabled {
-  color: var(--blo-stone-soft);
-  cursor: default;
-}
-
-.tool-btn.primary {
-  color: #fff;
-  background: var(--blo-green-deep);
-  border-color: var(--blo-green-deep);
-}
-
-.tool-btn.primary:hover:not(:disabled) {
-  color: #fff;
 }
 
 .save-form {

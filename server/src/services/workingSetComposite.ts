@@ -238,7 +238,7 @@ async function termsFor(set: WorkingSet, raw: unknown): Promise<CompositeTerm[]>
     if (!set.layers.includes(term.layer) && !set.datasets.includes(bareSlug(term.layer))) {
       throw new CompositeError(
         400,
-        `“${term.layer}” is not a layer this working set names. Add it to the set first — an index ` +
+        `“${term.layer}” is not a layer in this set. Add it to the set first — an index ` +
           `over something outside the set would not be the question the set is asking.`,
       )
     }
@@ -430,7 +430,7 @@ export async function listWorkingSetComposites(
  */
 export async function runWorkingSetComposite(input: CompositeInput): Promise<CompositeRun> {
   const set = await getWorkingSet(input.set)
-  if (!set) throw new CompositeError(404, `There is no working set called “${input.set}”.`)
+  if (!set) throw new CompositeError(404, `There is no set called “${input.set}”.`)
 
   const label = labelFor(input)
   const terms = await termsFor(set, input.terms)
@@ -538,7 +538,7 @@ export async function runWorkingSetComposite(input: CompositeInput): Promise<Com
   if (already + 1 > DERIVED_COLUMNS_MAX) {
     throw new CompositeError(
       400,
-      `This set already carries ${already} derived columns, and ${DERIVED_COLUMNS_MAX} is the most it holds. ` +
+      `This set already has ${already} indexes and calculated columns, and ${DERIVED_COLUMNS_MAX} is the most it can have. ` +
         `Nothing was computed.`,
     )
   }
@@ -554,7 +554,7 @@ export async function runWorkingSetComposite(input: CompositeInput): Promise<Com
     analysis,
   }
   const written = await putDerivedColumns(set.slug, [write])
-  if (!written) throw new CompositeError(404, `There is no working set called “${input.set}”.`)
+  if (!written) throw new CompositeError(404, `There is no set called “${input.set}”.`)
 
   return {
     set: set.slug,

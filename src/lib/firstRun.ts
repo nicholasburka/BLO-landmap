@@ -77,7 +77,7 @@ export function firstRunSteps(): FirstRunStep[] {
     {
       id: 'add',
       label: 'Add something',
-      hint: 'A link, a file, or a folder of them. Half-finished is fine — it ticks when the drop or the upload lands.',
+      hint: 'A link, a file, or a folder of them. Half-finished is fine — it ticks when the link or file is added.',
       href: '/new',
     },
     {

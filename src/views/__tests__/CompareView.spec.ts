@@ -135,6 +135,26 @@ describe('CompareView — the table (P5-55)', () => {
     expect(rowText(w)[0]).toContain('DeSoto County') // sorted by name to start
   })
 
+  it('keeps the marked order when it opens from a set, and offers the way back to it', async () => {
+    mockedCounties.mockImplementation(async ids => ids.map(id => COUNTIES.find(c => c.geoId === id)!))
+    const w = await mountCompare('counties=47157,28033,13121&layers=median_home_value&set=memphis')
+    const order = () => rowText(w).map(text => text.split(' ')[0])
+    expect(order()).toEqual(['Shelby', 'DeSoto', 'Fulton'])
+    expect(w.get('[data-testid="compare-lede"]').text()).toContain('in the order they are marked')
+    expect(w.find('[data-testid="compare-marked-order"]').exists()).toBe(false)
+
+    await w.get('[data-testid="sort-name"]').trigger('click')
+    expect(order()).toEqual(['DeSoto', 'Fulton', 'Shelby'])
+    await w.get('[data-testid="compare-marked-order"]').trigger('click')
+    expect(order()).toEqual(['Shelby', 'DeSoto', 'Fulton'])
+
+    // Taking one out does not unmake the order of the rest.
+    await w.findAll('[data-testid="remove-county"]')[0].trigger('click')
+    await flushPromises()
+    expect(order()).toEqual(['DeSoto', 'Fulton'])
+    expect(router.currentRoute.value.query.set).toBeUndefined()
+  })
+
   it('loads only the layers asked for, one loader each', async () => {
     await mountCompare()
     expect(mockedColumn).toHaveBeenCalledTimes(2)
@@ -264,7 +284,7 @@ describe('CompareView — the pickers (P5-55)', () => {
   it('offers the counties waiting on the shortlist, and clears it once they are in', async () => {
     shortlist.value = ['13121', '28033']
     const w = await mountCompare('counties=47157&layers=median_home_value')
-    expect(w.get('[data-testid="shortlist-waiting"]').text()).toContain('2 counties are waiting')
+    expect(w.get('[data-testid="shortlist-waiting"]').text()).toContain('2 counties are on your shortlist, kept in this browser only')
     await w.get('[data-testid="add-waiting"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.counties).toBe('47157,13121,28033')

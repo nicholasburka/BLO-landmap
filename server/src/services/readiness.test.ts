@@ -79,7 +79,7 @@ describe('readinessOf — one case per `placeReport` verdict', () => {
     const source: SourceMeta = { provider: 'State of Georgia' }
     const verdict = readinessOf(row({ kind: 'source', meta: { source } }))
     expect(verdict.placeReport).toBe('never')
-    expect(verdict.notes).toContain('no endpoint to query')
+    expect(verdict.notes).toContain('no address we can look places up at')
   })
 
   it('candidate: a dropped link the inspector found an endpoint on', () => {
@@ -112,12 +112,12 @@ describe('readinessOf — notes', () => {
       }),
     )
     expect(verdict.as).toBe('page')
-    expect(verdict.notes).toEqual(['2 documents on the page can be pulled in', 'served over http'])
+    expect(verdict.notes).toEqual(['2 documents on the page can be downloaded', 'served over http'])
   })
 
   it('says one document, singular, and never invents a note it has no reason for', () => {
     const verdict = readinessOf(row({ meta: { inspection: { kind: 'portal', documents: [{ url: 'https://x.org/a.pdf', label: 'A' }] } } }))
-    expect(verdict.notes).toEqual(['1 document on the page can be pulled in'])
+    expect(verdict.notes).toEqual(['1 document on the page can be downloaded'])
   })
 })
 

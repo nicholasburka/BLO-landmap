@@ -33,7 +33,8 @@
     <button
       v-else-if="!current"
       type="button"
-      class="blo-act blo-act--write"
+      class="blo-act"
+      :class="{ 'blo-act--write': primary }"
       :data-testid="`${testid}-pick`"
       @click.stop.prevent="pickThenAdd"
     >Add to a set ▾</button>
@@ -41,7 +42,8 @@
     <button
       v-else
       type="button"
-      class="blo-act blo-act--write"
+      class="blo-act"
+      :class="{ 'blo-act--write': primary }"
       :data-testid="testid + '-add'"
       :aria-label="ariaLabel || undefined"
       :disabled="busy"
@@ -138,6 +140,13 @@ const props = withDefaults(
      */
     requireSet?: boolean
     density?: 'full' | 'compact'
+    /**
+     * Draw it filled. Off by default: this control is mostly repeated — a
+     * button per card, per layer row, per stat — and a repeated row button is
+     * never filled. The one caller that sets it is the bar that adds
+     * everything a reader has picked.
+     */
+    primary?: boolean
     testid?: string
   }>(),
   {
@@ -150,6 +159,7 @@ const props = withDefaults(
     inLabel: 'In this set ✓',
     ariaLabel: '',
     density: 'full',
+    primary: false,
     testid: 'add-to-set',
   },
 )

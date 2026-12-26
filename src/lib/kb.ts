@@ -262,12 +262,12 @@ const ATTENTION_RULES: ReadonlyArray<{ key: string; label: string; test: (e: Cat
   { key: 'to-file', label: 'Waiting to be filed', test: e => e.status === 'needs-cataloging' },
   { key: 'needs-review', label: 'Needs review', test: e => e.status === 'needs-review' },
   { key: 'in-cleaning', label: 'Datasets in cleaning', test: e => e.kind === 'dataset' && e.status === 'in-cleaning' },
-  { key: 'unfetched-links', label: 'Dropped links with no file yet', test: isUnfetchedLink },
+  { key: 'unfetched-links', label: 'Links with no file yet', test: isUnfetchedLink },
   // P5-59 "To ingest".
-  { key: 'no-plan', label: 'No ingest plan yet', test: needsPlan },
+  { key: 'no-plan', label: 'Links nobody has decided about yet', test: needsPlan },
   { key: 'replicate-todo', label: 'Copies waiting to happen', test: replicatePending },
   { key: 'unreachable', label: 'Could not reach it — check the link', test: inspectionFailed },
-  { key: 'source-failing', label: 'Sources whose last fetch failed', test: sourceFailing },
+  { key: 'source-failing', label: 'External sources whose last lookup failed', test: sourceFailing },
   // P6-33: the one row, where the first of the four used to sit. Everything
   // below it is still its own queue for a link that names one.
   { key: ROLLED_UP_KEY, label: 'Needs a look', test: e => needsALook(e) },
@@ -275,9 +275,9 @@ const ATTENTION_RULES: ReadonlyArray<{ key: string; label: string; test: (e: Cat
   // cannot show it and Ask cannot retrieve it by subject. Only kinds that
   // carry a manifest category are counted — a wiki page IS the knowledge
   // base, and a saved view's category is a machine word.
-  { key: 'uncategorised', label: 'Entries with no topic', test: hasNoTopic, rolledUp: true },
+  { key: 'uncategorised', label: 'Items with no topic', test: hasNoTopic, rolledUp: true },
   // P6-1: the same question about the third vocabulary — who published it.
-  { key: 'no-organization', label: 'Datasets with no organization', test: hasNoOrganization, rolledUp: true },
+  { key: 'no-organization', label: 'Datasets with no publisher', test: hasNoOrganization, rolledUp: true },
   // P6-19: and the fourth — where it applies. Beside its sibling deliberately:
   // they are the same kind of gap and the same kind of fix.
   { key: 'no-coverage', label: 'Datasets with no coverage', test: hasNoCoverage, rolledUp: true },
@@ -297,7 +297,7 @@ const ATTENTION_RULES: ReadonlyArray<{ key: string; label: string; test: (e: Cat
   // P6-34: a model wrote a value and nobody has looked at it. Not a gap — the
   // entry IS findable now — but a claim standing on nobody's authority, which
   // is why it shares a row with the gaps rather than being invisible.
-  { key: 'unverified', label: 'Unverified metadata', test: hasUnverifiedValue, rolledUp: true },
+  { key: 'unverified', label: 'Details nobody has checked', test: hasUnverifiedValue, rolledUp: true },
 ]
 
 /** The per-field rules P6-33 rolls into one row. */
@@ -512,9 +512,28 @@ export function kindLabel(kind: string): string {
       return 'to file'
     // P7-1. The hyphen is the slug's, not the vocabulary's.
     case 'working-set':
-      return 'working set'
+      return 'set'
+    case 'source':
+      return 'external source'
+    case 'view':
+      return 'saved view'
     default:
       return kind
+  }
+}
+
+/** A stored status in words: `needs-cataloging` and friends are codes. The two
+ *  that are already words pass through. */
+export function statusLabel(status: string): string {
+  switch (status) {
+    case 'needs-cataloging':
+      return 'to file'
+    case 'needs-review':
+      return 'needs review'
+    case 'in-cleaning':
+      return 'being cleaned'
+    default:
+      return status
   }
 }
 

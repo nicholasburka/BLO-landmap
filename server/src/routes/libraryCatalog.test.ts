@@ -526,7 +526,7 @@ describe('PATCH /api/library/catalog/:slug with a source block', () => {
     const slug = await dropLink(auth)
     const bad = await patch(auth, slug, { source: { geography: 'county' } })
     expect(bad.status).toBe(400)
-    expect(bad.body.error).toMatch(/provider/)
+    expect(bad.body.error).toMatch(/publisher/)
     expect((await listFiles(`library/incoming/${slug}/`)).length).toBe(1) // untouched
 
     // An upload IS held data — that's a document, not a pointer to one.
@@ -818,7 +818,7 @@ describe('PATCH /api/library/catalog/:slug with organization and shape (P6-8a)',
     const slug = await dropLink(auth)
     const badOrg = await patch(auth, slug, { organization: 'acme-corp' })
     expect(badOrg.status).toBe(400)
-    expect(badOrg.body.error).toMatch(/publishers.*acme-corp/)
+    expect(badOrg.body.error).toMatch(/publisher.*acme-corp/)
     const badShape = await patch(auth, slug, { shape: 'table' })
     expect(badShape.status).toBe(400)
     expect(badShape.body.error).toMatch(/areas, points, statistics, lines, records.*table/)

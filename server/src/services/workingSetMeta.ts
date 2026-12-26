@@ -319,13 +319,18 @@ export function readWorkingSet(meta: Record<string, unknown>, slug: string): Wor
  * there is one, because that is what the set IS.
  */
 export function describeWorkingSet(doc: WorkingSetDoc): string {
-  const parts: string[] = ['Working set']
+  const parts: string[] = ['Set']
   if (doc.purpose) parts.push(doc.purpose)
   parts.push(`${doc.datasets.length} ${doc.datasets.length === 1 ? 'dataset' : 'datasets'}`)
   if (doc.layers.length) parts.push(`${doc.layers.length} ${doc.layers.length === 1 ? 'layer' : 'layers'}`)
   if (doc.sites) parts.push(`anchored on ${doc.sites}`)
-  const derived = Array.isArray(doc.derived) ? doc.derived.length : 0
-  if (derived) parts.push(`${derived} derived ${derived === 1 ? 'column' : 'columns'}`)
+  // An index is one score per county; the other thing a set calculates is a
+  // distance, which nobody would call an index.
+  const derived: unknown[] = Array.isArray(doc.derived) ? doc.derived : []
+  const indexes = derived.filter(column => isPlainObject(column) && column.unit === 'index').length
+  const others = derived.length - indexes
+  if (indexes) parts.push(`${indexes} ${indexes === 1 ? 'index' : 'indexes'}`)
+  if (others) parts.push(`${others} calculated ${others === 1 ? 'column' : 'columns'}`)
   return parts.join(' · ')
 }
 

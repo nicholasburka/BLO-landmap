@@ -173,6 +173,13 @@ describe('with no current set', () => {
     expect(w.get('[data-testid="add-to-set-done"]').text()).toBe('Added Drinking water')
   })
 
+  it('is bordered unless the caller says it is the one main Add', async () => {
+    const plain = await control({ datasets: ['drinking-water'] })
+    expect(plain.get('button').classes()).not.toContain('blo-act--write')
+    const main = await control({ datasets: ['drinking-water'], primary: true })
+    expect(main.get('button').classes()).toContain('blo-act--write')
+  })
+
   it('`requireSet` draws NOTHING — a list of thirty rows is not thirty pickers', async () => {
     const w = await control({ layers: ['pct_Black'], requireSet: true, label: 'Add' })
     expect(w.element.querySelector('*')).toBeNull()

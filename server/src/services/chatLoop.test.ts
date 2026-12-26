@@ -71,6 +71,7 @@ const {
   setProposalSummary,
   FOLLOW_UP_MAX_WORDS,
 } = await import('./chatLoop.js')
+const { MCP_WRITE_TOOLS, CHAT_ONLY_WRITE_TOOLS } = await import('./mcpWriteTools.js')
 const { withFallback, resetModelConfig, FINISH_WHEN_CALLS_LEFT, FINISH_WHEN_ROUNDS_LEFT } = await import(
   './modelConfig.js'
 )
@@ -224,8 +225,21 @@ describe('the system prompt and the summaries', () => {
     expect(toolSummary('query_dataset', { slug: 'organizations' }, { rowCount: 2 })).toBe(
       'Queried the “organizations” table · 2 rows',
     )
+    // Still running: no number yet, so no noun left dangling either.
+    expect(toolSummary('search_library', { query: 'heirs property' })).toBe('Searched the library for “heirs property”')
     expect(toolSummary('create_note', { title: 'Shelby follow-up' })).toBe('Write a note “Shelby follow-up”')
     expect(toolSummary('place_report', { address: '55 Trinity Ave SW' })).toBe('Ran a place report for 55 Trinity Ave SW')
+  })
+
+  it('has a line for every write a person can be asked to approve', () => {
+    // A tool with no case of its own fell through to "Used build_index", on a
+    // card that asks "The assistant wants to:".
+    for (const tool of [...MCP_WRITE_TOOLS, ...CHAT_ONLY_WRITE_TOOLS]) {
+      expect(toolSummary(tool.name, { workingSet: 'x', column: 'y', name: 'z' }), tool.name).not.toMatch(/^Used /)
+    }
+    expect(toolSummary('drop_link', { url: 'https://example.gov/a' })).toBe('Add the link https://example.gov/a to the library')
+    expect(toolSummary('update_page', { slug: 'home' })).toBe('Replace the page “home”')
+    expect(toolSummary('update_page', { slug: 'pack', create: true })).toBe('Write the page “pack”, replacing it if it exists')
   })
 
   it('is the same honesty line Ask shows', () => {
@@ -2463,7 +2477,7 @@ describe('the line a set proposal shows (DP-A8)', () => {
       'Add 2 datasets to “x”',
     )
     expect(toolSummary('set_working_set_datasets', { workingSet: 'x', datasets: ['a'] })).toBe(
-      'Replace what “x” holds with 1 dataset',
+      'Replace the datasets in “x” with 1 dataset',
     )
   })
 
@@ -2490,7 +2504,7 @@ describe('the line a set proposal shows (DP-A8)', () => {
     const slug = await infrastructure(['organizations', 'orgs'])
     expect(
       await setProposalSummary('set_working_set_datasets', { workingSet: slug, datasets: ['organizations'] }),
-    ).toBe('Replace what “Infrastructure access” holds with 1 dataset (was 2)')
+    ).toBe('Replace the datasets in “Infrastructure access” with 1 dataset (was 2)')
   })
 
   it('says a publish plainly', async () => {
@@ -2505,11 +2519,11 @@ describe('the line a set proposal shows (DP-A8)', () => {
   it('says so when there is nothing to do', async () => {
     const slug = await infrastructure(['orgs'])
     expect(await setProposalSummary('add_working_set_datasets', { workingSet: slug, datasets: ['orgs'] })).toBe(
-      '“Infrastructure access” already holds that — nothing to add',
+      '“Infrastructure access” already has that — nothing to add',
     )
     expect(
       await setProposalSummary('remove_working_set_datasets', { workingSet: slug, datasets: ['nope'] }),
-    ).toBe('“Infrastructure access” does not hold that — nothing to remove')
+    ).toBe('“Infrastructure access” does not have that — nothing to remove')
   })
 
   it('counts rather than listing once there are more than two', async () => {
@@ -2529,7 +2543,7 @@ describe('the line a set proposal shows (DP-A8)', () => {
 
   it('says a create makes a DRAFT', () => {
     expect(toolSummary('create_working_set', { name: 'Delta sketch', datasets: ['a', 'b'] })).toBe(
-      'Make the draft working set “Delta sketch” holding 2 datasets',
+      'Make a private set “Delta sketch” with 2 datasets',
     )
   })
 })

@@ -19,8 +19,8 @@ function setRow(set) {
   const { columns, selections, ...rest } = set
   return {
     ...rest,
-    description: ['Working set', set.purpose, count(set.datasets.length, 'dataset'), count(set.layers.length, 'layer'),
-      count(columns.length, 'derived column')].join(' · '),
+    description: ['Set', set.purpose, count(set.datasets.length, 'dataset'), count(set.layers.length, 'layer'),
+      count(columns.length, 'index')].join(' · '),
     datasetCount: set.datasets.length,
     layerCount: set.layers.length,
     derivedCount: columns.length,

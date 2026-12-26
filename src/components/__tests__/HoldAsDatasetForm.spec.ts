@@ -128,7 +128,7 @@ describe('the hold form (DP-D1)', () => {
     expect((w.get('[data-testid="hold-submit"]').element as HTMLButtonElement).disabled).toBe(false)
 
     await w.get('[data-testid="hold-name"]').setValue('   ')
-    expect(w.get('[data-testid="hold-why"]').text()).toBe('Name it before holding it.')
+    expect(w.get('[data-testid="hold-why"]').text()).toBe('Name it before saving it.')
 
     await w.get('[data-testid="hold-name"]').setValue('Water table')
     for (const column of COLUMNS) await w.get(`[data-testid="hold-pick-${column.id}"]`).setValue(false)

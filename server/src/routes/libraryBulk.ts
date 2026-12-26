@@ -113,7 +113,7 @@ router.post('/api/library/bulk', internalRateLimit, (req, res) => {
     if (++fileCount > maxFiles) {
       tooMany = true
       stream.resume()
-      respond(400, { error: `That is more than ${maxFiles} files. Drop them in a few smaller batches.` })
+      respond(400, { error: `That is more than ${maxFiles} files. Add them in a few smaller batches.` })
       finish(new Error('too many files'))
       return
     }
@@ -135,7 +135,7 @@ router.post('/api/library/bulk', internalRateLimit, (req, res) => {
       if (totalBytes > maxDropBytes && !overDrop) {
         overDrop = true
         respond(413, {
-          error: `That drop is too large: at most ${prettyBytes(maxDropBytes)} in one go. Send it in a few smaller batches.`,
+          error: `That is too much at once: at most ${prettyBytes(maxDropBytes)} in one go. Add them in a few smaller batches.`,
         })
         finish(new Error('drop too large'))
       }
@@ -285,7 +285,7 @@ router.post<{ id: string }>('/api/library/entries/:id/annotate', internalRateLim
       return
     }
     if (entry.kind !== 'incoming' && entry.kind !== 'document') {
-      res.status(409).json({ error: 'only a dropped document can be read again' })
+      res.status(409).json({ error: 'only an uploaded document or a link can be read again' })
       return
     }
     const user = res.locals.internalUser as { id: number; username: string } | undefined

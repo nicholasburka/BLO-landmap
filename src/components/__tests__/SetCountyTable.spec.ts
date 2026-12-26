@@ -235,10 +235,10 @@ describe('only the marked places (PP-A4)', () => {
     expect(w.get('[data-testid="counties-line"]').text()).toContain('county name')
   })
 
-  it('says where Hold as dataset went', async () => {
+  it('says where Save as a dataset went', async () => {
     const w = await mountTable({ ranked: RANKED, canHold: false, holdPaused: true, setStatus: 'published' })
     expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
-    expect(w.get('[data-testid="counties-hold-why"]').text()).toMatch(/^Hold as dataset saves every county, so it is off/)
+    expect(w.get('[data-testid="counties-hold-why"]').text()).toMatch(/^A dataset saves every county, so that is off/)
   })
 })
 
@@ -255,9 +255,9 @@ describe('a column’s controls, on its own header (DP-A4)', () => {
     for (const id of ['rerun', 'draw', 'weigh', 'rename', 'remove']) {
       expect(w.find(`[data-testid="county-col-${id}"]`).exists()).toBe(true)
     }
-    // A Write looks like one: it recomputes on the server and rewrites the
-    // stored column (P9-13).
-    expect(w.get('[data-testid="county-col-rerun"]').classes()).toContain('blo-act--write')
+    // One of a row of controls, so not filled: its words say what it changes.
+    expect(w.get('[data-testid="county-col-rerun"]').text()).toBe('Update the numbers')
+    expect(w.get('[data-testid="county-col-rerun"]').classes()).not.toContain('blo-act--write')
   })
 
   it('sends each control to the host, by column id', async () => {
@@ -370,7 +370,7 @@ describe('the 250-row cap and the download (DP-A4)', () => {
 
     expect(click).toHaveBeenCalled()
     const csv = blobs[0]
-    expect(csv).toContain('Memphis redevelopment — what this working set says per county')
+    expect(csv).toContain('Memphis redevelopment — what this set says per county')
     expect(csv).toContain('Flood risk index: Weighted: FEMA claims 7, elevation 3')
     // All 300, not the 250 on screen. Above them: the set, the count, the one
     // method sentence, the blank/zero key, a blank line and the header row.
@@ -410,13 +410,13 @@ describe('what the table already got right', () => {
  * because a dataset has no private state — so on a draft the control says to
  * publish the set first rather than offering a press that can only refuse.
  */
-describe('Hold as dataset, beside Download CSV (DP-D1)', () => {
+describe('Save as a dataset for the team, beside Download CSV (DP-D1)', () => {
   it('offers the Write on a published set', async () => {
     const w = await mountTable({ setStatus: 'published', canHold: true })
     const hold = w.get('[data-testid="counties-hold"]')
-    expect(hold.text()).toBe('Hold as dataset')
+    expect(hold.text()).toBe('Save as a dataset for the team')
     // A Write, not a Show: it writes a row into the team's library.
-    expect(hold.classes()).toContain('blo-act--write')
+    expect(hold.classes()).not.toContain('blo-act--write')
     expect(w.find('[data-testid="counties-hold-publish-first"]').exists()).toBe(false)
     // It sits beside the file, which is the other thing you can do with the
     // whole table.
@@ -427,7 +427,7 @@ describe('Hold as dataset, beside Download CSV (DP-D1)', () => {
     const w = await mountTable({ setStatus: 'draft', canHold: true })
     expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
     const first = w.get('[data-testid="counties-hold-publish-first"]')
-    expect(first.text()).toBe('Publish the set first')
+    expect(first.text()).toBe('To save this as a dataset, publish the set first')
     await first.trigger('click')
     expect(w.emitted('publish-first')).toHaveLength(1)
     // And it does not open the form anyway.

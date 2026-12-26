@@ -38,7 +38,7 @@
         aria-hidden="true"
       ></span>
       <slot name="header">
-        <span class="lens-header-fallback">Context</span>
+        <span class="lens-header-fallback">This map</span>
       </slot>
     </header>
 
@@ -102,7 +102,7 @@
               <p class="lens-placeholder">Layers content here.</p>
             </slot>
             <slot v-else-if="activeTab === 'context'" name="context">
-              <p class="lens-placeholder">Context content here.</p>
+              <p class="lens-placeholder">Averages content here.</p>
             </slot>
           </section>
         </transition>
@@ -124,7 +124,7 @@ type TabId = 'legend' | 'layers' | 'context'
 const TABS: { id: TabId; label: string }[] = [
   { id: 'legend', label: 'Legend' },
   { id: 'layers', label: 'Layers' },
-  { id: 'context', label: 'Context' },
+  { id: 'context', label: 'Averages' },
 ]
 
 const activeTab = ref<TabId>('legend')

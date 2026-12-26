@@ -31,6 +31,8 @@
       <RouterLink v-if="where" class="place-toggle-where" :to="where.to" :data-testid="`${testid}-where`" @click.stop>
         in {{ where.name }}
       </RouterLink>
+      <!-- With no set chosen, where it goes is here and nowhere else. -->
+      <span v-if="hint" class="place-toggle-hint" :data-testid="`${testid}-hint`">{{ hint }}</span>
       <PlaceUndo
         v-if="removal"
         :name="removal.name"
@@ -120,6 +122,9 @@ const words = computed(() => {
   return { rest: props.compact ? 'Mark' : 'Mark this county', out: '' }
 })
 
+/** The shortlist is easy to take for the team's, and easy to lose. */
+const BROWSER_ONLY = 'Kept in this browser only.'
+
 /** The whole of it, for a screen reader that hears one button at a time. */
 const sentence = computed(() => {
   const county = props.name || 'this county'
@@ -133,8 +138,12 @@ const sentence = computed(() => {
 
 const tip = computed(() => {
   if (full.value) return `A comparison holds at most ${MAX_COMPARE_COUNTIES} counties`
+  if (toShortlist.value) return `${sentence.value}. ${BROWSER_ONLY}`
   return props.icon || props.compact ? sentence.value : undefined
 })
+
+/** Said where there is room for a line; a table's button says it on hover. */
+const hint = computed(() => (toShortlist.value && !props.compact && !props.icon ? BROWSER_ONLY : ''))
 
 const where = computed(() => {
   const set = placesSet.value
@@ -253,6 +262,7 @@ async function undo(): Promise<void> {
   clip-path: inset(50%);
 }
 
+.place-toggle-hint,
 .place-toggle-where {
   min-width: 0;
   font-size: var(--blo-text-meta);

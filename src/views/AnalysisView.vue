@@ -124,21 +124,21 @@ const LIBRARY_TOOLS: Tool[] = [
   {
     id: 'place',
     name: 'Place report',
-    description: 'One address or county, and every source in our archive or pointed at that covers it.',
+    description: 'Every source we have that covers one address or county, checked at once.',
     href: '/place',
     start: 'Run a place report',
   },
   {
     id: 'compare',
     name: 'Compare',
-    description: 'A handful of candidate counties side by side, across the layers that matter.',
+    description: 'A handful of counties side by side, across the layers you choose.',
     href: '/compare',
     start: 'Open the comparison',
   },
   {
     id: 'explore',
     name: 'Explore a dataset',
-    description: 'Filter, sort and summarise a table in our archive, with the county context beside it.',
+    description: 'Filter, sort and summarise a table in our archive, with other numbers for each county beside it.',
     href: '/datasets?readiness=held',
     start: 'Browse our archive',
   },
@@ -265,7 +265,7 @@ async function promote(): Promise<void> {
     promoteName.value = ''
     await load()
   } catch (err: unknown) {
-    promoteError.value = friendlyError(err, 'The working set could not be made. Try again in a moment.')
+    promoteError.value = friendlyError(err, 'The set could not be made. Try again in a moment.')
   } finally {
     promoting.value = false
   }
@@ -369,10 +369,10 @@ const indexRun = ref<CompositeRun | null>(null)
 function unavailableIn(set: WorkingSetSummary): string[] {
   const out: string[] = []
   if (measurableLayers(set).length && !set.sites) {
-    out.push('Measuring proximity needs an anchor table — the rows to measure from.')
+    out.push('Measuring distances needs a dataset of sites in the set, to measure from.')
   }
   if (indexableLayers(set).length < 2) {
-    out.push('A combined ranking needs two or more county layers to weigh against each other.')
+    out.push('An index needs two or more county layers to weigh against each other.')
   }
   return out
 }
@@ -456,11 +456,36 @@ function whoAndWhen(analysis: Analysis): string {
     <div class="analysis-panel">
       <header class="analysis-header">
         <h1>Analysis</h1>
-        <p class="blo-type-body blo-type-body--measure lede">The working sets you analyse against, and the tools that run over the whole
-          library.</p>
+        <p class="blo-type-body blo-type-body--measure lede">Tools for looking into places and data, and what the team has made
+          with them.</p>
       </header>
 
-      <!-- DP-B3: YOUR work first. Everything made here starts as a draft and
+      <!-- First, because this page is about the tools: the sets have a page of
+           their own now (`/sets`), and the tools began a full screen down.
+           P11-7: the three that genuinely run over the whole library. The
+           three that need a set are not cards any more — they are on the set
+           page, named in one line above the list below, because a card you
+           cannot start is not a tool, it is an advertisement. -->
+      <section class="tools" data-testid="library-tools">
+        <h2 class="blo-type-section section-head">Across the whole library</h2>
+        <ul class="tool-cards" data-testid="tool-cards">
+          <li
+            v-for="tool in LIBRARY_TOOLS"
+            :key="tool.id"
+            class="tool-card"
+            :data-tool="tool.id"
+            data-testid="tool-card"
+          >
+            <h3 class="blo-type-item tool-name">{{ tool.name }}</h3>
+            <p class="blo-type-body tool-description">{{ tool.description }}</p>
+            <RouterLink :to="tool.href" class="blo-act blo-act--lg tool-start" data-testid="tool-start">{{
+              tool.start
+            }}</RouterLink>
+          </li>
+        </ul>
+      </section>
+
+      <!-- DP-B3: then YOUR work. Everything made here starts as a draft and
            a draft has no catalog row, so before this section there was no
            list anywhere that could show a person their own unfinished work.
            It is first because it is theirs. -->
@@ -474,8 +499,7 @@ function whoAndWhen(analysis: Analysis): string {
       <section class="sets" data-testid="working-sets">
         <h2 class="blo-type-section section-head">Published sets</h2>
         <p class="blo-type-body blo-type-body--measure section-lede">
-          A named set of datasets and the sites they bear on, published for the team. A place report run inside one
-          asks that set's sources and no others.
+          Sets the team can open. A place report run inside one asks that set's sources and no others.
         </p>
 
         <!-- P11-7: P9-14 made these three their own cards so a reader would
@@ -483,13 +507,12 @@ function whoAndWhen(analysis: Analysis): string {
              them needs a set — so they are a line naming what a set opens
              into, and the sets are directly below it. -->
         <p class="blo-type-body blo-type-body--measure set-inside" data-testid="set-inside">
-          Open a set to weigh an index differently, look at how a layer covers the country, or find an
-          address in its data.
+          Open a set to change an index's weights, see how a layer covers the country, or find an address in its data.
         </p>
 
         <p v-if="loading" class="state-note" data-testid="sets-loading">Looking for published sets…</p>
         <p v-else-if="setRows.length === 0" class="state-note empty" data-testid="sets-empty">
-          No published sets yet. Save a view you keep coming back to, then make a working set from it.
+          No published sets yet. Save a view you keep coming back to, then make a set from it.
         </p>
         <ul v-else class="set-list">
           <li v-for="row in setRows" :key="row.set.slug" class="set-row" :class="{ open: isOpen(row.set.slug) }" data-testid="set-row">
@@ -523,7 +546,7 @@ function whoAndWhen(analysis: Analysis): string {
                  nothing rather than announcing an absence as a dead end. -->
             <p v-if="row.set.views.length" class="blo-type-meta set-views" data-testid="set-views">
               <template v-if="row.set.views.length">
-                <span class="set-views-label">{{ row.set.views.length === 1 ? 'Saved framing' : 'Saved framings' }}:</span>
+                <span class="set-views-label">{{ row.set.views.length === 1 ? 'Saved view' : 'Saved views' }}:</span>
                 <RouterLink
                   v-for="view in row.set.views"
                   :key="view.slug"
@@ -559,7 +582,7 @@ function whoAndWhen(analysis: Analysis): string {
                 data-testid="set-proximity"
                 @click="openProximity(row.set)"
               >
-                {{ proximityFor === row.set.slug ? 'Close' : 'Measure proximity' }}
+                {{ proximityFor === row.set.slug ? 'Close' : 'Measure distances' }}
               </button>
               <!-- P7-8, spec §F.5: over ONE layer an index is that layer
                    rescaled, which the server refuses. -->
@@ -570,7 +593,7 @@ function whoAndWhen(analysis: Analysis): string {
                 data-testid="set-index"
                 @click="openIndex(row.set)"
               >
-                {{ indexFor === row.set.slug ? 'Close' : 'Create a combined ranking' }}
+                {{ indexFor === row.set.slug ? 'Close' : 'Create an index' }}
               </button>
             </p>
 
@@ -592,10 +615,9 @@ function whoAndWhen(analysis: Analysis): string {
               @submit.prevent="buildIndex"
             >
               <p class="proximity-lede">
-                One score per county over this set's layers, so they can be ranked together — written onto the set
-                as a column the map and the table both read, and drawn as a layer of its own. Nothing here is
-                final: the weights can be dragged around afterwards on the set's map, and every version you like
-                can be kept beside this one.
+                An index is one score per county, made from the layers you choose and how much each one counts. It is
+                saved on this set, where the map and the county table both use it. You can change the weights
+                afterwards on the set's map, and keep every version you like.
               </p>
               <div class="proximity-row">
                 <label class="proximity-label" :for="`index-name-${row.set.slug}`">Call it</label>
@@ -654,7 +676,7 @@ function whoAndWhen(analysis: Analysis): string {
                   :disabled="indexFormula.length < 2 || !indexName.trim() || indexing"
                   data-testid="index-submit"
                 >
-                  {{ indexing ? 'Creating…' : 'Create' }}
+                  {{ indexing ? 'Saving…' : 'Save the index on this set' }}
                 </button>
                 <span class="index-hint" data-testid="index-hint">
                   {{
@@ -679,8 +701,7 @@ function whoAndWhen(analysis: Analysis): string {
                   </li>
                 </ul>
                 <p class="proximity-where" data-testid="index-layer">
-                  It draws as its own county layer, <code>{{ indexRun.layerId }}</code
-                  >.
+                  It is a county layer of its own now, on this set's map.
                 </p>
                 <p v-if="row.set.views.length" class="proximity-where">
                   Open it on
@@ -693,7 +714,7 @@ function whoAndWhen(analysis: Analysis): string {
                   >
                 </p>
                 <p v-else class="proximity-where" data-testid="index-no-views">
-                  Save a view of this set to see the column on a map or in a table.
+                  Save a view of this set to see it on a map or in a table.
                 </p>
               </div>
               <p v-if="indexError" class="promote-note error" data-testid="index-error">{{ indexError }}</p>
@@ -706,8 +727,8 @@ function whoAndWhen(analysis: Analysis): string {
               @submit.prevent="measure"
             >
               <p class="proximity-lede">
-                For each of <strong>{{ row.set.sites }}</strong>'s rows, the distance to the nearest feature — written
-                onto this set as a column the map and the table both read.
+                For each of <strong>{{ row.set.sites }}</strong>'s rows, the distance to the nearest feature, saved on this
+                set as a column the map and the county table both use.
               </p>
               <div class="proximity-row">
                 <label class="proximity-label" :for="`prox-to-${row.set.slug}`">Measure to</label>
@@ -729,7 +750,7 @@ function whoAndWhen(analysis: Analysis): string {
                   data-testid="proximity-within"
                 />
                 <button type="submit" class="blo-act blo-act--write blo-act--lg" :disabled="!proximityTo || measuring" data-testid="proximity-submit">
-                  {{ measuring ? 'Measuring…' : 'Measure' }}
+                  {{ measuring ? 'Measuring…' : 'Measure and save on this set' }}
                 </button>
               </div>
 
@@ -759,7 +780,7 @@ function whoAndWhen(analysis: Analysis): string {
                   >
                 </p>
                 <p v-else class="proximity-where" data-testid="proximity-no-views">
-                  Save a view of this set to see the column on a map or in a table.
+                  Save a view of this set to see it on a map or in a table.
                 </p>
               </div>
               <p v-if="proximityError" class="promote-note error" data-testid="proximity-error">{{ proximityError }}</p>
@@ -772,7 +793,7 @@ function whoAndWhen(analysis: Analysis): string {
              view that presents no set — there is no backfill and will not be
              one (spec §F.1). -->
         <form v-if="adHocViews.length" class="promote" data-testid="promote-form" @submit.prevent="promote">
-          <label class="promote-label" for="promote-view">Make a working set from a saved view</label>
+          <label class="promote-label" for="promote-view">New set from a saved view</label>
           <div class="promote-row">
             <select id="promote-view" v-model="promoteFrom" class="blo-select promote-select" data-testid="promote-view">
               <option value="">Choose a view…</option>
@@ -785,8 +806,8 @@ function whoAndWhen(analysis: Analysis): string {
               placeholder="Name it (or keep the view's name)"
               data-testid="promote-name"
             />
-            <button type="submit" class="blo-act blo-act--write blo-act--lg" :disabled="!promoteFrom || promoting" data-testid="promote-submit">
-              {{ promoting ? 'Making…' : 'Make a working set' }}
+            <button type="submit" class="blo-act blo-act--lg" :disabled="!promoteFrom || promoting" data-testid="promote-submit">
+              {{ promoting ? 'Making…' : 'Make a private set' }}
             </button>
           </div>
           <p v-if="promoted" class="promote-note" data-testid="promote-done">
@@ -804,40 +825,17 @@ function whoAndWhen(analysis: Analysis): string {
         <p class="sets-new">
           <button
             type="button"
-            class="blo-act blo-act--write blo-act--lg"
+            class="blo-act blo-act--lg"
             data-testid="tool-start"
             :aria-expanded="exploring"
             @click="exploring = !exploring"
           >
-            {{ exploring ? 'Close the map' : 'New working set' }}
+            {{ exploring ? 'Close the map' : 'New set' }}
           </button>
           <span class="blo-type-meta sets-new-why" data-testid="sets-new-why">Draw any of our layers together, and keep
             the combination. It is saved as a draft only you can see, until you publish it.</span>
         </p>
         <ExploreMapPane v-if="exploring" @close="exploring = false" />
-      </section>
-
-      <!-- P11-7: the three that genuinely run over the whole library. The
-           three that need a set are not cards any more — they are on the set
-           page, named in one line under the list above, because a card you
-           cannot start is not a tool, it is an advertisement. -->
-      <section class="tools" data-testid="library-tools">
-        <h2 class="blo-type-section section-head">Across the whole library</h2>
-        <ul class="tool-cards" data-testid="tool-cards">
-          <li
-            v-for="tool in LIBRARY_TOOLS"
-            :key="tool.id"
-            class="tool-card"
-            :data-tool="tool.id"
-            data-testid="tool-card"
-          >
-            <h3 class="blo-type-item tool-name">{{ tool.name }}</h3>
-            <p class="blo-type-body tool-description">{{ tool.description }}</p>
-            <RouterLink :to="tool.href" class="blo-act blo-act--lg tool-start" data-testid="tool-start">{{
-              tool.start
-            }}</RouterLink>
-          </li>
-        </ul>
       </section>
 
       <section class="recent">

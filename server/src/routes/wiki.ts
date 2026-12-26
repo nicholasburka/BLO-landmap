@@ -118,7 +118,7 @@ router.put('/api/wiki/:slug', async (req, res) => {
 
     const result = await upsertWikiPage(slug, markdown)
     if (result.error === 'slug-taken') {
-      res.status(409).json({ error: 'this slug is taken by a non-wiki catalog entry' })
+      res.status(409).json({ error: 'that page address is already used by something else in the library' })
       return
     }
     const user = res.locals.internalUser
@@ -148,7 +148,7 @@ router.put('/api/wiki/:slug', async (req, res) => {
 // client gets a JSON 413 naming the limit instead of the generic handler.
 router.use((err: any, _req: Request, res: Response, next: NextFunction) => {
   if (err?.type === 'entity.too.large') {
-    res.status(413).json({ error: 'wiki pages are limited to 1 MB of markdown' })
+    res.status(413).json({ error: 'pages are limited to 1 MB of markdown' })
     return
   }
   next(err)

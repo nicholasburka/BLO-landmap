@@ -231,7 +231,7 @@ export function reportVerdict(report: PlaceReport, limit = VERDICT_STANDOUTS): R
  *  server's `REPORT_TTL_DAYS` is the same week. */
 export const REPORT_STALE_DAYS = 7
 
-/** RF-3: a cached copy old enough that the page should lead with Run again.
+/** RF-3: a cached copy old enough that the page should lead with "Update the numbers".
  *  A date that cannot be read is not called old. */
 export function isReportStale(report: PlaceReport, now = Date.now()): boolean {
   return report.cached && now - Date.parse(report.generatedAt) > REPORT_STALE_DAYS * 24 * 60 * 60 * 1000
@@ -247,7 +247,7 @@ export function isReportStale(report: PlaceReport, now = Date.now()): boolean {
  * you scan and a date is what you cite.
  */
 export function freshnessPhrase(report: PlaceReport, now = Date.now()): string {
-  // RF-3: past the grace the date is the point, and the page puts Run again
+  // RF-3: past the grace the date is the point, and the page puts "Update the numbers"
   // straight after it.
   if (isReportStale(report, now)) return `Checked ${new Date(report.generatedAt).toLocaleDateString()}`
   const when = relativeTime(report.generatedAt, now)
@@ -904,7 +904,7 @@ function csvCell(value: string): string {
 }
 
 /** The report as a file: one row per source with what it found. Not the rows
- *  themselves — those live behind "Open the full slice", one CSV per source
+ *  themselves — those live behind "See all rows", one CSV per source
  *  (P5-57), because a report mixes twenty schemas and nothing lines up. */
 export function reportCsv(report: PlaceReport): string {
   const header = ['Source', 'Provider', 'Status', 'Count', 'Notes', 'Link']

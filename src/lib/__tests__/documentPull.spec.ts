@@ -63,13 +63,13 @@ describe('what a person is told afterwards', () => {
   const stored = (url: string) => ({ url, status: 'stored' as const, file: 'x.pdf' })
 
   it('says where the files went when everything worked', () => {
-    expect(pullSummary([stored('a'), stored('b')])).toMatch(/Pulled in 2 documents.*under Files/)
-    expect(pullSummary([stored('a')])).toMatch(/Pulled in 1 document\./)
+    expect(pullSummary([stored('a'), stored('b')])).toMatch(/Downloaded 2 documents.*under Files/)
+    expect(pullSummary([stored('a')])).toMatch(/Downloaded 1 document\./)
   })
 
   it('counts the ones that did not, and points at the reasons', () => {
     const mixed = [stored('a'), { url: 'b', status: 'unreachable' as const, error: 'could not reach the site' }]
-    expect(pullSummary(mixed)).toMatch(/Pulled in 1 of 2/)
+    expect(pullSummary(mixed)).toMatch(/Downloaded 1 of 2/)
     expect(pullSummary([{ url: 'b', status: 'too-large' as const }])).toMatch(/None of those/)
     expect(pullSummary([])).toBe('')
   })

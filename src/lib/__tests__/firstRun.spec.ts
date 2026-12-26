@@ -48,7 +48,7 @@ describe('firstRun — the six steps (P6-5)', () => {
     // The one honest compromise: Chat writes nothing to the URL, so opening
     // it is the most a route can prove, and the hint says exactly that.
     expect(hints.ask).toContain('it ticks when you open Chat')
-    expect(hints.add).toContain('it ticks when the drop or the upload lands')
+    expect(hints.add).toContain('it ticks when the link or file is added')
     expect(hints.search).toContain('it ticks when you search')
   })
 })

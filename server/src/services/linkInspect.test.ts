@@ -590,7 +590,7 @@ describe('inspectUrl - reading any page for data (P5-61)', () => {
 
     expect(result.links).toBeUndefined()
     expect(result.pruned).toBe('model')
-    expect(inspectionSummary(result)).toContain('nothing to ingest')
+    expect(inspectionSummary(result)).toContain('no data to download')
   })
 
   it('leaves a publisher’s own typed distribution list alone', async () => {

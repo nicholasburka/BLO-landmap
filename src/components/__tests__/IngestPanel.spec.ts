@@ -84,8 +84,8 @@ describe('the inspection summary', () => {
 
   it('says plainly when nobody has looked yet, and offers to', () => {
     const w = mount_(entry())
-    expect(w.get('[data-testid="inspection-summary"]').text()).toMatch(/Nobody has looked at this link yet/)
-    expect(w.get('[data-testid="inspect-link"]').text()).toBe('Inspect this link')
+    expect(w.get('[data-testid="inspection-summary"]').text()).toMatch(/Nobody has checked this link yet/)
+    expect(w.get('[data-testid="inspect-link"]').text()).toBe('Check this link')
   })
 
   it('re-runs the look on demand and shows what came back', async () => {
@@ -100,7 +100,7 @@ describe('the inspection summary', () => {
     await flushPromises()
     expect(mockedInspect).toHaveBeenCalledWith('a')
     expect(w.get('[data-testid="inspection-summary"]').text()).toContain('ArcGIS point layer')
-    expect(w.get('[data-testid="ingest-note"]').text()).toContain('Looked at it')
+    expect(w.get('[data-testid="ingest-note"]').text()).toContain('Checked:')
     expect(w.emitted('changed')).toBeTruthy()
   })
 
@@ -125,7 +125,7 @@ describe('the inspection summary', () => {
     await w.get('[data-testid="inspect-link"]').trigger('click')
     await flushPromises()
     // A message ending in a status code is machine talk; the panel's own sentence shows instead (P5-72).
-    expect(w.get('[data-testid="ingest-note"]').text()).toBe('we could not look at that link.')
+    expect(w.get('[data-testid="ingest-note"]').text()).toBe('we could not check that link.')
   })
 })
 
@@ -233,9 +233,9 @@ describe('the ingest plan', () => {
 
   it('shows the plan and what happens next in plain words', () => {
     const w = mount_(entry({ ingest: planned }))
-    expect(w.get('[data-testid="plan-now"]').text()).toContain('Copy into the library')
+    expect(w.get('[data-testid="plan-now"]').text()).toContain('Copy into our archive')
     expect(w.get('[data-testid="plan-now"]').text()).toContain('by hand')
-    expect(w.get('[data-testid="plan-next"]').text()).toMatch(/pull it, clean it, push it/i)
+    expect(w.get('[data-testid="plan-next"]').text()).toMatch(/downloads it, cleans it, uploads it/i)
   })
 
   it('marks a plan whose dataset has arrived as done', () => {
@@ -246,13 +246,13 @@ describe('the ingest plan', () => {
 
   it('says "no plan yet" rather than pretending one was chosen', () => {
     const w = mount_(entry())
-    expect(w.get('[data-testid="plan-now"]').text()).toBe('No plan yet.')
+    expect(w.get('[data-testid="plan-now"]').text()).toBe('Not decided yet.')
   })
 
   it('is only editable by an admin; a researcher is told who decides', () => {
     const researcher = mount_(entry())
     expect(researcher.find('[data-testid="plan-picker"]').exists()).toBe(false)
-    expect(researcher.get('[data-testid="plan-admin-only"]').text()).toMatch(/An admin decides the plan/)
+    expect(researcher.get('[data-testid="plan-admin-only"]').text()).toMatch(/An admin decides this/)
 
     const admin = mount_(entry(), true)
     expect(admin.find('[data-testid="plan-picker"]').exists()).toBe(true)
@@ -265,7 +265,7 @@ describe('the ingest plan', () => {
     await w.get('[data-testid="plan-fetch-on-demand"]').trigger('click')
     await flushPromises()
     expect(mockedPlan).toHaveBeenCalledWith('a', { plan: 'fetch-on-demand' })
-    expect(w.get('[data-testid="ingest-note"]').text()).toBe('Plan saved: Fetch for a place.')
+    expect(w.get('[data-testid="ingest-note"]').text()).toBe('Saved: Fetch for a place.')
     expect(w.emitted('changed')).toBeTruthy()
   })
 
@@ -504,7 +504,7 @@ describe('documents on this page', () => {
     expect(boxes).toHaveLength(2)
     expect(boxes.every(b => (b.element as HTMLInputElement).checked)).toBe(false)
     expect(w.get('[data-testid="documents-block"]').text()).toContain('The Jones farm, 2024')
-    expect(w.get('[data-testid="documents-note"]').text()).toMatch(/appear under Files/i)
+    expect(w.get('[data-testid="documents-note"]').text()).toMatch(/under Files/i)
     // Nothing to pull in yet, so the button is not pressable.
     expect(w.get('[data-testid="pull-documents"]').attributes('disabled')).toBeDefined()
   })
@@ -533,9 +533,9 @@ describe('documents on this page', () => {
     const rows = w.findAll('[data-testid="pull-result"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('the-jones-farm-2024.pdf')
-    expect(rows[0].text()).toContain('pulled in')
+    expect(rows[0].text()).toContain('downloaded')
     expect(rows[1].text()).toContain('could not be reached')
-    expect(w.get('[data-testid="ingest-note"]').text()).toMatch(/Pulled in 1 of 2/)
+    expect(w.get('[data-testid="ingest-note"]').text()).toMatch(/Downloaded 1 of 2/)
     // The entry reloads so the Files tab shows what landed.
     expect(w.emitted('changed')).toBeTruthy()
     // What worked is unticked; what did not is still ticked for another go.

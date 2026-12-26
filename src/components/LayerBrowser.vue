@@ -154,7 +154,7 @@
                 <button
                   v-if="mode === 'pick'"
                   type="button"
-                  class="blo-act blo-act--write lb-pick"
+                  class="blo-act lb-pick"
                   :data-pick="node.layer.row.id"
                   :data-testid="`layer-browser-pick-${node.layer.row.id}`"
                   @click.stop="emit('pick', node.layer)"
@@ -190,7 +190,7 @@
                     <button
                       v-if="mode === 'pick'"
                       type="button"
-                      class="blo-act blo-act--write lb-pick"
+                      class="blo-act lb-pick"
                       :data-pick="child.row.id"
                       :data-testid="`layer-browser-pick-${child.row.id}`"
                       @click.stop="emit('pick', child)"

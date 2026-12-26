@@ -14,8 +14,8 @@
  */
 import { ref } from 'vue'
 
-/** The six shelves of the manual, in the order the drawer lists them. */
-export const RECIPE_TAGS = ['Find things', 'Ask', 'Look at data', 'Maps', 'Add things', 'Read'] as const
+/** The shelves of the manual, in the order the drawer lists them. */
+export const RECIPE_TAGS = ['Find things', 'Ask', 'Look at data', 'Maps', 'Sets', 'Add things', 'Read'] as const
 
 export type RecipeTag = (typeof RECIPE_TAGS)[number]
 
@@ -37,9 +37,9 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     steps: [
       'Press ⌘K (Ctrl-K on Windows) from any page, or click "Search" in the top bar.',
       'Type a few words — datasets, pages, analyses, documents, notes, layers and sources are all searched at once.',
-      'The results are grouped by kind, each with a badge and a one-line verdict; press one to open it.',
-      'Narrow them with the chips: kind, organization, topic, type, purpose.',
-      'When the catalog returns little, an "Inside documents" group lists the pages of documents the phrase appears on.',
+      'The results are grouped by kind, each with a badge and one line about it; press one to open it.',
+      'Narrow them with the chips: kind, publisher, topic, type, purpose.',
+      'When little else matches, an "Inside documents" group lists the pages of documents the phrase appears on.',
       'In the ⌘K box, ↑ and ↓ move through the results and Enter opens the highlighted one; Enter with nothing highlighted opens the full Search page.',
     ],
   },
@@ -50,10 +50,10 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     href: '/datasets',
     steps: [
       'Click "Datasets" in the row of tabs under the title.',
-      'Everything dataset-shaped is here: the tables we hold, the sources we only index, and the map\u2019s own layers.',
-      'Use "Group the datasets by" to arrange them by Organization, Topic or Type; your choice is remembered.',
-      'Narrow the list with the search box and the chips — Held, Indexed, Map layers, then publisher, topic and type.',
-      'Every row says whether we hold it or only point at it, and what it is ready for.',
+      'Every kind of dataset is here: the tables we have a copy of, the ones someone else hosts, and the map’s own layers.',
+      'Use "Grouped by" on the results line to arrange them by Publisher, Topic or Type; your choice is remembered.',
+      'Narrow the list with the search box, then with "Our archive", "External source" or "Public map", and by topic; "More filters" has the rest.',
+      'Every row says where the data lives and what it is ready for.',
       'The web address carries the grouping and the filters, so the view you are looking at is a link you can send.',
     ],
   },
@@ -64,10 +64,10 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     href: '/docs',
     steps: [
       'Click "Docs" in the row of tabs under the title.',
-      'Use "Group the documents by" for Purpose (strategy, research, outreach, ideas), Topic or Kind.',
-      'Ideas are a chip here rather than a page of their own — press "Ideas" under "Filter by purpose".',
-      'Anything you dropped and have not filed yet appears at the top under "To file"; admins see everybody\u2019s.',
-      'Click a title to open the page or the entry behind it.',
+      'Type a few words in the search box, or use the Purpose, Topic and Kind chips to narrow the list.',
+      'Use "Grouped by" to arrange what is left by purpose, topic or kind.',
+      'Anything you added and have not described yet appears at the top under "To file"; admins see everybody’s.',
+      'Click a title to open it.',
     ],
   },
   {
@@ -95,20 +95,21 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
       'The answer is written as it arrives, with a collapsed line for every tool the assistant used along the way.',
       'Read the answer, then read the "Where this came from" list under it — the [1], [2] markers point at the material each part came from.',
       'Open a source and check it yourself before you use the answer anywhere: it is a starting point, not a citation.',
-      'Keep what you got with "Save as note" or "Add to page…", and press "Open" when the answer is an analysis you can look at.',
+      'Press "Keep this…" to make the answer a new page, a note, or part of a page you already have ("Choose a page…"); press "Open" when the answer is an analysis you can look at.',
       'Ask a follow-up in the same thread — it remembers the turn before. "New chat" starts a fresh one.',
     ],
   },
   {
     id: 'chat-writes',
-    title: 'Let Chat file something for you',
+    title: 'Let Chat add something for you',
     tag: 'Ask',
     href: '/chat',
     steps: [
-      'Ask for the thing you want done — "drop this link", "save that as a note", "add this to the Georgia page".',
+      'Ask for the thing you want done — "add this link", "save that as a note", "put this on the Georgia page".',
       'The assistant never writes anything by itself: it proposes the change and shows you exactly what it would do.',
-      'Read the proposal, then press "Run" to let it happen or "Cancel" to leave it alone.',
-      'Anything that runs is recorded as having been done "via chat", so the activity feed says where it came from.',
+      'Read the proposal, then press the button that names the change — "Save the note", "Add to the page", "Add the link" — to let it happen.',
+      'Press "Not now" to leave it; the proposal stays in the conversation with its button, in case you change your mind.',
+      'Once it is done, the conversation says so, with "Open it" where there is something to open.',
     ],
   },
   {
@@ -119,11 +120,11 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     steps: [
       'Click "Analysis" in the row of tabs, then "Run a place report" on the "Place report" card — or "Place report" on a county in the map.',
       'Type a street address, or search for a county, and set how far around the point to look.',
-      'Press "Run" and wait — it says "Checking 14 sources…" while it asks every data source that covers the place.',
+      'Press "Run report" and wait — it says "Checking 14 sources…" while it asks every data source that covers the place.',
       'Read the summary first, then the sources under it: each one says how many results it found, nothing within the radius, or that it has to be checked by hand.',
-      'Click "Open the full slice" on any source that found something to see every row, and "About this source" for who publishes it.',
+      'Click "See all rows" on any source that found something, and "About this source" for who publishes it.',
       'Keep it with "Save as note" or "Add to page…", or take the list of sources away with "Download CSV".',
-      'Press "Run again" when you want today\'s numbers rather than the copy from earlier this week.',
+      'Press "Update the numbers" when you want today\'s numbers rather than the copy from earlier this week.',
     ],
   },
   {
@@ -133,9 +134,9 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     href: '/datasets',
     steps: [
       'Open the dataset from "Datasets" and click its "Data" tab.',
-      'Use the "Ask about this data…" box that sits above the table.',
-      'The answer page confirms the question was kept to that table, and links back to it.',
-      'Check the "What I counted" card: it shows the row count and the filter in plain English, with "Open in table" to see the rows for yourself.',
+      'Type your question in the "Ask about this data…" box above the table and press "Ask in Chat →".',
+      'Chat opens with your question already sent; name the dataset in the question, because Chat can look at the whole library.',
+      'Read the "Where this came from" list under the answer, and open the table to check any number you plan to use.',
     ],
   },
 
@@ -146,8 +147,8 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Look at data',
     href: '/datasets',
     steps: [
-      'Open the dataset from "Datasets" — press "Our archive" under "Where it lives" to see only the tables we actually hold.',
-      'Click the "Data" tab — it only appears on entries that have a table in them.',
+      'Open the dataset from "Datasets" — press "Our archive" under "Where it lives" to see only the tables we have a copy of.',
+      'Click the "Data" tab — it only appears on items that have a table in them.',
       'The line above the table says how many rows there are, how many match your filters, and how many columns.',
       'Click any row to open a panel showing every column for that one record; Esc closes it.',
       'Use "← Prev" and "Next →" at the bottom to page through, or change "Rows per page".',
@@ -227,7 +228,7 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Maps',
     href: '/',
     steps: [
-      'Any "Show on map" link — in search results, on an entry, on a layer page — opens the map with that layer already drawn.',
+      'Any "Show on map" button — in search results, on a dataset, on a layer page — opens the map with that layer already on.',
       'The web address carries the layers with it, so copying it shares exactly what you are looking at.',
       'Add more layers by clicking "Show on map" somewhere else, or from the map\'s own Layers panel.',
       'Internal layers only draw once you are logged in; a colleague who is logged out just sees the public map.',
@@ -240,10 +241,10 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     href: '/',
     steps: [
       'Set the map up the way you want it: layers on, filters set, the area you care about on screen.',
-      'Click "Save view" at the bottom left of the map — it only shows when you are logged in.',
-      'Type a name and press "Save".',
+      'Click "Save view" in the panel at the bottom left of the map — it only shows when you are logged in.',
+      'Type a name and press "Save". Everyone on the team can open what you save.',
       'The confirmation gives you the short code for putting the view inside a page.',
-      'Find the view again under "Recent analyses" on the "Analysis" tab, and share its link with anyone on the team.',
+      'Find the view again under "Recent analyses" on the "Analysis" tab, and send its link to anyone on the team.',
     ],
   },
   {
@@ -259,30 +260,87 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     ],
   },
 
+  // ---------------------------------------------------------------------- Sets
+  {
+    id: 'collect-in-a-set',
+    title: 'Collect data in a set',
+    tag: 'Sets',
+    href: '/sets',
+    steps: [
+      'A set is a collection you build for one question: datasets, the layers they draw, and any index you make from them.',
+      'Open "Sets" and press "New set", or open a set you already have and press "Work in this set".',
+      'Browse as usual: the "Add to…" button on a dataset, and "Add to set" on a map layer, now put it in that set.',
+      'The set you are working in is named above the datasets and in the map’s panel; press "Change" to pick another, or "Leave set" to stop.',
+      'Open the set to see its map, its counties, its marked places and its datasets.',
+      'A new set is private: only you can see it until you publish it.',
+    ],
+  },
+  {
+    id: 'publish-a-set',
+    title: 'Let the team see a set',
+    tag: 'Sets',
+    href: '/sets',
+    steps: [
+      'Open your set from "Sets". While it is a draft, only you can see it, unless you send someone its link with "Copy link".',
+      'Press "Publish to the library", then say what the set is for and what it answers; both lines are needed.',
+      'Press "Publish". It now appears in "Sets" for everyone on the team.',
+      'To make it private again, press "Unpublish"; your team loses access and links you have shared stop working.',
+      'To put a finished set away, press "Archive"; it leaves the lists, its links keep working, and "Restore" brings it back.',
+      'To try another version without touching the published one, press "Make my own copy" beside it under "Your work" in "Sets".',
+    ],
+  },
+  {
+    id: 'make-an-index',
+    title: 'Make an index and change its weights',
+    tag: 'Sets',
+    href: '/',
+    steps: [
+      'An index is one score per county, made from the layers you choose and how much each one counts.',
+      'On the map, choose the set you are working in, then turn on two or more layers in the "Layers" tab.',
+      'Move each layer’s "Weight" to say how much it counts; the map redraws and shows "Your score", from 0 to 100.',
+      'Open the "Legend" tab, press "Save as an index", type a name and press "Save"; it is added to your set.',
+      'To change it later, open the set’s "Map" tab and press "Change the weights" on the index.',
+      'Filters are not part of an index: every county gets a score.',
+    ],
+  },
+  {
+    id: 'mark-places',
+    title: 'Keep an eye on a few counties',
+    tag: 'Sets',
+    href: '/sets',
+    steps: [
+      'Marked places are the counties a set is keeping an eye on.',
+      'Click a county on the map and press "Mark this county"; it goes to the set you are working in, which the button names.',
+      'In a set, the "Counties" tab has a + beside each county that marks it in that set.',
+      'The set’s "Marked places" tab lists them in order; "Only marked places" narrows the Counties tab and the map to them.',
+      'Press "Unmark" to take one off; "Undo" is offered for a minute afterwards.',
+    ],
+  },
+
   // --------------------------------------------------------------- Add things
   {
     id: 'drop-link',
-    title: 'Drop a link you cannot download yet',
+    title: 'Add a link you cannot download yet',
     tag: 'Add things',
     href: '/new',
     steps: [
-      'Click "New" in the top bar and use the "A link" panel.',
+      'Click "New" in the top bar and choose "Link".',
       'Paste the address. The title and the note are optional.',
       'Use the note for what a colleague would need to know: what it is, what format we would want, whether it needs a login.',
-      'Press "Drop link". It goes into the to-file queue, so nothing is lost while it waits for a title and a category.',
+      'Press "Add link". Without a title it waits under "To file" in "Docs", so nothing is lost until someone describes it.',
     ],
   },
   {
     id: 'inspect-link',
-    title: 'Found a dataset? Drop the link and see what it is',
+    title: 'Found a dataset? Add the link and see what it is',
     tag: 'Add things',
     href: '/new',
     steps: [
-      'Drop the link as usual. The server looks at it straight away and says what it found.',
-      'Open the entry. The line under "What this is" says whether it is an ArcGIS layer, a Socrata dataset, a file we could copy, a portal page listing downloads, or just a web page.',
-      'If it is a catalogue page, press "Drop this link" next to the download you actually want — that becomes its own entry.',
-      'If it is a real dataset, press "Register as a data source". The form fills in from the service; anything marked "inferred" was worked out by the machine, so read it before pressing File.',
-      'Ask Nick to set the ingest plan. That is the decision about whether we point at it, query it per place, copy it in, or just read it.',
+      'Add the link as usual. We read it straight away and say what we found.',
+      'Open its page. "What this is, and how it comes in" says whether it is map data, a table, a file we could copy, a page listing downloads, or just a web page.',
+      'If it is a page listing downloads, press "Add this one" next to the one you want; that becomes an item of its own.',
+      'If it is a real dataset, press "Add as an external source"; anything marked "inferred" was worked out by the machine, so read it before you save.',
+      'Ask an admin to decide how we use it: only link to it, look it up for each place, or copy it into our archive.',
     ],
   },
   {
@@ -291,11 +349,11 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Add things',
     href: '/new',
     steps: [
-      'Click "New" in the top bar. "A document" is for one file with its own description; "Many documents" takes a folder, or a pile of files at once.',
-      'For one file, fill in the title, category, tags and notes, then press "File" — or press "Quick drop" to upload now and describe it later.',
-      'For many, the page reads each file and proposes a title, a summary, a publisher, a topic and tags, and shows the cost before it starts.',
-      'Nothing the machine proposes is applied on its own: each row shows it greyed, with "Accept", "Edit" and "Accept all".',
-      'If the model is unavailable the files still land, with what could be read from them and a line saying so; "Look again" re-runs it later.',
+      'Click "New" in the top bar and choose "File". Drag one file or several in, or pick "a whole folder".',
+      'With one file, fill in the title and the rest, then press "Save to library" — or "Upload now, describe later".',
+      'With several, the assistant reads each file and suggests a title, a summary, a publisher, a topic and tags; you see the cost before it starts.',
+      'Nothing it suggests is kept on its own: each row shows it in grey, with "Save to library" and "Edit".',
+      'If the assistant is unavailable the files are still added; "Read it again" tries once more later.',
     ],
   },
   {
@@ -304,10 +362,10 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Add things',
     href: '/docs',
     steps: [
-      'Anything added with "Quick drop", and any dropped link without a title, is filed as needing cataloging.',
-      'It appears under "To file" at the top of "Docs" — yours, and everybody\'s if you are an admin.',
-      'Open one and fill in the "File this entry" form: a title, a category, tags, and a note about what it is.',
-      'Press "File". Filing never touches the file itself — it only adds the description around it.',
+      'Anything added with "Upload now, describe later", and any link added without a title, still needs describing.',
+      'It appears under "To file" at the top of "Docs" — yours, and everybody’s if you are an admin.',
+      'Open one and fill in "Describe this item": a title, a topic or purpose, tags, and a note about what it is.',
+      'Press "Save to library". This never touches the file itself — it only adds the description around it.',
     ],
   },
   {
@@ -330,10 +388,10 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     href: '/docs',
     steps: [
       'Edit the page and put the cursor on a blank line where the card should sit.',
-      'Click "Embed", search the library, and click the entry or saved view you want.',
+      'Click "Embed", search the library, and click the item or saved view you want.',
       'It writes a short code into the page; that code becomes a card when the page is saved.',
-      'The card links straight to the entry, its table, or the map, so readers do not have to go hunting.',
-      'Use "Insert citation" the same way to quote an answer you got from Chat.',
+      'The card links straight to the item, its table, or the map, so readers do not have to go hunting.',
+      'Use "Insert citation" the same way to quote an answer: ask the question in Chat first, then pick it from the list.',
     ],
   },
 
@@ -344,7 +402,7 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Read',
     href: '/docs',
     steps: [
-      'Open the entry from "Docs" and click its "Files" tab.',
+      'Open the document from "Docs" and click its "Files" tab.',
       'Click the file name. PDFs, images, Markdown, plain text, CSV and JSON all open right there in the page.',
       'Click "← Files" to go back to the list, or "Download" to keep your own copy.',
       'Files over 25 MB, and file types the viewer cannot show, offer a download instead and say so.',
@@ -356,10 +414,10 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Read',
     href: '/docs',
     steps: [
-      'Open the document in the app first: the entry\'s "Files" tab, then the file name.',
+      'Open the document in the app first: its "Files" tab, then the file name.',
       'For a PDF, press "Text" above the page to switch to the extracted text, then type in the "Find in document" box; Enter jumps to the next match and the counter shows where you are.',
       'Word and RTF files open as text straight away, with the same find box.',
-      'To find WHICH document mentions something, rather than where in one, use Search: when the catalog turns up little it lists "Inside documents" with the page numbers, and each opens the PDF there.',
+      'To find WHICH document mentions something, rather than where in one, use Search: when little else matches it lists "Inside documents" with the page numbers, and each opens the PDF there.',
     ],
   },
 ]

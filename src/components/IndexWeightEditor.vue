@@ -5,7 +5,10 @@
        and nothing is written until a reader asks for it. The view is the
        sandbox; the set is the record. -->
   <section class="weights" data-testid="index-weight-editor">
-    <h2 class="blo-type-section w-title">Weigh it differently</h2>
+    <h2 class="blo-type-section w-title">Change the weights</h2>
+    <p class="w-note" data-testid="weight-what">
+      An index is one score per county, made from the layers you choose and how much each one counts.
+    </p>
 
     <ul class="w-rows">
       <li v-for="t in rows" :key="t.layer" class="w-row" data-testid="weight-row">

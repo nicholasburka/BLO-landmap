@@ -323,8 +323,8 @@ describe('AccountView — the write scope (P5-52)', () => {
     const box = w.get('[data-testid="token-allow-writes"]')
     expect((box.element as HTMLInputElement).checked).toBe(false)
     const label = w.get('.token-writes').text()
-    expect(label).toContain('Allow writes')
-    expect(label).toContain('add notes, append to pages, drop links and save views as you')
+    expect(label).toContain('Let it add things')
+    expect(label).toContain('add notes, append to pages, add links and save views as you')
     expect(label).toContain('cannot delete anything')
     expect(label).toContain('recorded in the activity feed')
 
@@ -566,7 +566,7 @@ describe('AccountView — changing your password (P5-76)', () => {
   })
 })
 
-describe('AccountView — Library index (RI-3)', () => {
+describe('AccountView — Library list (RI-3)', () => {
   it('is not offered to a non-admin internal user', async () => {
     userRef.value = { id: 2, username: 'phd', role: 'internal' }
     const w = await mountView()
@@ -578,8 +578,8 @@ describe('AccountView — Library index (RI-3)', () => {
   it('shows the never-run line for an admin when no run has ever happened', async () => {
     const w = await mountView()
     expect(mockedReindexStatus).toHaveBeenCalledTimes(1)
-    expect(w.get('[data-testid="reindex-card"]').find('h2').text()).toBe('Library index')
-    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Never run since the API last started')
+    expect(w.get('[data-testid="reindex-card"]').find('h2').text()).toBe('Library list')
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Not refreshed since the server last started')
     expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeUndefined()
     w.unmount()
   })
@@ -588,7 +588,7 @@ describe('AccountView — Library index (RI-3)', () => {
     mockedReindexStatus.mockResolvedValue(DONE_RUN)
     const w = await mountView()
     expect(w.get('[data-testid="reindex-status"]').text()).toBe(
-      `Last reindexed ${new Date(DONE_RUN.finishedAt as string).toLocaleString()} by dev-admin · 42 entries`,
+      `Last refreshed ${new Date(DONE_RUN.finishedAt as string).toLocaleString()} by dev-admin · 42 items`,
     )
     w.unmount()
   })
@@ -608,22 +608,22 @@ describe('AccountView — Library index (RI-3)', () => {
     w.unmount()
   })
 
-  it('disables the button and shows Reindexing… while the run is in flight, then the done line', async () => {
+  it('disables the button and shows Refreshing… while the run is in flight, then the done line', async () => {
     let finish!: (run: ReindexRun) => void
     mockedRequestReindex.mockReturnValue(new Promise<ReindexRun>(resolve => (finish = resolve)))
     const w = await mountView()
 
     await w.get('[data-testid="reindex-now"]').trigger('click')
     expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeDefined()
-    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Reindexing…')
-    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Reindexing…')
+    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Refreshing…')
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Refreshing…')
 
     finish(DONE_RUN)
     await flushPromises()
     expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeUndefined()
-    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Reindex now')
+    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Refresh the library list')
     expect(w.get('[data-testid="reindex-status"]').text()).toBe(
-      `Last reindexed ${new Date(DONE_RUN.finishedAt as string).toLocaleString()} by dev-admin · 42 entries`,
+      `Last refreshed ${new Date(DONE_RUN.finishedAt as string).toLocaleString()} by dev-admin · 42 items`,
     )
     w.unmount()
   })
@@ -638,9 +638,9 @@ describe('AccountView — Library index (RI-3)', () => {
     expect(w.get('[data-testid="reindex-error"]').text()).toBe('bucket unreachable')
     expect(w.get('[data-testid="reindex-error"]').attributes('role')).toBe('alert')
     expect(w.get('[data-testid="reindex-now"]').attributes('disabled')).toBeUndefined()
-    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Reindex now')
+    expect(w.get('[data-testid="reindex-now"]').text()).toBe('Refresh the library list')
     // No run came back, so the status line keeps showing what it showed before.
-    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Never run since the API last started')
+    expect(w.get('[data-testid="reindex-status"]').text()).toBe('Not refreshed since the server last started')
     w.unmount()
   })
 })

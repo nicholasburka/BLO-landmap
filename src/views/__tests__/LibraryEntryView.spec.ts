@@ -406,17 +406,17 @@ describe('LibraryEntryView Source block (P5-56)', () => {
   it('says what we actually hold, in each replication state', async () => {
     mockedEntry.mockResolvedValue(sourceEntry())
     let w = await mountAt('/library/epa-npl')
-    expect(w.get('[data-testid="source-replication"]').text()).toContain('Indexed — not copied here')
+    expect(w.get('[data-testid="source-replication"]').text()).toContain('We link to this; we do not have a copy')
 
     mockedEntry.mockResolvedValue(sourceEntry({}, { source: { ...EPA_SOURCE, replication: { status: 'partial', slices: ['npl-shelby', 'npl-davidson'] } } }))
     w = await mountAt('/library/epa-npl')
     const partial = w.get('[data-testid="source-replication"]')
-    expect(partial.text()).toContain('Partly copied: 2 slices')
+    expect(partial.text()).toContain('We have a copy for 2 places')
     expect(partial.findAll('a').map(a => a.attributes('href'))).toEqual(['/library/npl-shelby', '/library/npl-davidson'])
 
     mockedEntry.mockResolvedValue(sourceEntry({}, { source: { ...EPA_SOURCE, replication: { status: 'replicated', dataset: 'npl-sites' } } }))
     w = await mountAt('/library/epa-npl')
-    expect(w.get('[data-testid="source-replication"]').text()).toContain('Copied as')
+    expect(w.get('[data-testid="source-replication"]').text()).toContain('Copied into our archive as')
     expect(w.get('[data-testid="source-replication"] a').attributes('href')).toBe('/library/npl-sites')
   })
 
@@ -424,7 +424,7 @@ describe('LibraryEntryView Source block (P5-56)', () => {
     mockedEntry.mockResolvedValue(sourceEntry())
     const w = await mountAt('/library/epa-npl')
     expect((w.get('[data-testid="ask-input"]').element as HTMLInputElement).value).toBe(
-      'What does EPA Superfund NPL sites cover and how do I query it for a place?',
+      'What does EPA Superfund NPL sites cover, and how do I look up a place in it?',
     )
     const fetchBtn = w.get('[data-testid="fetch-for-place"]')
     // P5-57: the button is live now, and it opens the panel rather than a page.
@@ -434,7 +434,7 @@ describe('LibraryEntryView Source block (P5-56)', () => {
 
     await fetchBtn.trigger('click')
     expect(w.find('[data-testid="place-fetch-panel"]').exists()).toBe(true)
-    expect(w.get('[data-testid="fetch-for-place"]').text()).toBe('Hide the place fetcher')
+    expect(w.get('[data-testid="fetch-for-place"]').text()).toBe('Hide this')
 
     // Nothing to automate: no button rather than a permanently dead one.
     mockedEntry.mockResolvedValue(sourceEntry({}, { source: { ...EPA_SOURCE, access: [{ type: 'manual' }] } }))
@@ -454,7 +454,7 @@ describe('LibraryEntryView Source block (P5-56)', () => {
     const w = await mountAt('/library/epa-npl')
     const block = w.get('[data-testid="source-block"]')
     expect(block.text()).toContain('Shelby County Assessor')
-    expect(block.text()).toContain('Indexed — not copied here')
+    expect(block.text()).toContain('We link to this; we do not have a copy')
     for (const id of ['source-covers', 'source-topics', 'source-fields', 'source-access', 'source-terms', 'source-relevance', 'fetch-for-place']) {
       expect(w.find(`[data-testid="${id}"]`).exists(), id).toBe(false)
     }
@@ -479,14 +479,14 @@ describe('a replicated dataset and its source link to each other (replicatedFrom
     mockedCatalog.mockResolvedValue([sourceEntry()])
     const w = await mountAt('/library/epa-npl-copy')
     const line = w.get('[data-testid="replicated-from"]')
-    expect(line.text()).toBe('Replicated from EPA Superfund NPL sites')
+    expect(line.text()).toBe('Copied from EPA Superfund NPL sites')
     expect(line.get('a').attributes('href')).toBe('/library/epa-npl')
     // Only the slug is known: a reader is told exactly that, not a guess.
     mockedEntry.mockResolvedValue(entry({ slug: 'orphaned-copy', title: 'Orphaned copy', replicatedFrom: 'gone-source' }))
     mockedCatalog.mockResolvedValue([])
     const gone = await mountAt('/library/orphaned-copy')
     const goneLine = gone.get('[data-testid="replicated-from"]')
-    expect(goneLine.text()).toBe('Replicated from gone-source')
+    expect(goneLine.text()).toBe('Copied from gone-source')
     expect(goneLine.get('a').attributes('href')).toBe('/library/gone-source')
   })
 
@@ -494,7 +494,7 @@ describe('a replicated dataset and its source link to each other (replicatedFrom
     mockedEntry.mockResolvedValue(sourceEntry({ replicatedTo: 'npl-sites' }))
     const w = await mountAt('/library/epa-npl')
     const line = w.get('[data-testid="replicated-to"]')
-    expect(line.text()).toBe('Held copy: npl-sites')
+    expect(line.text()).toBe('Our copy: npl-sites')
     expect(line.get('a').attributes('href')).toBe('/library/npl-sites')
     // Not shown at all for a source that has not been replicated.
     mockedEntry.mockResolvedValue(sourceEntry())
@@ -533,7 +533,7 @@ describe('LibraryEntryView "This is a data source" (P5-56)', () => {
         access: [{ type: 'arcgis', url: 'https://hazards.fema.gov/FeatureServer/0' }],
       },
     }))
-    expect(w.get('.filing-note').text()).toContain('Filed as a data source')
+    expect(w.get('.filing-note').text()).toContain('Saved to the library as an external source')
   })
 
   it('refuses to send a block with no provider, without calling the API', async () => {
@@ -543,7 +543,7 @@ describe('LibraryEntryView "This is a data source" (P5-56)', () => {
     await w.get('form.filing-form').trigger('submit')
     await flushPromises()
     expect(mockedFile).not.toHaveBeenCalled()
-    expect(w.get('.filing-note').text()).toContain('needs a provider')
+    expect(w.get('.filing-note').text()).toContain('needs a publisher')
   })
 
   it('opens an existing source ticked and prefilled so the rest can be filled in later', async () => {
@@ -715,7 +715,7 @@ describe('LibraryEntryView editorial backlog (DP-A9)', () => {
     mockedEntry.mockResolvedValue(entry({ meta: { description: 'Who we know.', mentionedBy: [], somethingNew: 'x' } }))
     const w = await mountAt('/library/organizations')
     expect(w.find('[data-testid="needs-a-look"]').exists()).toBe(true)
-    expect(w.get('[data-testid="entry-manifest-rest"]').text()).toContain('this page has no words for')
+    expect(w.get('[data-testid="entry-manifest-rest"]').text()).toContain('Everything else recorded')
   })
 })
 
@@ -755,7 +755,7 @@ describe('LibraryEntryView suggestion panel (P5-47)', () => {
 
     // Nothing is applied until the button is pressed.
     expect((w.get('input[aria-label="Title"]').element as HTMLInputElement).value).toBe('example.org/parcels.csv')
-    expect((w.get('select[aria-label="Category"]').element as HTMLSelectElement).value).toBe('')
+    expect((w.get('select[aria-label="Topic or purpose"]').element as HTMLSelectElement).value).toBe('')
   })
 
   it('Apply fills the form — and files nothing until the person presses File', async () => {
@@ -766,7 +766,7 @@ describe('LibraryEntryView suggestion panel (P5-47)', () => {
     await w.get('[data-testid="apply-suggestion"]').trigger('click')
     expect(mockedFile).not.toHaveBeenCalled()
     expect((w.get('input[aria-label="Title"]').element as HTMLInputElement).value).toBe('County parcel export, Shelby County')
-    expect((w.get('select[aria-label="Category"]').element as HTMLSelectElement).value).toBe('places')
+    expect((w.get('select[aria-label="Topic or purpose"]').element as HTMLSelectElement).value).toBe('places')
     expect((w.get('input[aria-label="Tags"]').element as HTMLInputElement).value).toBe('parcels, tennessee')
     expect((w.get('textarea[aria-label="Description"]').element as HTMLTextAreaElement).value).toContain('One row per parcel')
 
@@ -1032,7 +1032,7 @@ describe('a source page reads first (P5-67)', () => {
   it('an incoming entry keeps its form open, and has no Edit button to press', async () => {
     mockedEntry.mockResolvedValue(drop({ suggested: SUGGESTION, originalFilename: 'parcels.csv' }))
     const w = await mountAt('/library/abc-uuid')
-    expect(w.get('form.filing-form h2').text()).toBe('File this entry')
+    expect(w.get('form.filing-form h2').text()).toBe('Describe this item')
     expect(w.find('[data-testid="suggestion-panel"]').exists()).toBe(true)
     expect(w.find('[data-testid="edit-source"]').exists()).toBe(false)
     expect(w.find('[data-testid="cancel-source-edit"]').exists()).toBe(false)
@@ -1090,7 +1090,7 @@ describe('a source page reads first (P5-67)', () => {
     await w.get('form.filing-form').trigger('submit')
     await flushPromises()
 
-    expect(w.get('.filing-note').text()).toContain('Filed as a data source')
+    expect(w.get('.filing-note').text()).toContain('Saved to the library as an external source')
     expect(router.currentRoute.value.query.edit).toBe('1')
   })
 })
@@ -1190,7 +1190,7 @@ describe('LibraryEntryView — documents open on the document (P5-70)', () => {
     })
   }
 
-  it('offers Read in the header and first in Quick actions, on the primary file', async () => {
+  it('offers Read once, first in Quick actions, on the primary file', async () => {
     mockedEntry.mockResolvedValue(
       doc([
         { key: 'library/documents/plan/meta.json', size: 10 },
@@ -1199,11 +1199,13 @@ describe('LibraryEntryView — documents open on the document (P5-70)', () => {
       ]),
     )
     const w = await mountAt('/library/plan')
-    expect(w.get('[data-testid="read-entry"]').text()).toBe('Read')
+    expect(w.find('[data-testid="read-entry"]').exists()).toBe(false)
+    // A document's main job is to be read, so this is the filled one.
+    expect(w.get('[data-testid="read-quick"]').classes()).toContain('blo-act--write')
     // First action in the row, ahead of Files.
     expect(w.findAll('.files-actions > *')[0].attributes('data-testid')).toBe('read-quick')
 
-    await w.get('[data-testid="read-entry"]').trigger('click')
+    await w.get('[data-testid="read-quick"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ tab: 'files', view: 'Five_Year_Plan.pdf' })
     expect(w.get('[data-testid="doc-viewer-stub"]').text()).toContain('Five_Year_Plan.pdf')
@@ -1304,7 +1306,7 @@ describe('LibraryEntryView — vocabulary (P5-73)', () => {
     const member = await mountAt('/library/abc')
     const text = member.get('[data-testid="entry-link-block"]').text()
     expect(text).not.toContain('npm run library')
-    expect(text).toContain('download it and add the file to this entry')
+    expect(text).toContain('download it yourself and add it from New')
   })
 })
 
@@ -1352,19 +1354,19 @@ describe('read, but not summarised (P5-83)', () => {
     mockedEntry.mockResolvedValue(readNoPass())
     const admin = await mountAt('/library/abc-uuid')
     const line = admin.get('[data-testid="model-pass"]').text()
-    expect(line).toContain('No model pass — the model refused the key')
+    expect(line).toContain('No summary yet — the model refused the key')
     expect(line).toContain(`Read on ${new Date('2026-09-08T00:00:00.000Z').toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}.`)
 
     roleRef.value = { username: 'maria', role: 'internal' }
     const member = await mountAt('/library/abc-uuid')
-    expect(member.get('[data-testid="model-pass"]').text()).toContain('No model pass — the model was unavailable.')
+    expect(member.get('[data-testid="model-pass"]').text()).toContain('No summary yet — the assistant was unavailable.')
     expect(member.get('[data-testid="model-pass"]').text()).not.toContain('billing')
   })
 
   it('says it for a page that was read with no suggestion written at all', async () => {
     mockedEntry.mockResolvedValue(drop({ fetch: { status: 'fetched', at: '2026-09-07T00:00:00.000Z', name: 'index.html' } }))
     const w = await mountAt('/library/abc-uuid')
-    expect(w.get('[data-testid="model-pass"]').text()).toContain('No model pass — the model was unavailable.')
+    expect(w.get('[data-testid="model-pass"]').text()).toContain('No summary yet — the assistant was unavailable.')
   })
 
   it('Look again re-runs the pass and re-reads the entry', async () => {
@@ -1375,7 +1377,7 @@ describe('read, but not summarised (P5-83)', () => {
     await w.get('[data-testid="look-again"]').trigger('click')
     await flushPromises()
     expect(mockedRefetch).toHaveBeenCalledWith('abc-uuid')
-    expect(w.get('[data-testid="look-again-note"]').text()).toContain('Looking again')
+    expect(w.get('[data-testid="look-again-note"]').text()).toContain('Reading it again')
     // A pass already on its way is not something to ask for twice.
     expect(w.find('[data-testid="look-again"]').exists()).toBe(false)
   })
@@ -1438,13 +1440,13 @@ describe('looking again at a dropped FILE (P6-8)', () => {
     mockedEntry.mockResolvedValue(upload())
     mockedAnnotate.mockResolvedValue(undefined)
     const w = await mountAt('/library/file-uuid')
-    expect(w.get('[data-testid="model-pass"]').text()).toContain('No model pass')
+    expect(w.get('[data-testid="model-pass"]').text()).toContain('No summary yet')
 
     await w.get('[data-testid="look-again"]').trigger('click')
     await flushPromises()
     expect(mockedAnnotate).toHaveBeenCalledWith('file-uuid')
     expect(mockedRefetch).not.toHaveBeenCalled()
-    expect(w.get('[data-testid="look-again-note"]').text()).toContain('Looking again')
+    expect(w.get('[data-testid="look-again-note"]').text()).toContain('Reading it again')
   })
 
   it('leaves a dropped LINK on the fetch path it has always used', async () => {
@@ -1574,7 +1576,7 @@ describe('an entry speaks the browser’s vocabulary (P6-24)', () => {
     const rest = w.get('[data-testid="entry-manifest-rest"]')
     // Shut by default: it is for the one person who wants it.
     expect(rest.attributes('open')).toBeUndefined()
-    expect(rest.text()).toContain('Manifest')
+    expect(rest.text()).toContain('Everything else recorded')
     expect(rest.text()).toContain('somethingNew')
     // The JSON lives inside it, never in the flow of the page.
     expect(w.findAll('.tab-panel > .meta-list dd').map(d => d.text()).join(' ')).not.toContain('nested')
@@ -1727,7 +1729,7 @@ describe('saying what a model wrote (P6-34)', () => {
     const w = await mountAt('/library/organizations')
     expect(w.get('[data-testid="entry-unverified"]').text()).toBe('Topic unverified')
     // And offers the decision, with the sentence the model read it from.
-    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the model')
+    expect(w.get('[data-testid="needs-a-look-mechanism"]').text()).toBe('read by the assistant')
     expect(w.get('[data-testid="needs-a-look-evidence"]').text()).toContain('fifteen million acres')
     for (const action of ['keep', 'edit', 'clear']) {
       expect(w.find(`[data-testid="needs-a-look-${action}"]`).exists()).toBe(true)
@@ -1793,7 +1795,7 @@ describe('a working set, read at its own URL (P7-1)', () => {
   it('says what the set holds, and who made it', async () => {
     mockedEntry.mockResolvedValue(SET)
     const w = await mountAt('/library/memphis-redevelopment')
-    expect(w.get('[data-testid="working-set-kind"]').text()).toContain('Working set')
+    expect(w.get('[data-testid="working-set-kind"]').text()).toContain('Set')
     expect(w.get('[data-testid="working-set-kind"]').text()).toContain('made by maria')
     expect(w.get('[data-testid="working-set-purpose"]').text()).toBe('Which parcels can be redeveloped')
     expect(w.get('[data-testid="working-set-holds"]').text()).toBe('3 datasets · 1 layer')
@@ -1820,7 +1822,7 @@ describe('a working set, read at its own URL (P7-1)', () => {
     expect(rows.text()).toContain('Superfund NPL')
     expect(rows.find('a').attributes('href')).toBe('/library/memphis-sites')
     // an unpublished member says so — it is why a layer may not draw
-    expect(rows.text()).toContain('needs-review')
+    expect(rows.text()).toContain('needs review')
   })
 
   it('does not restate the composed description the card already shows', async () => {
@@ -1885,10 +1887,32 @@ describe('a working set, read at its own URL (P7-1)', () => {
     expect(text).not.toContain('["memphis-sites"')
   })
 
-  it('sends "back" to Analysis, where the sets and their views are', async () => {
+  it('sends "back" to Sets, where the list of sets is', async () => {
     mockedEntry.mockResolvedValue(SET)
     const w = await mountAt('/library/memphis-redevelopment')
-    expect(w.get('.back-link').text()).toContain('Analysis')
+    expect(w.get('.back-link').text()).toContain('Sets')
+  })
+
+  it('offers no Add on a set, or on anything else a set cannot hold', async () => {
+    for (const kind of ['working-set', 'note', 'incoming', 'document']) {
+      mockedEntry.mockResolvedValue({ ...SET, kind })
+      const w = await mountAt('/library/memphis-redevelopment')
+      expect(w.findComponent({ name: 'AddToSetControl' }).exists(), kind).toBe(false)
+      w.unmount()
+    }
+    for (const kind of ['dataset', 'source']) {
+      mockedEntry.mockResolvedValue({ ...SET, kind })
+      const w = await mountAt('/library/memphis-redevelopment')
+      expect(w.findComponent({ name: 'AddToSetControl' }).exists(), kind).toBe(true)
+      w.unmount()
+    }
+  })
+
+  it('says stored codes in words', async () => {
+    mockedEntry.mockResolvedValue({ ...SET, kind: 'incoming', status: 'needs-cataloging' })
+    const w = await mountAt('/library/memphis-redevelopment')
+    expect(w.findAll('.title-row .badge').map(b => b.text())).toEqual(['to file'])
+    w.unmount()
   })
 
   it('says nothing of the kind about any other entry', async () => {

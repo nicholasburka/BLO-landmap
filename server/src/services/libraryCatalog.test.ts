@@ -576,7 +576,7 @@ describe('readiness on catalog rows (P5-82)', () => {
     expect(by('landowner-page')).toEqual({
       as: 'page',
       placeReport: 'never',
-      notes: ['1 document on the page can be pulled in', 'served over http'],
+      notes: ['1 document on the page can be downloaded', 'served over http'],
     })
 
     // Read at read time, never stored: nothing in the index holds it.

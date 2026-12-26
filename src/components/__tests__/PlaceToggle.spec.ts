@@ -194,6 +194,14 @@ describe('PlaceToggle', () => {
     const w = toggle()
     expect(w.get('button').text()).toBe('Add to shortlist')
     expect(w.get('button').classes()).not.toContain('blo-act--write')
+    // It is easy to take for the team's, so it says whose it is: in a line
+    // where there is room, and on hover where there is not.
+    expect(w.get('[data-testid="place-toggle-hint"]').text()).toBe('Kept in this browser only.')
+    const small = toggle({ compact: true, name: 'Shelby County, TN' })
+    expect(small.find('[data-testid="place-toggle-hint"]').exists()).toBe(false)
+    expect(small.get('button').attributes('title')).toBe(
+      'Add to shortlist: Shelby County, TN. Kept in this browser only.',
+    )
     await w.get('button').trigger('click')
     expect(rest(w)).toBe('On shortlist')
     expect(shortlist.value).toEqual([SHELBY])
@@ -300,6 +308,6 @@ describe('where it sits', () => {
   it('the modal’s link counts the set’s places, and says when a comparison holds fewer', async () => {
     server.held.memphis = Array.from({ length: 40 }, (_, i) => String(20000 + i))
     await logIn()
-    expect(modal().get('[data-testid="modal-compare-link"]').text()).toBe('Compare 12 of 40 marked places →')
+    expect(modal().get('[data-testid="modal-compare-link"]').text()).toBe('Compare 12 of 40 marked places, not including this one →')
   })
 })

@@ -60,7 +60,7 @@ export function parseVocabularyFields(
   if (body.organization !== undefined && body.organization !== null) {
     if (typeof body.organization !== 'string') return { error: 'organization must be a publisher id' }
     const id = body.organization.trim()
-    if (id && !isOrganizationId(id)) return { error: `organization must be one of the library's publishers, not "${id}"` }
+    if (id && !isOrganizationId(id)) return { error: `the publisher must be one the library knows, not "${id}"` }
     fields.organization = id
   }
   if (body.shape !== undefined && body.shape !== null) {
@@ -293,7 +293,7 @@ router.patch('/api/library/catalog/:slug', async (req, res) => {
       return
     }
     if (existing.kind !== 'incoming' && existing.kind !== 'note' && existing.kind !== 'source') {
-      res.status(409).json({ error: 'only incoming entries, sources and notes can be edited here' })
+      res.status(409).json({ error: 'only unfiled items, external sources and notes can be edited here' })
       return
     }
 
@@ -319,7 +319,7 @@ router.patch('/api/library/catalog/:slug', async (req, res) => {
       // provider is a 400 — the entry would answer nothing without it.
       const { source, dropped } = parseSourceMeta(body.source)
       if (body.source !== undefined && body.source !== null && !source) {
-        res.status(400).json({ error: 'a data source needs a provider — who publishes it', dropped })
+        res.status(400).json({ error: 'an external source needs a publisher — who puts it out', dropped })
         return
       }
       const result = await fileIncomingEntry(req.params.slug, {
@@ -491,7 +491,7 @@ router.post<{ slug: string }>('/api/library/catalog/:slug/verify', internalRateL
       })
     })
     if (!next) {
-      res.status(409).json({ error: 'this entry has no manifest to write to' })
+      res.status(409).json({ error: 'this item has nowhere to save details' })
       return
     }
     // A topic written this minute has to be findable this minute (P5-47).

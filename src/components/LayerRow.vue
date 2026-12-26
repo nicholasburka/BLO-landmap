@@ -115,7 +115,7 @@
         :density="density"
         :layers="[layer.id]"
         :layer-names="[layer.name]"
-        label="Add"
+        label="Add to set"
         in-label="In set ✓"
         :testid="`layer-row-add-${layer.id}`"
       />

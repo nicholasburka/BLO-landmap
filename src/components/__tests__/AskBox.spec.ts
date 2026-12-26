@@ -10,6 +10,7 @@ vi.mock('@/lib/apiBase', async importOriginal => {
 })
 
 import { internalFetch } from '@/lib/apiBase'
+import { recentQuestions } from '@/lib/ask'
 import type { PaneContext } from '@/lib/libraryChat'
 import AskBox from '../AskBox.vue'
 
@@ -186,6 +187,19 @@ describe('AskBox — asking beside a map (MW-6)', () => {
 
     expect(mockedFetch).not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/ask')
+    w.unmount()
+  })
+})
+
+describe('AskBox — what the button says, and what it remembers', () => {
+  it('says it goes to Chat when it does, and is remembered for "Insert citation"', async () => {
+    localStorage.clear()
+    const w = await mountBox({ view: null, dataset: 'data-centers' })
+    expect(w.get('[data-testid="ask-submit"]').text()).toBe('Ask in Chat →')
+    expect(w.get('[data-testid="ask-submit"]').classes()).not.toContain('blo-act--write')
+    await w.get('[data-testid="ask-input"]').setValue('how many?')
+    await w.get('[data-testid="ask-box"]').trigger('submit')
+    expect(recentQuestions()).toMatchObject([{ q: 'how many?', dataset: 'data-centers' }])
     w.unmount()
   })
 })

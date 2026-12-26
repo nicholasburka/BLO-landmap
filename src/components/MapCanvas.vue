@@ -1710,7 +1710,7 @@ const addTooltip = () => {
         combinedScoreHTML = `
           <div style="background-color: #f0f8ff; padding: 8px; border-radius: 4px; margin-bottom: 8px;">
             <p style="margin: 0; font-size: 14px; font-weight: bold; color: #2c5f2d;">
-              Custom Score: ${scoreDisplay} / 100
+              Your score: ${scoreDisplay} / 100
             </p>
             <p style="margin: 4px 0 0 0; font-size: 11px; color: #555;">
               ${allSelectedLayers.value.length} layers weighted${missingNote}

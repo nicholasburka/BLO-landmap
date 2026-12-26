@@ -23,8 +23,8 @@ export interface PullResult {
 /** What each outcome is called on the page. Plain, and never blaming the
  *  person who ticked the box. */
 export const PULL_STATUS_TEXT: Record<PullStatus, string> = {
-  stored: 'pulled in',
-  'too-large': 'too large to pull in',
+  stored: 'downloaded',
+  'too-large': 'too large to download',
   unreachable: 'could not be reached',
   'not-a-document': 'was not a document',
 }
@@ -33,7 +33,7 @@ export const PULL_STATUS_TEXT: Record<PullStatus, string> = {
  *  not offer more. Keep in sync with PULL_MAX_FILES on the server. */
 export const PULL_MAX_FILES = 30
 
-export const PULL_ERROR_FALLBACK = 'we could not pull those documents in. Try again in a moment.'
+export const PULL_ERROR_FALLBACK = 'we could not download those documents. Try again in a moment.'
 
 async function failureOf(res: Response): Promise<string> {
   try {
@@ -67,8 +67,8 @@ export function pullSummary(results: PullResult[]): string {
   const stored = results.filter(r => r.status === 'stored').length
   if (!results.length) return ''
   if (stored === results.length) {
-    return `Pulled in ${stored} document${stored === 1 ? '' : 's'}. They are under Files on this entry.`
+    return `Downloaded ${stored} document${stored === 1 ? '' : 's'}. ${stored === 1 ? 'It is' : 'They are'} under Files here.`
   }
-  if (stored === 0) return 'None of those could be pulled in — the reasons are below.'
-  return `Pulled in ${stored} of ${results.length}. The rest are listed below with the reason.`
+  if (stored === 0) return 'None of those could be downloaded — the reasons are below.'
+  return `Downloaded ${stored} of ${results.length}. The rest are listed below with the reason.`
 }

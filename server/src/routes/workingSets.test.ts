@@ -331,7 +331,7 @@ describe('a set and the views that present it', () => {
       workingSet: 'no-such-set',
     })
     expect(res.status).toBe(400)
-    expect(res.body.error).toContain('no working set called')
+    expect(res.body.error).toContain('no set called')
   })
 
   it('points an existing view at a set, and un-points it again', async () => {
@@ -437,14 +437,14 @@ describe('the place report, scoped to a set', () => {
     const auth = await login()
     const res = await post(auth, '/api/library/place/report', { geoid: '13121', workingSet: 'no-such-set' })
     expect(res.status).toBe(400)
-    expect(res.body.error).toContain('no working set called')
+    expect(res.body.error).toContain('no set called')
   })
 
   it('refuses a scope that is not even a slug before it reaches the library', async () => {
     const auth = await login()
     const res = await post(auth, '/api/library/place/report', { geoid: '13121', workingSet: 'Not A Slug!' })
     expect(res.status).toBe(400)
-    expect(res.body.error).toContain('not the name of a working set')
+    expect(res.body.error).toContain('not the name of a set')
   })
 
   it('refuses a set that names nothing yet, rather than answering "nothing found"', async () => {
@@ -992,14 +992,14 @@ describe('POST /api/working-sets/:slug/proximity', () => {
 
     const res = await post(auth, `/api/working-sets/${slug}/proximity`, { to: 'internal-transmission' })
     expect(res.status).toBe(400)
-    expect(res.body.error).toContain('is not a layer this working set names')
+    expect(res.body.error).toContain('is not a layer in this set')
   })
 
   it('refuses an unknown set by name, rather than 404 with nothing to read', async () => {
     const auth = await login()
     const res = await post(auth, '/api/working-sets/no-such-set/proximity', { to: 'internal-transmission' })
     expect(res.status).toBe(404)
-    expect(res.body.error).toBe('There is no working set called “no-such-set”.')
+    expect(res.body.error).toBe('There is no set called “no-such-set”.')
   })
 
   it('refuses past the ceiling with a 413 naming the local pass', async () => {
@@ -1233,7 +1233,7 @@ describe('POST /api/working-sets/:slug/composite', () => {
     const auth = await login()
     const res = await post(auth, '/api/working-sets/no-such-set/composite', { label: 'x', terms: TERMS })
     expect(res.status).toBe(404)
-    expect(res.body.error).toBe('There is no working set called “no-such-set”.')
+    expect(res.body.error).toBe('There is no set called “no-such-set”.')
   })
 
   it('needs a session, like every other working-set route', async () => {
@@ -1728,7 +1728,7 @@ describe('the set lifecycle (DP-B1)', () => {
     const clash = await post(auth, `/api/working-sets/${twin}/publish`, SAYS)
     expect(clash.status).toBe(409)
     expect(clash.body.workingSet).toBe(first)
-    expect(clash.body.error).toContain('already holds exactly these')
+    expect(clash.body.error).toContain('already has exactly these')
     const forced = await post(auth, `/api/working-sets/${twin}/publish`, { ...SAYS, force: true })
     expect(forced.status).toBe(200)
   })
@@ -2091,7 +2091,7 @@ describe('POST /api/working-sets/:slug/hold', () => {
     const sam = await login('sam')
     const refused = await post(sam, `/api/working-sets/${slug}/hold`, BODY)
     expect(refused.status).toBe(403)
-    expect(refused.body.error).toContain('not yours')
+    expect(refused.body.error).toContain('owner or an admin')
 
     const ada = await login('ada')
     const allowed = await post(ada, `/api/working-sets/${slug}/hold`, { ...BODY, name: 'Admin’s copy' })
@@ -2196,7 +2196,7 @@ describe('a set’s selections (PP-A1)', () => {
     expect((await patch(auth, at(slug), { add: ['99999'] })).status).toBe(400)
     const missing = await patch(auth, at('no-such-set'), { add: [SHELBY] })
     expect(missing.status).toBe(404)
-    expect(missing.body.error).toContain('no working set called')
+    expect(missing.body.error).toContain('no set called')
   })
 
   it('is exactly as private as its set', async () => {

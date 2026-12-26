@@ -249,7 +249,7 @@ describe('saying what a change did, and taking one back (DP-A1, DP-A2)', () => {
     await w.get('[data-testid="dataset-remove-memphis-sites"]').trigger('click')
     const ask = w.get('[data-testid="dataset-remove-ask-memphis-sites"]').text()
     expect(ask).toContain('Remove “Memphis candidate sites” from this set?')
-    expect(ask).toContain('Its layer leaves the map; derived columns stay.')
+    expect(ask).toContain('Its layer leaves the map; indexes stay.')
     // The Write looks like one — it is the press that leaves a mark (P9-13).
     expect(w.get('[data-testid="dataset-remove-confirm-memphis-sites"]').classes()).toContain('blo-act--write')
 
@@ -448,7 +448,7 @@ describe('the Add picker is the one layer browser (DP-C3)', () => {
     await w.get('[data-testid="dataset-add-open"]').trigger('click')
     await flushPromises()
     expect(w.get('[data-testid="dataset-add-exhausted"]').text()).toContain(
-      'already holds every dataset',
+      'already has every dataset',
     )
     expect(w.find('[data-testid="dataset-add-browser"]').exists()).toBe(false)
   })
