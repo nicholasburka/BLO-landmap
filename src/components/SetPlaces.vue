@@ -41,22 +41,27 @@
           data-testid="places-only"
           @change="emit('update:only', ($event.target as HTMLInputElement).checked)"
         />
-        Only these, on the Counties tab and the map
+        Only marked places, on the Counties tab and the map
       </label>
     </div>
+    <!-- Who sees this list, and who may change it: the set's own standing
+         decides both, and nothing else on this tab says so. -->
+    <p v-if="access" class="p-access" data-testid="places-access">{{ access }}</p>
 
     <div v-if="!rows.length" class="state-note" data-testid="places-empty">
-      <p>
-        No counties here yet. This is the short list this set is about: the places you are weighing, or the ones you
-        are going to write about, in order.
-      </p>
-      <template v-if="canEdit">
-        <p>Add a county from the Counties tab, the map, or anywhere a county appears.</p>
-        <!-- Those controls write to the set being worked in, which need not
-             be this one. -->
-        <p v-if="addsElsewhere" data-testid="places-adds-elsewhere">
-          {{ placesSet ? `They are going to ${placesSet.name} at the moment` : 'They are going to your shortlist at the moment' }}
-          — press “Work in this set” above to collect them here.
+      <p v-if="!canEdit">No county is marked in this set.</p>
+      <template v-else>
+        <p>
+          Mark the counties you want to keep an eye on in this set — to compare them, show only them, or write about
+          them.
+        </p>
+        <p class="blo-actions">
+          <button type="button" class="blo-act" data-testid="places-go-counties" @click="emit('go', 'counties')">
+            Mark from the Counties tab
+          </button>
+          <button v-if="hasMap" type="button" class="blo-act" data-testid="places-go-map" @click="emit('go', 'map')">
+            Mark from the Map tab
+          </button>
         </p>
       </template>
     </div>
@@ -108,33 +113,14 @@
                   @click="move(i, 1)"
                 >↓</button>
               </template>
-              <template v-if="removing === row.geoId">
-                <span class="blo-type-unavailable p-ask" data-testid="place-remove-ask">
-                  Remove {{ row.name }} from {{ name }}?
-                </span>
-                <button
-                  type="button"
-                  class="blo-act blo-act--write"
-                  :aria-label="`Remove ${row.name}`"
-                  data-testid="place-remove-confirm"
-                  @click="removeOne(row)"
-                >Remove it</button>
-                <button
-                  type="button"
-                  class="blo-act"
-                  :aria-label="`Keep ${row.name}`"
-                  data-testid="place-remove-cancel"
-                  @click="keep(row.geoId)"
-                >Keep it</button>
-              </template>
+              <!-- No question first: the Undo below is why. -->
               <button
-                v-else
                 type="button"
                 class="blo-act"
-                :aria-label="`Remove ${row.name}`"
+                :aria-label="`Unmark ${row.name}`"
                 data-testid="place-remove"
-                @click="ask(row.geoId)"
-              >Remove</button>
+                @click="unmark(row.geoId, row.name)"
+              >Unmark</button>
             </template>
           </span>
           <SetCountyDrawer
@@ -157,19 +143,8 @@
       </ol>
     </template>
 
-    <!-- One live region for what the last press did, with its Undo in it, the
-         way the Datasets tab says it (DP-A2). -->
-    <p v-if="feedback" class="p-feedback" role="status" data-testid="places-feedback">
-      {{ feedback }}
-      <button
-        v-if="undoable && canEdit"
-        ref="undoButton"
-        type="button"
-        class="blo-act blo-act--write"
-        data-testid="places-undo"
-        @click="undo"
-      >Undo</button>
-    </p>
+    <PlaceUndo v-if="removed && canEdit" :name="removed.name" testid="places-removed" @undo="undoLast" />
+    <p v-if="feedback" class="p-feedback" role="status" data-testid="places-feedback">{{ feedback }}</p>
     <p v-if="error" class="state-note error" role="alert" data-testid="places-error">{{ error }}</p>
 
     <section v-if="others.length" class="p-others" data-testid="places-others">
@@ -193,19 +168,13 @@
  * fetches no numbers: the index and the drawer's cells are the ones the
  * Counties tab already has.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import PlaceUndo from '@/components/PlaceUndo.vue'
 import SetCountyDrawer from '@/components/SetCountyDrawer.vue'
 import { contextCell, type JoinedColumn } from '@/lib/countyJoin'
 import { getCountyByGeoId, initCountyLookup } from '@/lib/countyLookup'
 import { readable } from '@/lib/layerStats'
-import {
-  SELECTION_NAME_MAX,
-  loadPlaces,
-  placesReady,
-  placesSet,
-  type Selection,
-  type SelectionChange,
-} from '@/lib/selections'
+import { SELECTION_NAME_MAX, type Removal, type Selection, type SelectionChange } from '@/lib/selections'
 
 const props = defineProps<{
   setSlug: string
@@ -217,6 +186,12 @@ const props = defineProps<{
   /** Why the last change was refused. '' when it was not. */
   error: string
   canEdit: boolean
+  /** Who can see and change these, as a sentence. '' to say nothing. */
+  access?: string
+  /** Would the Map tab draw one? Not on a phone, nor with no layers. */
+  hasMap: boolean
+  /** The last county unmarked, while it can still be put back. */
+  removed: Removal | null
   /** Are the other tabs filtered to these? */
   only: boolean
   /** The derived column to print beside each county, or null. */
@@ -226,12 +201,16 @@ const props = defineProps<{
   valuesFor: (id: string) => { values: Record<string, number>; loading?: boolean }
   columns: JoinedColumn[]
   change: (change: SelectionChange) => Promise<boolean>
+  unmark: (geoId: string, name: string) => Promise<boolean>
+  undo: () => Promise<boolean>
   rename: (name: string) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
   'update:only': [on: boolean]
   'show-on-map': [geoId: string]
+  /** To a tab where a county can be marked. */
+  go: [tab: 'counties' | 'map']
 }>()
 
 interface Row {
@@ -262,14 +241,6 @@ const rows = computed<Row[]>(() =>
     }
   }),
 )
-
-// Only the empty state says where an Add goes, so only it asks.
-watch(
-  () => props.canEdit && props.places.length === 0,
-  asks => asks && void loadPlaces(),
-  { immediate: true },
-)
-const addsElsewhere = computed(() => placesReady.value && placesSet.value?.slug !== props.setSlug)
 
 function countiesLine(n: number): string {
   return `${n.toLocaleString()} ${n === 1 ? 'county' : 'counties'}`
@@ -302,21 +273,8 @@ function placeHref(geoId: string): string {
 
 // --- Changing the list ---------------------------------------------------------
 
-/** As long as the Datasets tab's Undo stands (DP-A2). */
-const UNDO_MS = 60_000
-
 const list = ref<HTMLElement | null>(null)
-const undoButton = ref<HTMLButtonElement | null>(null)
-const removing = ref('')
 const feedback = ref('')
-const undoable = ref<{ row: Row; order: string[] } | null>(null)
-let undoTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(undoTimer))
-
-function forgetUndo(): void {
-  clearTimeout(undoTimer)
-  undoable.value = null
-}
 
 /** Every one of these presses moves or replaces the button that was pressed,
  *  which drops the keyboard's place on the page. Put it back. */
@@ -335,56 +293,30 @@ async function move(from: number, by: -1 | 1): Promise<void> {
   if (!row || !order[from + by]) return
   order.splice(from, 1)
   order.splice(from + by, 0, row.geoId)
-  forgetUndo()
   feedback.value = ''
   const done = props.change({ order })
   void focusIn(row.geoId, ...(by < 0 ? ['place-up', 'place-down'] : ['place-down', 'place-up']))
   if (await done) feedback.value = `Moved ${row.name} to ${from + by + 1} of ${order.length}.`
 }
 
-function ask(geoId: string): void {
-  removing.value = geoId
-  void focusIn(geoId, 'place-remove-confirm')
-}
-
-function keep(geoId: string): void {
-  removing.value = ''
-  void focusIn(geoId, 'place-remove')
-}
-
-async function removeOne(row: Row): Promise<void> {
-  const order = [...props.places]
-  removing.value = ''
-  if (openGeoId.value === row.geoId) openGeoId.value = ''
-  forgetUndo()
-  feedback.value = ''
-  if (!(await props.change({ remove: [row.geoId] }))) return
-  feedback.value = `Removed ${row.name}.`
-  undoable.value = { row, order }
-  undoTimer = setTimeout(forgetUndo, UNDO_MS)
-  await nextTick()
-  // Only if the press left the keyboard nowhere; a reader who has moved on
-  // is not pulled back.
-  if (document.activeElement === document.body) undoButton.value?.focus()
-}
-
-/** Back where it was, not on the end — and an `order` drops nothing, so a
- *  county added meanwhile stays. */
-async function undo(): Promise<void> {
-  const last = undoable.value
+async function undoLast(): Promise<void> {
+  const last = props.removed
   if (!last) return
-  forgetUndo()
   feedback.value = ''
-  if (await props.change({ add: [last.row.geoId], order: last.order })) {
-    feedback.value = `${last.row.name} is back.`
-    void focusIn(last.row.geoId, 'place-remove')
-  } else {
-    // Still removed, so still worth offering.
-    feedback.value = `Removed ${last.row.name}.`
-    undoable.value = last
-    undoTimer = setTimeout(forgetUndo, UNDO_MS)
-  }
+  if (!(await props.undo())) return
+  feedback.value = `${last.name} is marked again.`
+  void focusIn(last.geoId, 'place-remove')
 }
+
+// "Moved to 2 of 3" is not the news once something else has happened, and an
+// open county that has left the list is not open.
+watch(
+  () => props.places.length,
+  () => {
+    feedback.value = ''
+    if (!props.places.includes(openGeoId.value)) openGeoId.value = ''
+  },
+)
 
 // --- Its name -------------------------------------------------------------------
 
@@ -517,6 +449,11 @@ async function saveName(): Promise<void> {
   overflow-wrap: anywhere;
 }
 
+.p-access {
+  margin: 0;
+}
+
+.p-access,
 .p-value,
 .p-feedback,
 .p-others {
@@ -539,11 +476,6 @@ async function saveName(): Promise<void> {
 .p-move {
   padding: 2px 6px;
   line-height: 1.1;
-}
-
-.p-ask {
-  font-size: var(--blo-text-meta);
-  overflow-wrap: anywhere;
 }
 
 .p-drawer {

@@ -2661,7 +2661,14 @@ const onCountyClick = (geoId: string) => {
 
 /* DP-B5: the current-set bar sits under the Lens headline, separated by the
    same hairline the panel uses elsewhere. One slim line and no box. */
+.lens-hd {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .lens-current-set {
+  flex: 1 1 100%;
+  min-width: 0;
   padding-top: 4px;
   border-top: 1px solid var(--blo-cream-divider, #e0d9ca);
 }

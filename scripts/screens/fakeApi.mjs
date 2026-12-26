@@ -65,7 +65,7 @@ const ROUTES = [
 
   ['PUT', '/api/working-sets/:slug/selections/:id', ({ db, params, body }) =>
     editSelection(db, params, held => {
-      const name = body.name == null ? (held?.name ?? 'Places') : String(body.name).trim()
+      const name = body.name == null ? (held?.name ?? 'Marked places') : String(body.name).trim()
       if (!name) return refuse('A selection needs a name.')
       if (body.places != null && !isPlaces(body.places)) return refuse(NOT_PLACES('places'))
       return { name, places: body.places == null ? (held?.places ?? []) : [...new Set(body.places)] }
@@ -81,7 +81,7 @@ const ROUTES = [
       const kept = new Set((held?.places ?? []).filter(p => !body.remove?.includes(p)))
       for (const place of body.add ?? []) kept.add(place)
       const first = (body.order ?? []).filter(p => kept.has(p))
-      return { name: held?.name ?? 'Places', places: [...new Set([...first, ...kept])] }
+      return { name: held?.name ?? 'Marked places', places: [...new Set([...first, ...kept])] }
     })],
   ['DELETE', '/api/working-sets/:slug/selections/:id', ({ db, params }) => {
     const set = findSet(db, params.slug)

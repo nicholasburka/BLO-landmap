@@ -2136,7 +2136,7 @@ describe('a set’s selections (PP-A1)', () => {
       slug,
       selection: {
         id: 'finalists',
-        name: 'Places',
+        name: 'Marked places',
         places: [SHELBY, DESOTO],
         live: false,
         savedAt: expect.stringMatching(/^\d{4}-/),
@@ -2164,7 +2164,7 @@ describe('a set’s selections (PP-A1)', () => {
     const slug = await makeSet(auth)
     const first = await patch(auth, at(slug), { add: [SHELBY] })
     expect(first.status).toBe(201)
-    expect(first.body.selection).toMatchObject({ id: 'places', name: 'Places', places: [SHELBY], live: false })
+    expect(first.body.selection).toMatchObject({ id: 'places', name: 'Marked places', places: [SHELBY], live: false })
     const other = await patch(auth, at(slug, 'finalists'), { add: [SHELBY] })
     expect(other.status).toBe(404)
     expect(other.body.error).toContain('no selection called “finalists”')

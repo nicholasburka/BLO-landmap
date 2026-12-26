@@ -104,7 +104,7 @@ const NOW = '2026-12-25T00:00:00.000Z'
 
 const PLACES: Selection = {
   id: 'places',
-  name: 'Places',
+  name: 'Marked places',
   places: [SHELBY, DESOTO],
   live: false,
   savedAt: '2026-12-01T00:00:00.000Z',
@@ -141,7 +141,7 @@ describe('a set holds places (PP-A1): the stored document', () => {
       'x',
     )
     expect(doc.selections).toEqual([
-      { id: 'places', name: 'Places', places: [SHELBY, DESOTO], live: false, savedAt: '' },
+      { id: 'places', name: 'Marked places', places: [SHELBY, DESOTO], live: false, savedAt: '' },
       { id: 'long', name: 'n'.repeat(SELECTION_NAME_MAX), places: [], live: false, savedAt: '' },
     ])
   })
@@ -199,7 +199,7 @@ describe('editing a selection (PP-A1)', () => {
   it('makes the default selection on first use, and no other', () => {
     expect(ok(patchSelection([], 'places', { add: [SHELBY] }, NOW))).toMatchObject({
       created: true,
-      selection: { name: 'Places', places: [SHELBY], live: false },
+      selection: { name: 'Marked places', places: [SHELBY], live: false },
     })
     expect(patchSelection([], 'finalists', { add: [SHELBY] }, NOW)).toMatchObject({ missing: true })
   })

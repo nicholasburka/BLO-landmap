@@ -27,7 +27,7 @@
 import { computed } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import KbNavIcon from '@/components/KbNavIcon.vue'
-import { DEFAULT_SELECTION_NAME, placesCount, placesSet } from '@/lib/selections'
+import { placesCount, placesSet } from '@/lib/selections'
 
 const route = useRoute()
 
@@ -69,9 +69,10 @@ const itemsFor = (sections: typeof RESOURCES | typeof FUNCTIONS) =>
 
 /** The badge is a bare number, so its name says of what, and where they are. */
 const badgeLabel = computed(() => {
-  const counties = placesCount.value === 1 ? '1 county' : `${placesCount.value} counties`
+  const n = placesCount.value
   const set = placesSet.value
-  return set ? `${counties} in ${DEFAULT_SELECTION_NAME} in ${set.name}` : `${counties} on the shortlist`
+  if (set) return `${n} marked ${n === 1 ? 'place' : 'places'} in ${set.name}`
+  return `${n} ${n === 1 ? 'county' : 'counties'} on the shortlist`
 })
 
 const resources = computed(() => itemsFor(RESOURCES))
@@ -82,7 +83,7 @@ const functions = computed(() => itemsFor(FUNCTIONS))
   <nav class="kb-nav strip" aria-label="Library" data-testid="kb-nav">
     <RouterLink v-for="item in resources" :key="item.to" :to="item.to" class="kb-nav-link" :class="{ active: item.active }" :aria-current="item.active ? 'page' : undefined">
       <KbNavIcon :name="item.icon" />{{ item.label }}
-      <span v-if="item.badge" class="kb-nav-badge" data-testid="shortlist-badge" :aria-label="badgeLabel">
+      <span v-if="item.badge" class="kb-nav-badge" data-testid="shortlist-badge" :aria-label="badgeLabel" :title="badgeLabel">
         {{ item.badge }}
       </span>
     </RouterLink>

@@ -1,4 +1,4 @@
-# Places and pages: a set holds where as well as what, and a page tells it
+# Marked places and pages: a set holds where as well as what, and a page tells it
 
 Status: **v0.3; Phase A in build from 2026-12-25** (Nick: "We can start building"). Written 2026-12-25 from a conversation
 with Nick about what breaks the library's flow; v0.2 folds in his answers to
@@ -238,6 +238,67 @@ like when the question is "which of these?".
   default chrome, nothing shown to a logged-out reader. To be specified with
   the map's own density rules (`specs/ux-audit-density-2026-11-27.md`) before
   it is built. *(M, after C)*
+
+## Naming (2026-12-26)
+
+Nick: "the 'places' term isn't that clear, like maybe it needs to be 'this
+set's marked places'." The reader-facing noun is **Marked places** and the
+verb is **Mark** ("Mark this county" / "Marked ✓" / "Unmark"). The stored id
+stays `places`, and this spec's ticket text still says "Places" and
+"selection" where it was written before the rename — read "Places" as
+"Marked places" throughout. With no current set, the device-local list is
+still "the shortlist".
+
+## Phase A as built, and its polish pass (2026-12-26)
+
+Built: PP-A1 to PP-A4, then a usability pass. What the pass settled:
+
+- On a set's own page a county control writes to **that** set; elsewhere it
+  writes to the reader's current set and names it, as a link to that list.
+- Unmarking is immediate with a 60-second Undo everywhere; no confirm.
+- The shortlist moves into a **draft** current set automatically and **asks**
+  before moving into a published one ("Everyone on the team can see this
+  set").
+- In the set's county table the mark is a narrow "Marked" column, County is
+  sticky, and the table no longer overflows at 1440px.
+- "Only marked places" keeps a Rank column and rank order.
+- Bare `/compare` takes the set's layers and index as well as its places.
+- A direct visit to the Counties or Marked places tab loads the county file
+  itself ("…" while loading) instead of showing "—".
+
+### Intuition gaps still open
+
+Recorded from the polish pass, for Phase B′ and after. Each is a place a
+first-time reader is likely to guess wrong.
+
+1. **Two rules for where a mark goes.** On set B's page you mark in B; on the
+   map you mark in your current set A. Labels are right; the rule has to be
+   learned. Candidate: offer "Work in this set" after the first mark in a set
+   that is not current.
+2. **The count sits on Analysis.** The nav badge counts marked places but
+   reads as "three analyses". Candidate: move it to Sets, or label it
+   "Compare 3".
+3. **No Compare on the Marked places tab**, though its text says "to compare
+   them". PP-B4 fixes this; a plain "Compare these" link could come sooner.
+4. **A shortlist kept on this device is easy to lose.** It reappears only on
+   `/compare`, where "Add them" moves it into the address and clears it.
+5. **Rank is lost on Compare**, which opens A–Z.
+6. **"Only marked places" is set on one tab and acts on another**, and resets
+   when the page is left.
+7. **"+" under "Marked"** has no visible word; touch readers get no tooltip.
+8. **Two verbs in the county rail** — "Add to set" (a layer) and "Mark this
+   county" (the county) — both put something in the same set.
+9. **"Rename" renames the heading, not the tab**, and there is only one list
+   to rename. Candidate: hide it until a second selection exists.
+10. **"Add to shortlist" does not say it is this browser only**, or that
+    choosing a set would share it.
+11. **"Mark this county" can fall below the fold** in the rail when many
+    layers are on.
+12. **Phones:** the set header fills the first screen; "Show on map" leads to
+    "There is not room for a map here"; the Undo bar can cover the drawer's
+    Previous/Next for a minute.
+13. **"Compare 3 marked places" in county details** leaves out the county
+    being read.
 
 ## Order and what each phase buys
 

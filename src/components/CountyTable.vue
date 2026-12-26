@@ -21,7 +21,7 @@ import {
   type SortDirection,
 } from '@/lib/publicLayers'
 import PlaceToggle from '@/components/PlaceToggle.vue'
-import { DEFAULT_SELECTION_NAME, placesSet } from '@/lib/selections'
+import { placesSet } from '@/lib/selections'
 import { useAuth } from '@/composables/useAuth'
 
 const props = withDefaults(
@@ -55,9 +55,7 @@ const { internalUser } = useAuth()
 const canShortlist = computed(() => !!internalUser.value)
 
 /** PP-A2: a press goes to the current set, so the column says which one. */
-const placeHead = computed(() =>
-  placesSet.value ? `${DEFAULT_SELECTION_NAME} in ${placesSet.value.name}` : 'Compare',
-)
+const placeHead = computed(() => (placesSet.value ? 'Marked' : 'Shortlist'))
 
 const search = ref('')
 const sortKey = ref<CountySortKey>('name')
@@ -169,7 +167,10 @@ onBeforeUnmount(releaseUrl)
                 {{ layer.name }} <span class="sort-arrow">{{ arrow('value') }}</span>
               </button>
             </th>
-            <th v-if="canShortlist" class="shortlist-col" data-testid="county-place-head" :title="placeHead">{{ placeHead }}</th>
+            <th v-if="canShortlist" class="shortlist-col" data-testid="county-place-head" >
+              {{ placeHead }}
+              <span v-if="placesSet" class="place-head-set">in {{ placesSet.name }}</span>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -372,11 +373,14 @@ onBeforeUnmount(releaseUrl)
   white-space: nowrap;
 }
 
-/* The head is named after a set, and a set's name can be a sentence. */
-.data-table th.shortlist-col {
+/* A set's name can be a sentence, so it wraps under the word. */
+.place-head-set {
+  display: block;
   max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
 }
 
 /* --- Phone (P5-60) ---------------------------------------------------------

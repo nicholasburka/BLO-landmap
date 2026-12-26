@@ -3,9 +3,10 @@
  * Screenshots of the screens Phase A changes, against a mocked API.
  *
  *   node scripts/screens/capture.mjs --base http://localhost:5180 --out screenshots/phase-a/before
- *   …add --only set-counties,compare to take some of them.
+ *   …add --only set-counties,compare to take some of them, and --width 390 for
+ *   a phone (the default is 1440).
  *
- * The three shortlisted counties are in the current set's Places. For a client
+ * The three shortlisted counties are marked in the current set. For a client
  * from before PP-A3, `--shortlist device` puts them in the browser's own
  * shortlist instead, and leaves out the screens that client does not have.
  *
@@ -32,15 +33,17 @@ import { COMPARE_LAYERS, SET_SLUG, SHORTLIST } from './fixtures.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const { values: args } = parseArgs({
-  options: { base: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, shortlist: { type: 'string', default: 'set' } },
+  options: { base: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, shortlist: { type: 'string', default: 'set' }, width: { type: 'string', default: '1440' } },
 })
 if (!args.base || !args.out || !['set', 'device'].includes(args.shortlist)) {
-  console.error('usage: capture.mjs --base <url> --out <dir> [--only name,name] [--shortlist set|device]')
+  console.error('usage: capture.mjs --base <url> --out <dir> [--only name,name] [--shortlist set|device] [--width px]')
   process.exit(2)
 }
 const base = args.base.replace(/\/$/, '')
 const out = resolve(args.out)
 const only = args.only?.split(',')
+const width = Number(args.width)
+const phone = width < 641
 
 /**
  * Where a screen starts: which set is current, and where the counties are.
@@ -49,17 +52,23 @@ const only = args.only?.split(',')
 const STARTS = {
   kept: args.shortlist === 'device' ? { device: SHORTLIST } : { places: SHORTLIST },
   empty: {},
-  // A shortlist waiting to be moved into a set that has no places yet.
-  moving: { device: SHORTLIST },
+  // A shortlist waiting to be moved into a set with nothing marked: a draft
+  // takes it at once, and a published set asks.
+  moving: { device: SHORTLIST, status: 'draft' },
+  asking: { device: SHORTLIST },
+  // Somebody else's draft, seen by its link.
+  otherDraft: { places: SHORTLIST, currentSet: null, status: 'draft', owner: 'sam' },
   noSet: { device: SHORTLIST, currentSet: null },
 }
 
-function seedOf({ places, currentSet = SET_SLUG }) {
+function seedOf({ places, currentSet = SET_SLUG, status, owner }) {
   return db => {
+    if (status) db.sets[0].status = status
+    if (owner) Object.assign(db.sets[0], { owner, ownerId: 2, savedBy: owner })
     db.prefs.currentSet = currentSet
     if (places) {
       db.sets[0].selections = [
-        { id: 'places', name: 'Places', places: [...places], live: false, savedAt: '2026-12-18T15:20:00.000Z' },
+        { id: 'places', name: 'Marked places', places: [...places], live: false, savedAt: '2026-12-18T15:20:00.000Z' },
       ]
     }
   }
@@ -69,15 +78,16 @@ const id = name => `[data-testid="${name}"]`
 const HIDDEN = '#__vue-devtools-container__, .loading-overlay { display: none !important }'
 
 /**
- * The set's Counties tab, reached through its Map tab. The map is what loads
- * the public county file, so a direct `?tab=counties` link shows `—` in every
- * public layer's column (true of main on 2026-12-25).
+ * The set's Counties tab. A client from before PP-A3 is taken through the Map
+ * tab first: only the map loaded the public county file, so a direct link
+ * showed `—` in every public layer's column.
  */
-async function openCounties(page) {
+async function openCounties(page, badge = true) {
   const countyFile = page.waitForResponse(r => r.url().includes('/build/county-data.'))
-  await page.goto(`${base}/sets/${SET_SLUG}`)
+  const direct = args.shortlist !== 'device'
+  await page.goto(`${base}/sets/${SET_SLUG}${direct ? '?tab=counties' : ''}`)
   await (await countyFile).finished()
-  await page.locator(id('interface-switch')).getByText('Counties', { exact: true }).click()
+  if (!direct) await page.locator(id('interface-switch')).getByText('Counties', { exact: true }).click()
   const table = page.locator(id('interface-counties'))
   await table.locator(id('county-row')).first().waitFor()
   await table.getByText('Homes with broadband available').first().waitFor()
@@ -86,7 +96,7 @@ async function openCounties(page) {
     sel => ![...document.querySelectorAll(`${sel} tbody td`)].some(td => td.textContent.trim() === '…'),
     id('interface-counties'),
   )
-  await threeKept(page)
+  if (badge) await threeKept(page)
   // The index, highest first: the order the after-shots will rank by.
   await page.locator(id('county-sort-access-index')).click()
   // Pressing a header that is off to the right scrolls the table sideways, and
@@ -105,17 +115,27 @@ async function threeKept(page) {
 }
 
 /**
- * The public map with a county open. Reached from a library page, because a
- * cold load of `/` asks for the current set before the login has settled and
- * then says "Not working in a set" (true of main on 2026-12-25). The welcome's
- * own door to the leaderboard opens a county without touching the canvas.
+ * The public map with a county open. On a wide screen reached from a library
+ * page, because on a client from before PP-A3 a cold load of `/` says "Not
+ * working in a set". The welcome's own door to the leaderboard opens a county
+ * without touching the canvas.
  */
 async function openRail(page) {
-  await page.goto(`${base}/analysis`)
-  await page.locator('header nav a', { hasText: 'Map' }).click()
+  if (phone) await page.goto(`${base}/`)
+  else {
+    await page.goto(`${base}/analysis`)
+    await page.locator('header nav a', { hasText: 'Map' }).click()
+  }
   await page.locator(id('welcome-door-rankings')).click()
   await page.locator(id('county-rail-rank-row')).first().click()
   await page.locator(id('county-rail-place')).waitFor()
+  if (phone && args.shortlist !== 'device') await page.locator(id('rail-place-toggle')).scrollIntoViewIfNeeded()
+}
+
+/** Press the mark in the nth row of the county table, and take the mouse away. */
+async function pressMark(page, nth) {
+  await page.locator(id('county-place')).nth(nth).click()
+  await page.mouse.move(2, 2)
 }
 
 /** name → { start?, isNew?, run(page) → screenshot options }. Names are file names;
@@ -195,10 +215,91 @@ const SCREENS = {
     isNew: true,
     async run(page) {
       await openCounties(page)
-      await setTab(page, /^Places/).click()
+      await setTab(page, /^Marked places/).click()
       await page.locator(id('places-only')).check()
       await setTab(page, 'Counties').click()
       await page.locator(id('places-filter-note')).waitFor()
+    },
+  },
+  'set-county-unmarked': {
+    isNew: true,
+    async run(page) {
+      await openCounties(page)
+      await pressMark(page, 1)
+      await setTab(page, 'Marked places 4').waitFor()
+      await pressMark(page, 1)
+      await page.locator(id('places-removed')).waitFor()
+    },
+  },
+  'set-place-unmarked': {
+    isNew: true,
+    async run(page) {
+      await page.goto(`${base}/sets/${SET_SLUG}?tab=places`)
+      await page.locator(id('place-remove')).nth(1).click()
+      await page.locator(id('places-removed')).waitFor()
+    },
+  },
+  // Another reader's draft: what is marked, nothing to press, and why.
+  'set-counties-read-only': {
+    isNew: true,
+    start: 'otherDraft',
+    async run(page) {
+      await openCounties(page, false)
+      await page.locator(id('county-sort')).click()
+    },
+  },
+  'set-places-read-only': {
+    isNew: true,
+    start: 'otherDraft',
+    async run(page) {
+      await page.goto(`${base}/sets/${SET_SLUG}?tab=places`)
+      await page.locator(id('places-access')).waitFor()
+    },
+  },
+  ...(phone
+    ? {}
+    : {
+        'set-map-county': {
+          isNew: true,
+          async run(page) {
+            await page.goto(`${base}/sets/${SET_SLUG}?tab=places`)
+            await page.locator(id('place-show-on-map')).first().click()
+            await page.locator(id('map-clicked-county')).scrollIntoViewIfNeeded()
+          },
+        },
+      }),
+  'compare-bare': {
+    isNew: true,
+    async run(page) {
+      await page.goto(`${base}/compare`)
+      await page.locator(id('compare-row')).nth(SHORTLIST.length - 1).waitFor()
+      await page.locator(id('sort-internal-hospital-access-county')).waitFor()
+      await page.locator(id('compare-skeleton')).waitFor({ state: 'detached' })
+      return { fullPage: true }
+    },
+  },
+  'layer-county-unmark': {
+    isNew: true,
+    async run(page) {
+      await SCREENS['layer-county-table'].run(page)
+      // Shelby, Tennessee: the one marked. Under the mouse it says what a press does.
+      await page.locator(`${id('county-shortlist')}[aria-pressed="true"]`).hover()
+    },
+  },
+  'map-county-marked': {
+    isNew: true,
+    async run(page) {
+      await openRail(page)
+      await page.locator(id('rail-place-toggle')).click()
+      await page.mouse.move(2, 200)
+    },
+  },
+  'shortlist-asks': {
+    isNew: true,
+    start: 'asking',
+    async run(page) {
+      await page.goto(`${base}/analysis`)
+      await page.locator(id('places-move')).waitFor()
     },
   },
   'places-moved-notice': {
@@ -243,7 +344,7 @@ for (const [name, screen] of Object.entries(SCREENS)) {
   if (only ? !only.includes(name) : screen.isNew && args.shortlist === 'device') continue
   const start = STARTS[screen.start ?? 'kept']
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
+    viewport: { width, height: phone ? 844 : 900 },
     deviceScaleFactor: 2,
     reducedMotion: 'reduce',
   })

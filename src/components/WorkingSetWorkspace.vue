@@ -37,7 +37,7 @@
  * CSV — pointed at the set's anchor by a prop. The map half is P6-14's
  * `useShowOnMap` + `MapPane`, which is six lines. `MapCanvas` is untouched.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import MapPane from '@/components/MapPane.vue'
@@ -47,6 +47,8 @@ import SetDatasetList from '@/components/SetDatasetList.vue'
 import SetLifecycleControls from '@/components/SetLifecycleControls.vue'
 import SetLayerList from '@/components/SetLayerList.vue'
 import SetPlaces from '@/components/SetPlaces.vue'
+import PlaceToggle from '@/components/PlaceToggle.vue'
+import PlaceUndo from '@/components/PlaceUndo.vue'
 import IndexCompareCard from '@/components/IndexCompareCard.vue'
 import LayerAnalysisCard from '@/components/LayerAnalysisCard.vue'
 import IndexWeightEditor from '@/components/IndexWeightEditor.vue'
@@ -56,7 +58,8 @@ import { useAuth } from '@/composables/useAuth'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import { isTopic } from '@/config/taxonomy'
 import { contextCell } from '@/lib/countyJoin'
-import { initCountyLookup } from '@/lib/countyLookup'
+import { getCountyByGeoId, initCountyLookup } from '@/lib/countyLookup'
+import { PLACE_HOME } from '@/lib/selections'
 import { compareIndices, shiftLineOf } from '@/lib/indexCompare'
 import { isInternalLayerId } from '@/lib/internalLayers'
 import { defaultRollupOf } from '@/lib/rollupMeasures'
@@ -121,16 +124,16 @@ const setGone = ref(false)
 // --- Which interface -------------------------------------------------------
 
 /** PP-A4: the counties the set holds. Up here because the tab counts them and
- *  "Only these" filters two other tabs by them. */
+ *  "Only marked places" filters two other tabs by them. */
 const setPlaces = useSetPlaces(set)
-const { places, name: placesName, others: otherSelections, error: placesError } = setPlaces
+const { places, name: placesName, others: otherSelections, error: placesError, removed: placeRemoved } = setPlaces
 
 /** The tabs, in the order a reader meets them: what it looks like, what it
  *  says, which counties it is about, what it is made of. */
 const tabs = computed<{ id: SetTab; label: string }[]>(() => [
   { id: 'map', label: 'Map' },
   { id: 'counties', label: 'Counties' },
-  { id: 'places', label: places.value.length ? `Places ${places.value.length.toLocaleString()}` : 'Places' },
+  { id: 'places', label: places.value.length ? `Marked places ${places.value.length.toLocaleString()}` : 'Marked places' },
   { id: 'datasets', label: 'Datasets' },
 ])
 
@@ -206,7 +209,7 @@ function onShown(payload: { geoIds: string[]; rows: number; total: number; loadi
   if (!payload.loading) subsetSettled.value = true
 }
 
-// --- PP-A4: "Only these" ----------------------------------------------------
+// --- PP-A4: "Only marked places" ----------------------------------------------------
 
 const onlyPlaces = ref(false)
 
@@ -220,7 +223,7 @@ const drawnOnly = computed(() => (placesFilter.value ? places.value : shown.valu
 
 const placesPhrase = computed(() => {
   const n = places.value.length
-  return `the ${n.toLocaleString()} ${n === 1 ? 'county' : 'counties'} in ${placesName.value}`
+  return `the ${n === 1 ? '' : `${n.toLocaleString()} `}marked ${n === 1 ? 'place' : 'places'}`
 })
 
 /** Which of the set's datasets is open inside the Datasets tab (P11-6), or
@@ -627,11 +630,44 @@ function analysisValues(layerId: string): {
   note?: string
   loading?: boolean
 } {
-  if (isInternalLayerId(layerId) && !map.state.layers.internalValues.value[layerId]) {
-    return { values: {}, loading: true }
+  if (isInternalLayerId(layerId)) {
+    if (!map.state.layers.internalValues.value[layerId]) return { values: {}, loading: true }
+    return { values: rawLayerValues(layerId, map.state.scoringData) }
   }
-  return { values: rawLayerValues(layerId, map.state.scoringData) }
+  const values = rawLayerValues(layerId, map.state.scoringData)
+  return { values, loading: countyFile.value === 'loading' && !Object.keys(values).length }
 }
+
+/**
+ * The public layers' numbers, for the tabs that read them without a map.
+ *
+ * They all live in one built file, which only the map used to ask for: a
+ * direct link to the Counties tab said `—` ("nobody measured it") in every
+ * public column until somebody had looked at the Map tab. The same loader and
+ * the same store, promise-cached, so the map costs nothing more afterwards.
+ * Only for a set that holds a public layer: the file is 3.6 MB.
+ */
+const countyFile = ref<'' | 'loading' | 'ready' | 'failed'>('')
+
+async function loadCountyFile(): Promise<void> {
+  countyFile.value = 'loading'
+  try {
+    await map.state.data.loadCountyData()
+    countyFile.value = 'ready'
+  } catch {
+    countyFile.value = 'failed'
+  }
+}
+
+watch(
+  () =>
+    (iface.value === 'counties' || iface.value === 'places') &&
+    analysableLayers.value.some(layer => !isInternalLayerId(layer.id)),
+  needed => {
+    if (needed && !countyFile.value) void loadCountyFile()
+  },
+  { immediate: true },
+)
 
 /** One query, scored against the data this map already holds. */
 function scoresOf(query: ScoringQueryLayer[]): Record<string, number> {
@@ -1294,6 +1330,49 @@ const mayEditPlaces = computed(() => {
   return setStatus.value === 'published' || mayManageSet(set.value, internalUser.value)
 })
 
+/** Said on the Marked places tab, because the rule is the set's and not the
+ *  list's: who can see these, and why a reader may not change them. */
+const placesAccess = computed(() => {
+  if (!set.value || !internalUser.value) return ''
+  if (setStatus.value === 'archived') return 'This set is archived. Restore it to change what is marked.'
+  if (setStatus.value === 'published') return 'Everyone on the team can see and change these.'
+  if (mayEditPlaces.value) return 'This set is a draft: only you, and anyone you give its share link, can see these.'
+  return `This is ${set.value.owner || 'somebody else'}’s draft, so only they can change what is marked.`
+})
+
+// PP-A2: every county control inside this page writes to THIS set, whichever
+// set the reader is working in.
+provide(PLACE_HOME, {
+  get canEdit() {
+    return mayEditPlaces.value
+  },
+  has: setPlaces.has,
+  mark: setPlaces.mark,
+  unmark: setPlaces.unmark,
+})
+
+/** Undo from the Counties or Map tab, and the keyboard back on the county. */
+async function undoUnmark(): Promise<void> {
+  const geoId = placeRemoved.value?.geoId
+  if (!(await setPlaces.undo())) return
+  await nextTick()
+  if (document.activeElement !== document.body) return
+  document
+    .querySelector<HTMLElement>(`[data-testid="interface-${iface.value}"] [data-place-for="${geoId}"]`)
+    ?.focus({ preventScroll: true })
+}
+
+/** The county pressed on the map, by name: the one thing the readout below it
+ *  never said, and what the control beside it marks. */
+/** The lookup is a module cache that throws until it is filled. */
+const countyNames = ref(false)
+const clickedCounty = computed(() => {
+  const geoId = clickedGeoId.value
+  if (!geoId) return null
+  const known = countyNames.value ? getCountyByGeoId(geoId) : undefined
+  return { geoId, name: known ? `${known.name}, ${known.stateAbbr}` : geoId }
+})
+
 /** The number beside each place: the index on the map if one is, else the
  *  set's first index, else its first derived column. */
 const placesIndex = computed(() => {
@@ -1381,7 +1460,10 @@ onMounted(async () => {
   // P9-11/DW-4: so an address landing in the pane's own search can be named
   // by the county it lands in — `useAddressSearch`'s lookup reads the same
   // module cache. Cached for the session; a failure costs only the name.
-  void initCountyLookup().catch(() => {})
+  void initCountyLookup().then(
+    () => (countyNames.value = true),
+    () => {},
+  )
   const slug = props.slug
   try {
     // The layer manifest is asked for here and not awaited: `analysableLayers`
@@ -1552,10 +1634,11 @@ onMounted(async () => {
         <button type="button" class="blo-act" data-testid="places-filter-clear" @click="onlyPlaces = false">
           Show every county
         </button>
-        <!-- Holding writes the set's whole table, not the rows on screen. -->
-        <span v-if="iface === 'counties' && mayHold" class="state-note-aside">
-          Holding this table as a dataset takes every county, so it is offered with them all showing.
-        </span>
+      </p>
+
+      <p v-if="countyFile === 'failed' && (iface === 'counties' || iface === 'places')" class="state-note error" role="alert" data-testid="county-file-error">
+        The public layers’ numbers did not load, so their columns are blank.
+        <button type="button" class="blo-act" @click="loadCountyFile">Try again</button>
       </p>
 
       <!-- MAP. `v-if` on the pane, never `v-show`: a reader who stays on the
@@ -1606,6 +1689,10 @@ onMounted(async () => {
                 />
               </template>
             </MapPane>
+            <p v-if="clickedCounty" class="map-county" data-testid="map-clicked-county">
+              <strong>{{ clickedCounty.name }}</strong>
+              <PlaceToggle :geo-id="clickedCounty.geoId" :name="clickedCounty.name" testid="map-place-toggle" />
+            </p>
             <!-- P9-2: once a set's layers actually draw (P9-1, P9-1b) the map
                  is two dense national networks and thousands of clustered
                  points with nothing to say what they are. This names them,
@@ -1839,6 +1926,8 @@ onMounted(async () => {
           :controls-for="columnControls"
           :set-status="setStatus"
           :can-hold="mayHold && !placesFilter"
+          :hold-paused="mayHold && placesFilter"
+          :ranked="placesFilter ? places : null"
           @rerun="rerunFromTable"
           @weigh="weighFromTable"
           @rename="renameFromTable"
@@ -1863,15 +1952,32 @@ onMounted(async () => {
           :others="otherSelections"
           :error="placesError"
           :can-edit="mayEditPlaces"
+          :access="placesAccess"
+          :has-map="map.canOpen.value && drawsLayers"
+          :removed="placeRemoved"
           :index="placesIndex"
           :layers="analysableLayers"
           :values-for="analysisValues"
           :columns="joined"
           :change="setPlaces.change"
           :rename="setPlaces.rename"
+          :unmark="setPlaces.unmark"
+          :undo="setPlaces.undo"
           @show-on-map="showCountyOnMap"
+          @go="show"
         />
       </section>
+
+      <!-- What the last press did, on the two tabs whose controls are rows of
+           a table or a map: it stays on screen, however far down the row was.
+           The Marked places tab says it for itself. -->
+      <div
+        v-if="(iface === 'counties' || iface === 'map') && mayEditPlaces && (placeRemoved || placesError)"
+        class="places-said"
+      >
+        <PlaceUndo v-if="placeRemoved" :name="placeRemoved.name" testid="places-removed" @undo="undoUnmark" />
+        <span v-if="placesError" class="places-said-error" role="alert" data-testid="places-error">{{ placesError }}</span>
+      </div>
 
       <!-- P11-6: what the set is made of, each one openable in place.
            Mounted while the tab is on OR a dataset is open, and only SHOWN on
@@ -2008,6 +2114,38 @@ onMounted(async () => {
 
 .state-note a {
   color: inherit;
+}
+
+.map-county {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.places-said {
+  position: sticky;
+  bottom: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 10px auto 0;
+  padding: 6px 12px;
+  font-size: var(--blo-text-meta);
+  background: #ffffff;
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 8px;
+  box-shadow: var(--blo-shadow-panel, 0 8px 24px rgba(17, 17, 17, 0.1));
+}
+
+.places-said-error {
+  color: var(--blo-orange-deep, #e65100);
 }
 
 .gone-links {

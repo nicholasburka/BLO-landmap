@@ -85,7 +85,7 @@ describe('a cold load, signed in', () => {
 
     await answerMe('maria')
     await vi.waitFor(() => expect(notice().exists()).toBe(true))
-    expect(notice().text()).toBe('3 shortlisted counties moved into Places in Memphis')
+    expect(notice().text()).toBe('3 shortlisted counties are now marked in Memphis')
     expect(server.held.memphis).toEqual(['47157', '28033', '28143'])
     expect(shortlist.value).toEqual([])
 
@@ -96,7 +96,7 @@ describe('a cold load, signed in', () => {
     expect(notice().exists()).toBe(false)
     const badge = w.get('[data-testid="shortlist-badge"]')
     expect(badge.text()).toBe('3')
-    expect(badge.attributes('aria-label')).toBe('3 counties in Places in Memphis')
+    expect(badge.attributes('aria-label')).toBe('3 marked places in Memphis')
   })
 
   it('is still up when the page it arrived ahead of finally opens', async () => {
@@ -147,9 +147,62 @@ describe('a cold load, signed in', () => {
 
     await useCurrentSet().choose('memphis')
     await vi.waitFor(() => expect(notice().exists()).toBe(true))
-    expect(notice().text()).toBe('1 shortlisted county moved into Places in Memphis')
+    expect(notice().text()).toBe('1 shortlisted county is now marked in Memphis')
     await w.get('[data-testid="places-moved-dismiss"]').trigger('click')
     expect(notice().exists()).toBe(false)
+  })
+})
+
+describe('a published set, which the whole team can see', () => {
+  const ask = async () => {
+    shortlist.value = ['47157', '28033', '28143']
+    server.status = 'published'
+    await open('/')
+    await answerMe('maria')
+    await vi.waitFor(() => expect(notice().exists()).toBe(true))
+  }
+  const press = async (id: string) => {
+    await w.get(`[data-testid="${id}"]`).trigger('click')
+    await flushPromises()
+  }
+
+  it('is asked about first, and the question outlives a page', async () => {
+    await ask()
+    expect(notice().text()).toBe(
+      'You have 3 shortlisted counties. Mark them in Memphis? Everyone on the team can see this set.',
+    )
+    await router.push('/kb')
+    expect(notice().text()).toContain('Mark them in Memphis?')
+    expect(server.held.memphis).toBeUndefined()
+    expect(shortlist.value).toHaveLength(3)
+
+    await press('places-move')
+    expect(server.held.memphis).toEqual(['47157', '28033', '28143'])
+    expect(shortlist.value).toEqual([])
+    expect(notice().text()).toBe('3 shortlisted counties are now marked in Memphis')
+  })
+
+  it('says why the move failed, and asks again', async () => {
+    await ask()
+    server.failNext = true
+    await press('places-move')
+    expect(w.get('[data-testid="places-moved"] [role="alert"]').text()).toContain('could not be moved to Memphis')
+    expect(shortlist.value).toHaveLength(3)
+    expect(w.find('[data-testid="places-move"]').exists()).toBe(true)
+  })
+
+  it('"Keep" loses nothing and is remembered until the shortlist changes', async () => {
+    await ask()
+    await press('places-keep')
+    expect(notice().text()).toContain('Kept on this device')
+    expect(shortlist.value).toHaveLength(3)
+    await press('places-moved-dismiss')
+    expect(notice().exists()).toBe(false)
+    expect(localStorage.getItem('blo:shortlist-kept')).toBe('47157,28033,28143')
+
+    shortlist.value = ['47157']
+    await flushPromises()
+    expect(notice().text()).toContain('You have 1 shortlisted county. Mark it in Memphis?')
   })
 })
 

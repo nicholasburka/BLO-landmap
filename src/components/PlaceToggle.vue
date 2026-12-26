@@ -1,32 +1,62 @@
 <template>
-  <span v-if="internalUser" class="place-toggle" :class="{ 'place-toggle--compact': compact }">
-    <!-- The keys are stopped as well as the click, because a set's county row
-         is itself pressable and prevents Enter and Space. -->
+  <span v-if="internalUser && (canPress || isIn)" class="place-toggle" :class="{ 'place-toggle--icon': icon }">
+    <!-- A reader who may not change the set still sees what is marked in it. -->
+    <span v-if="!canPress" class="place-toggle-fixed" :data-testid="`${testid}-fixed`" :title="icon ? 'Marked' : undefined">
+      <template v-if="icon"><span aria-hidden="true">✓</span><span class="place-toggle-sr">Marked</span></template>
+      <template v-else>Marked ✓</template>
+    </span>
     <button
+      v-else
+      ref="button"
       type="button"
       class="blo-act place-toggle-btn"
-      :class="{ 'blo-act--write': fills, 'place-toggle-btn--in': isIn }"
+      :class="{ 'place-toggle-btn--in': isIn, 'place-toggle-btn--fresh': fresh }"
       :aria-pressed="isIn"
-      :aria-label="compact ? `${sentence}: ${name || geoId}` : undefined"
-      :title="full ? `A comparison holds at most ${MAX_COMPARE_COUNTIES} counties` : undefined"
+      :aria-label="sentence"
+      :title="tip"
       :disabled="full"
+      :data-place-for="geoId"
       :data-testid="testid"
       @click.stop="toggle"
-      @keydown.enter.stop
-      @keydown.space.stop
-    >{{ text }}</button>
-    <span v-if="error" class="place-toggle-error" role="alert" :data-testid="`${testid}-error`">{{ error }}</span>
+      @mouseleave="fresh = false"
+      @blur="fresh = false"
+    >
+      <span class="place-toggle-rest">{{ words.rest }}</span>
+      <!-- What a press does, shown on the way to pressing it. Both words are
+           always laid out, so the button does not change size under the mouse. -->
+      <span v-if="isIn" class="place-toggle-out">{{ words.out }}</span>
+    </button>
+    <template v-if="!home">
+      <!-- Where it goes, and the way to it once it is there. -->
+      <RouterLink v-if="where" class="place-toggle-where" :to="where.to" :data-testid="`${testid}-where`" @click.stop>
+        in {{ where.name }}
+      </RouterLink>
+      <PlaceUndo
+        v-if="removal"
+        :name="removal.name"
+        :verb="placesSet ? 'Unmarked' : 'Removed'"
+        :testid="`${testid}-removed`"
+        @undo="undo"
+      />
+      <span v-if="error" class="place-toggle-error" role="alert" :data-testid="`${testid}-error`">{{ error }}</span>
+    </template>
   </span>
 </template>
 
 <script setup lang="ts">
 /**
- * "Add to Places in <set>", wherever a county appears (PP-A2).
+ * "Mark this county", wherever a county appears (PP-A2).
  *
  * One control for the county rail, the set's drawer and table, the layer
- * page's county table and the county modal. Where the county goes — the
- * current set, or this device's shortlist — is `@/lib/selections`' business;
- * this only draws the answer and presses it.
+ * page's county table and the county modal. On a set's own page it writes to
+ * the set on screen (`PLACE_HOME`); everywhere else it goes to the current set,
+ * which it names, or to this device's shortlist. That is `@/lib/selections`'
+ * business; this only draws the answer and presses it.
+ *
+ * Unmarking is as quick as marking, with an Undo instead of a question. So
+ * neither is a solid `blo-act--write`: fill is for what costs something to
+ * take back, and in the rail it would read as one more "Add to set" about a
+ * LAYER, when this is about the county.
  *
  * Nothing at all for a reader with no session, as `AddToSetControl` does it:
  * the public map must not grow so much as a wrapper for this.
@@ -37,81 +67,164 @@
  *
  * This ships in the PUBLIC bundle, so it imports nothing of the library's.
  */
-import { computed, ref } from 'vue'
+import { computed, inject, nextTick, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import PlaceUndo from '@/components/PlaceUndo.vue'
 import { useAuth } from '@/composables/useAuth'
 import { MAX_COMPARE_COUNTIES } from '@/lib/compare'
-import { addPlace, isPlaced, placesCount, placesLabel, placesReady, placesSet, removePlace } from '@/lib/selections'
+import {
+  PLACE_HOME,
+  addPlace,
+  isPlaced,
+  placesCount,
+  placesReady,
+  placesSet,
+  removalFrom,
+  removePlace,
+  undoRemovePlace,
+} from '@/lib/selections'
 
 const props = withDefaults(
   defineProps<{
     geoId: string
-    /** The county's name: a table's buttons are told apart by it. */
+    /** The county's name, for a screen reader and for the Undo. */
     name?: string
-    /** For a table row: a word, under a column header that says which set. */
+    /** For a table row under a "Marked" header: "Mark" alone. */
     compact?: boolean
+    /** For a table with no width to give: a tick or a plus. */
+    icon?: boolean
     testid?: string
   }>(),
-  { name: '', compact: false, testid: 'place-toggle' },
+  { name: '', compact: false, icon: false, testid: 'place-toggle' },
 )
 
 const { internalUser } = useAuth()
+const home = inject(PLACE_HOME, null)
 
-const isIn = computed(() => isPlaced(props.geoId))
+const isIn = computed(() => (home ? home.has(props.geoId) : isPlaced(props.geoId)))
+const canPress = computed(() => !home || home.canEdit)
+
+/** Is this the device's shortlist? Not until that is known. */
+const toShortlist = computed(() => !home && placesReady.value && !placesSet.value)
 
 /** Only the shortlist has a cap worth stopping at; a set holds a thousand. */
-const full = computed(
-  () => placesReady.value && !placesSet.value && !isIn.value && placesCount.value >= MAX_COMPARE_COUNTIES,
-)
+const full = computed(() => toShortlist.value && !isIn.value && placesCount.value >= MAX_COMPARE_COUNTIES)
 
-/** Which list it is, in full — or without naming one while that is unknown. */
+const words = computed(() => {
+  if (props.icon) return { rest: isIn.value ? '✓' : '+', out: '×' }
+  if (toShortlist.value) {
+    if (full.value) return { rest: 'Shortlist full', out: '' }
+    return { rest: isIn.value ? 'On shortlist' : 'Add to shortlist', out: 'Take off shortlist' }
+  }
+  if (isIn.value) return { rest: 'Marked ✓', out: 'Unmark' }
+  return { rest: props.compact ? 'Mark' : 'Mark this county', out: '' }
+})
+
+/** The whole of it, for a screen reader that hears one button at a time. */
 const sentence = computed(() => {
-  if (!placesReady.value) return isIn.value ? 'Added' : 'Add'
-  return full.value ? 'Shortlist full' : placesLabel(isIn.value)
+  const county = props.name || 'this county'
+  if (toShortlist.value) {
+    if (full.value) return `Shortlist full: ${county}`
+    return isIn.value ? `On shortlist: ${county}. Press to take off` : `Add to shortlist: ${county}`
+  }
+  const inSet = !home && placesSet.value ? ` in ${placesSet.value.name}` : ''
+  return isIn.value ? `Marked${inSet}: ${county}. Press to unmark` : `Mark ${county}${inSet}`
 })
 
-const text = computed(() => {
-  if (!props.compact || !placesSet.value) return sentence.value
-  return isIn.value ? 'In ✓' : 'Add'
+const tip = computed(() => {
+  if (full.value) return `A comparison holds at most ${MAX_COMPARE_COUNTIES} counties`
+  return props.icon || props.compact ? sentence.value : undefined
 })
 
-/** Fill means consequence (P9-13): adding to a set is stored for its readers,
- *  the shortlist is this browser's. Not in a table, where it would be a solid
- *  green column. */
-const fills = computed(() => !props.compact && !isIn.value && !!placesSet.value)
+const where = computed(() => {
+  const set = placesSet.value
+  if (home || props.compact || !set) return null
+  return { name: set.name, to: `/sets/${encodeURIComponent(set.slug)}?tab=places` }
+})
+
+const removal = computed(() => (home || isIn.value ? null : removalFrom(placesSet.value?.slug ?? null, props.geoId)))
+
+/** Just marked, with the mouse still on it: say "Marked", not "Unmark", until
+ *  the reader has gone away and come back. */
+const fresh = ref(false)
 
 /** Kept with the county it was about: the rail outlives the one it shows. */
 const failed = ref<{ geoId: string; error: string } | null>(null)
 const error = computed(() => (failed.value?.geoId === props.geoId ? failed.value.error : ''))
 
 async function toggle(): Promise<void> {
+  const { geoId, name } = props
+  failed.value = null
+  fresh.value = !isIn.value
+  if (home) {
+    await (isIn.value ? home.unmark(geoId, name) : home.mark(geoId))
+    return
+  }
+  const result = await (isIn.value ? removePlace(geoId, name) : addPlace(geoId))
+  if (!result.ok) failed.value = { geoId, error: result.error ?? 'That could not be saved.' }
+}
+
+const button = ref<HTMLButtonElement | null>(null)
+
+async function undo(): Promise<void> {
   const geoId = props.geoId
   failed.value = null
-  const result = await (isIn.value ? removePlace(geoId) : addPlace(geoId))
+  const result = await undoRemovePlace(geoId)
   if (!result.ok) failed.value = { geoId, error: result.error ?? 'That could not be saved.' }
+  // The Undo that was pressed is gone.
+  await nextTick()
+  if (document.activeElement === document.body) button.value?.focus({ preventScroll: true })
 }
 </script>
 
 <style scoped>
 .place-toggle {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 4px 8px;
   min-width: 0;
 }
 
 .place-toggle-btn {
-  max-width: 100%;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.place-toggle--compact .place-toggle-btn {
+  display: inline-grid;
+  justify-items: center;
+  align-items: center;
   white-space: nowrap;
 }
 
+/* Marked is a state, so it is tinted; the outline alone is an offer. */
 .place-toggle-btn--in {
-  color: var(--blo-stone, #6b6560);
+  background: var(--blo-green-soft, rgba(55, 179, 74, 0.12));
+  border-color: var(--blo-green-deep, #1f7a2e);
+}
+
+.place-toggle-rest,
+.place-toggle-out {
+  grid-area: 1 / 1;
+}
+
+.place-toggle-out {
+  visibility: hidden;
+}
+
+.place-toggle-btn--in:focus-visible:not(.place-toggle-btn--fresh) .place-toggle-rest {
+  visibility: hidden;
+}
+
+.place-toggle-btn--in:focus-visible:not(.place-toggle-btn--fresh) .place-toggle-out {
+  visibility: visible;
+}
+
+/* A finger leaves :hover behind it, and would read "Unmark" after marking. */
+@media (hover: hover) {
+  .place-toggle-btn--in:hover:not(.place-toggle-btn--fresh) .place-toggle-rest {
+    visibility: hidden;
+  }
+
+  .place-toggle-btn--in:hover:not(.place-toggle-btn--fresh) .place-toggle-out {
+    visibility: visible;
+  }
 }
 
 .place-toggle-btn:focus-visible {
@@ -119,10 +232,44 @@ async function toggle(): Promise<void> {
   outline-offset: 2px;
 }
 
+.place-toggle--icon .place-toggle-btn,
+.place-toggle--icon .place-toggle-fixed {
+  min-width: 26px;
+  padding: 2px 4px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.place-toggle-fixed {
+  font-size: var(--blo-text-meta);
+  color: var(--blo-stone, #6b6560);
+}
+
+.place-toggle-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.place-toggle-where {
+  min-width: 0;
+  font-size: var(--blo-text-meta);
+  color: var(--blo-stone, #6b6560);
+  overflow-wrap: anywhere;
+}
+
 .place-toggle-error {
   max-width: 18rem;
   font-size: var(--blo-text-meta);
   white-space: normal;
   color: var(--blo-orange-deep, #e65100);
+}
+
+@media (max-width: 640px) {
+  .place-toggle--icon .place-toggle-btn {
+    min-width: 44px;
+  }
 }
 </style>

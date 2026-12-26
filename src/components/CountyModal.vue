@@ -49,7 +49,7 @@
            where a shortlist starts. Internal users only — for everyone else
            this row does not exist and the public modal is unchanged. -->
       <div v-if="canShortlist" class="shortlist-row">
-        <PlaceToggle :geo-id="countyId" testid="modal-shortlist" />
+        <PlaceToggle :geo-id="countyId" :name="placeCounty" testid="modal-shortlist" />
         <!-- P5-58: the same county, checked against every data source. -->
         <LeaveForPlaceReport v-slot="{ ask }" :to="placeReportLink" :county="placeCounty">
           <RouterLink
@@ -62,7 +62,7 @@
           </RouterLink>
         </LeaveForPlaceReport>
         <RouterLink v-if="placesCount > 0" class="shortlist-link" to="/compare" data-testid="modal-compare-link">
-          Compare {{ compareCount }} →
+          {{ compareLine }}
         </RouterLink>
       </div>
 
@@ -212,7 +212,7 @@ import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
 import { getStateNameFromFips, stateCodeForFips } from '@/config/stateFips'
 import PlaceToggle from '@/components/PlaceToggle.vue'
 import { MAX_COMPARE_COUNTIES } from '@/lib/compare'
-import { placesCount } from '@/lib/selections'
+import { placesCount, placesSet } from '@/lib/selections'
 import { useAuth } from '@/composables/useAuth'
 import type {
   CountyDiversityData,
@@ -342,11 +342,13 @@ onMounted(async () => {
 // visitor, so the public map stays exactly as it was.
 const { internalUser } = useAuth()
 const canShortlist = computed(() => !!internalUser.value)
-/** A set holds more places than a comparison draws, so the link says so. */
-const compareCount = computed(() => {
+/** What the comparison will open on, which is not this county unless it is
+ *  marked. A set holds more places than a comparison draws, so it says so. */
+const compareLine = computed(() => {
   const n = placesCount.value
-  if (n > MAX_COMPARE_COUNTIES) return `${MAX_COMPARE_COUNTIES} of ${n.toLocaleString()} counties`
-  return n === 1 ? '1 county' : `${n} counties`
+  const what = placesSet.value ? (n === 1 ? 'marked place' : 'marked places') : n === 1 ? 'county' : 'counties'
+  if (n > MAX_COMPARE_COUNTIES) return `Compare ${MAX_COMPARE_COUNTIES} of ${n.toLocaleString()} ${what} →`
+  return `Compare ${n} ${what} →`
 })
 
 /**

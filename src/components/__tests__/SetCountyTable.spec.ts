@@ -199,9 +199,46 @@ describe('a row opens its county (DP-A4)', () => {
   it('opens from the keyboard too — a clickable row owes that', async () => {
     const w = await mountTable()
     const shelby = w.findAll('[data-testid="county-row"]').find(r => r.text().includes('Shelby'))!
-    expect(shelby.attributes('tabindex')).toBe('0')
-    await shelby.trigger('keydown', { key: 'Enter' })
+    // The name is a real button; the row is only a bigger target for a mouse.
+    expect(shelby.attributes('role')).toBeUndefined()
+    expect(shelby.attributes('tabindex')).toBeUndefined()
+    const name = shelby.get('button[data-testid="county-open"]')
+    expect(name.text()).toBe('Shelby County, TN')
+    expect(name.attributes('aria-expanded')).toBe('false')
+    await name.trigger('click')
+    expect(name.attributes('aria-expanded')).toBe('true')
     expect(w.findComponent(SetCountyDrawer).exists()).toBe(true)
+  })
+})
+
+describe('only the marked places (PP-A4)', () => {
+  const RANKED = ['28033', '13121', '47157']
+  const order = (w: VueWrapper) => rowTexts(w).map(text => text.match(/DeSoto|Fulton|Shelby/)![0])
+
+  it('opens in rank order, sorts by anything, and says the way back', async () => {
+    const w = await mountTable({ ranked: RANKED })
+    expect(order(w)).toEqual(['DeSoto', 'Fulton', 'Shelby'])
+    expect(w.findAll('[data-testid="county-rank"]').map(c => c.text())).toEqual(['1', '2', '3'])
+    expect(w.get('[data-testid="counties-line"]').text()).toContain('by rank')
+    expect(w.find('[data-testid="counties-rank-order"]').exists()).toBe(false)
+
+    await w.get('[data-testid="county-sort-flood-risk"]').trigger('click')
+    expect(order(w)).toEqual(['Shelby', 'DeSoto', 'Fulton'])
+    // Still their rank, whatever the table is sorted by.
+    expect(w.findAll('[data-testid="county-rank"]').map(c => c.text())).toEqual(['3', '1', '2'])
+    await w.get('[data-testid="counties-rank-order"]').trigger('click')
+    expect(order(w)).toEqual(['DeSoto', 'Fulton', 'Shelby'])
+
+    await w.setProps({ ranked: null })
+    expect(w.find('[data-testid="county-rank"]').exists()).toBe(false)
+    expect(order(w)).toEqual(['DeSoto', 'Fulton', 'Shelby'])
+    expect(w.get('[data-testid="counties-line"]').text()).toContain('county name')
+  })
+
+  it('says where Hold as dataset went', async () => {
+    const w = await mountTable({ ranked: RANKED, canHold: false, holdPaused: true, setStatus: 'published' })
+    expect(w.find('[data-testid="counties-hold"]').exists()).toBe(false)
+    expect(w.get('[data-testid="counties-hold-why"]').text()).toMatch(/^Hold as dataset saves every county, so it is off/)
   })
 })
 

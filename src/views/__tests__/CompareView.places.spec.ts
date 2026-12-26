@@ -63,7 +63,7 @@ describe('bare /compare', () => {
     server.held.memphis = FORTY
     const w = await open()
     await vi.waitFor(() => expect(chips(w)).toEqual(FORTY.slice(0, 12)))
-    expect(firstOf(w).text()).toBe('Comparing the first 12 of 40 counties in Places in Memphis.')
+    expect(firstOf(w).text()).toBe('Comparing the first 12 of 40 marked places in Memphis.')
 
     // Choosing a layer makes it a link like any other, and it is still true.
     await w.get('[data-testid="layer-option"] input').setValue(true)
@@ -74,6 +74,25 @@ describe('bare /compare', () => {
     await flushPromises()
     expect(firstOf(w).exists()).toBe(false)
     expect(server.held.memphis).toEqual(FORTY)
+  })
+
+  it('takes the set’s layers too, those with a number per county, and names what it compares', async () => {
+    server.held.memphis = ['47157', '28033']
+    server.layers = ['pct_Black', 'internal-some-points', 'median_home_value']
+    const w = await open()
+    await vi.waitFor(() => expect(w.findAll('[data-testid="direction-cue"]')).toHaveLength(2))
+    expect(w.get('[data-testid="compare-heading"]').text()).toBe('Comparing 2 counties across 2 layers')
+    expect(w.get('[data-testid="compare-lede"]').text()).toContain('Comparing the marked places in Memphis.')
+    expect(w.text()).not.toContain('shortlist')
+
+    // One layer out, and the rest is a link like any other.
+    await w.get('[data-testid="layer-option"] input:checked').setValue(false)
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({ counties: '47157,28033' })
+    expect(w.findAll('[data-testid="direction-cue"]')).toHaveLength(1)
+    await w.get('[data-testid="layer-option"] input:checked').setValue(false)
+    await flushPromises()
+    expect(w.findAll('[data-testid="layer-option"] input:checked')).toHaveLength(0)
   })
 
   it('stays empty once the reader has taken the last county out', async () => {

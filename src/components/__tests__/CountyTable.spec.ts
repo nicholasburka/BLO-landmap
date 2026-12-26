@@ -168,7 +168,7 @@ describe('CountyTable — add to shortlist (P5-55)', () => {
     expect(button.text()).toBe('Add to shortlist')
     await button.trigger('click')
     expect(shortlist.value).toEqual(['48001'])
-    expect(w.findAll('[data-testid="county-shortlist"]')[0].text()).toBe('On shortlist')
+    expect(w.findAll('[data-testid="county-shortlist"]')[0].text()).toContain('On shortlist')
     // PP-A2: and pressing it again takes the county back off.
     await w.findAll('[data-testid="county-shortlist"]')[0].trigger('click')
     expect(shortlist.value).toEqual([])

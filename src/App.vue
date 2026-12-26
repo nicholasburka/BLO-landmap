@@ -13,7 +13,7 @@ const InternalHeaderTools = defineAsyncComponent(() => import('./components/Inte
 const InternalMobileStyles = defineAsyncComponent(() => import('./components/InternalMobileStyles.vue'))
 import { recordFirstRunVisit } from './lib/firstRun'
 import { useAuth } from './composables/useAuth'
-import { adoptScratch, loadPlaces, placesSet } from './lib/selections'
+import { adoptScratch, keepScratch, loadPlaces, placesSet, scratchToMove } from './lib/selections'
 
 // Internal-session entry point (phase 5): "Log in" for visitors, the
 // username (→ /account) once authenticated. Logged out, this link is the
@@ -130,32 +130,54 @@ router.beforeEach(() => {
 })
 
 // PP-A3: where the reader's places go is session state, so it is loaded here,
-// once, for the badge and every "Add to Places" control. `loadPlaces` waits
+// once, for the badge and every "Mark" control. `loadPlaces` waits
 // for `/api/me` itself, and asks nothing for a logged-out visitor.
 onMounted(() => void loadPlaces())
 
 // The shortlist this browser kept moves into the current set as soon as there
-// is one: at boot, or when a set is chosen or started. `placesSet` is null
+// is one: at boot, or when a set is chosen or started. Into a DRAFT, that is:
+// a published set is the team's, so the shell asks first (`scratchToMove`) and
+// keeps asking until it is answered. `placesSet` is null
 // until the session has settled and the set is known, so this cannot run
 // early. Said once, in the shell, because the set may have been chosen on any
 // page. A move that fails says nothing: the shortlist is still there, and the
 // next load tries again.
 const movedNotice = ref('')
 watch(
-  () => placesSet.value?.slug,
-  async slug => {
-    if (!slug) {
-      movedNotice.value = ''
-      return
-    }
-    const { moved, setName } = await adoptScratch()
-    // Not to whoever logs in next.
-    if (moved > 0 && placesSet.value) {
-      movedNotice.value = `${moved} shortlisted ${moved === 1 ? 'county' : 'counties'} moved into Places in ${setName}`
-    }
+  () => (placesSet.value ? `${placesSet.value.slug} ${placesSet.value.draft}` : ''),
+  async set => {
+    if (!set) movedNotice.value = ''
+    else if (placesSet.value?.draft) await moveShortlist()
   },
   { immediate: true },
 )
+
+async function moveShortlist(): Promise<string | undefined> {
+  const { moved, setName, error } = await adoptScratch()
+  // Not to whoever logs in next.
+  if (moved > 0 && placesSet.value) {
+    movedNotice.value = `${counties(moved)} ${moved === 1 ? 'is' : 'are'} now marked in ${setName}`
+  }
+  return error
+}
+
+const counties = (n: number) => `${n} shortlisted ${n === 1 ? 'county' : 'counties'}`
+
+const moving = ref(false)
+const moveError = ref('')
+
+async function moveAsked(): Promise<void> {
+  moving.value = true
+  moveError.value = ''
+  moveError.value = (await moveShortlist()) ?? ''
+  moving.value = false
+}
+
+function keepAsked(): void {
+  keepScratch()
+  moveError.value = ''
+  movedNotice.value = 'Kept on this device. Compare still offers them.'
+}
 </script>
 
 <template>
@@ -207,10 +229,26 @@ watch(
       <KbNav />
     </div>
 
-    <p v-if="movedNotice" ref="noticeEl" class="app-notice" data-testid="places-moved">
-      <span role="status">{{ movedNotice }}</span>
-      <button type="button" class="blo-act" data-testid="places-moved-dismiss" @click="movedNotice = ''">Dismiss</button>
-    </p>
+    <div v-if="scratchToMove || movedNotice" ref="noticeEl" class="app-notice" data-testid="places-moved">
+      <template v-if="scratchToMove">
+        <span role="status">
+          You have {{ counties(scratchToMove.count) }}. Mark
+          {{ scratchToMove.count === 1 ? 'it' : 'them' }} in {{ scratchToMove.setName }}? Everyone on the team can see
+          this set.
+        </span>
+        <button type="button" class="blo-act blo-act--write" :disabled="moving" data-testid="places-move" @click="moveAsked">
+          {{ moving ? 'Marking…' : scratchToMove.count === 1 ? 'Mark it' : 'Mark them' }}
+        </button>
+        <button type="button" class="blo-act" :disabled="moving" data-testid="places-keep" @click="keepAsked">
+          Keep on this device
+        </button>
+        <span v-if="moveError" class="app-notice-error" role="alert">{{ moveError }}</span>
+      </template>
+      <template v-else>
+        <span role="status">{{ movedNotice }}</span>
+        <button type="button" class="blo-act" data-testid="places-moved-dismiss" @click="movedNotice = ''">Dismiss</button>
+      </template>
+    </div>
 
     <main>
       <!-- P5-86: no fallback. While a lazy route's chunk is in flight
@@ -301,6 +339,10 @@ nav {
   color: var(--blo-ink);
   background-color: var(--blo-cream);
   border-bottom: 1px solid var(--blo-cream-divider);
+}
+
+.app-notice-error {
+  color: var(--blo-orange-deep);
 }
 
 main {
