@@ -131,3 +131,23 @@ describe('CountyModal — place report (P5-58)', () => {
     expect(w.emitted('close')).toBeUndefined()
   })
 })
+
+describe('CountyModal — a visitor and the team’s pages', () => {
+  const STAT = [{ layerId: 'pct_Black', name: 'Percent Black', value: '54%', sourceHref: '/layers/pct_Black', sourceLabel: 'US Census Bureau' }]
+
+  it('names the publisher to a visitor without linking to a page behind the login', async () => {
+    internalUser.value = null
+    const w = await mountModal('47157', { activeStats: STAT })
+    expect(w.get('[data-testid="modal-source-plain"]').text()).toBe('US Census Bureau')
+    expect(w.html()).not.toContain('/layers/pct_Black')
+    w.unmount()
+  })
+
+  it('links it for someone on the team', async () => {
+    internalUser.value = { username: 'maria', role: 'internal' }
+    const w = await mountModal('47157', { activeStats: STAT })
+    expect(w.find('[data-testid="modal-source-plain"]').exists()).toBe(false)
+    expect(w.html()).toContain('/layers/pct_Black')
+    w.unmount()
+  })
+})

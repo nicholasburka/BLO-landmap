@@ -594,6 +594,7 @@ describe('Map — the county detail panel (DP-A9.3)', () => {
  */
 describe('Map — the rail\'s place report keeps the score (DP-D4)', () => {
   it('carries this map\'s own URL as the way back, score and all', async () => {
+    ;(await authRef()).value = { username: 'maria', role: 'internal' }
     const { wrapper } = await mountMap()
     vmOf(wrapper).toolContext.applyQueryState({
       layers: [
@@ -628,6 +629,15 @@ describe('Map — the rail\'s place report keeps the score (DP-D4)', () => {
         { layerId: 'median_home_value', weight: 2, direction: 'lower_better' },
       ],
     })
+    wrapper.unmount()
+  })
+
+  it('offers a visitor no place report at all: it is the team\'s page', async () => {
+    ;(await authRef()).value = null
+    const { wrapper } = await mountMap()
+    vmOf(wrapper).inspectCounty('13121')
+    await settle()
+    expect(vmOf(wrapper).railPlaceHref).toBe('')
     wrapper.unmount()
   })
 
