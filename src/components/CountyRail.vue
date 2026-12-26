@@ -215,6 +215,13 @@
             title="Clears the filters, the conversation and the listings"
           >start over</button>
         </p>
+        <p
+          v-else-if="landSearch.failed && !landSearch.loading"
+          class="rail-land-empty"
+          data-testid="rail-land-failed"
+        >
+          Land listings are not available right now. Try again later.
+        </p>
         <p v-else-if="landSearch.attempted && !landSearch.loading" class="rail-land-empty">
           No listings nearby — try another county.
         </p>
@@ -515,6 +522,9 @@ const props = defineProps<{
     loading: boolean
     /** True after the user has run at least one search this session. */
     attempted: boolean
+    /** The search could not be run (service down or not configured): say
+     *  so, and do not call it "no listings". */
+    failed?: boolean
     /** Disable button (e.g. no county selected, no API key). */
     disabled?: boolean
     resultCount: number

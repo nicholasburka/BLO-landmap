@@ -15,6 +15,9 @@ export function usePropertyListings(mapRef: Ref<mapboxgl.Map | null>, geocoderRe
   const listingMarkers = ref([]) as Ref<mapboxgl.Marker[]>
   const listingsPanelExpanded = ref(true)
   const isSearchResultsLoading = ref(false)
+  /** The last search could not be run at all — the service is down or not
+   *  configured — which is not the same as a search that found nothing. */
+  const listingsFailed = ref(false)
   const currentGeocoderResult = ref<any>(null)
   /** ID of the listing whose card is "selected" in the rail. Set by either
    *  a marker click on the map or a card click in the rail. Drives the
@@ -148,6 +151,7 @@ export function usePropertyListings(mapRef: Ref<mapboxgl.Map | null>, geocoderRe
 
   const searchListings = async () => {
     isSearchResultsLoading.value = true
+    listingsFailed.value = false
     // Clear existing markers
     listingMarkers.value.forEach((marker) => marker.remove())
     listingMarkers.value = []
@@ -231,6 +235,7 @@ export function usePropertyListings(mapRef: Ref<mapboxgl.Map | null>, geocoderRe
       // Reapply any pending selected/hovered state to the new markers
       refreshMarkerStyles()
     } catch (error) {
+      listingsFailed.value = true
       console.error('Error fetching listings:', error)
     } finally {
       isSearchResultsLoading.value = false
@@ -263,6 +268,7 @@ export function usePropertyListings(mapRef: Ref<mapboxgl.Map | null>, geocoderRe
   return {
     // State
     listings,
+    listingsFailed,
     listingMarkers,
     listingsPanelExpanded,
     isSearchResultsLoading,
