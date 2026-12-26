@@ -180,7 +180,7 @@
             {{ stat.tooltip }}
             <!-- DP-A9.4: and the way to the dataset itself. -->
             <RouterLink
-              v-if="stat.sourceHref"
+              v-if="stat.sourceHref && internalUser"
               class="rail-stat-source"
               data-testid="rail-stat-source"
               :to="stat.sourceHref"
@@ -554,10 +554,14 @@ import { computed, ref, watch, nextTick } from 'vue'
 // DP-A9.4: imported rather than relied on as a global, like `CountyModal`
 // does — a spec mounts this rail without the router plugin.
 import { RouterLink } from 'vue-router'
+import { useAuth } from '@/composables/useAuth'
 import AddToSetControl from '@/components/AddToSetControl.vue'
 import LeaveForPlaceReport from '@/components/LeaveForPlaceReport.vue'
 import PlaceToggle from '@/components/PlaceToggle.vue'
 import { stateCodeFor } from '@/config/stateFips'
+
+/** A visitor sees who published a number; the dataset's page is the team's. */
+const { internalUser } = useAuth()
 
 /** RF-3: "Fulton County, GA", for the question the place report asks first.
  *  The public map hands the state over on its own line; a pane's county name

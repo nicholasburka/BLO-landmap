@@ -1,5 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
+
+/** Who is reading. Null is a visitor to the public map. */
+const internalUser = ref<{ username: string; role: string } | null>(null)
+vi.mock('@/composables/useAuth', () => ({
+  useAuth: () => ({ internalUser, internalAuthSettled: ref(true), internalAuthReady: Promise.resolve() }),
+  registerLogoutHook: () => {},
+}))
 import CountyRail from '../CountyRail.vue'
 import LeaveForPlaceReport from '../LeaveForPlaceReport.vue'
 import { readStyles, mediaBlock, ruleFor } from '@/testing/sfcStyles'
@@ -279,7 +287,18 @@ describe('CountyRail — where a number came from (DP-A9.4)', () => {
     w.unmount()
   })
 
+  it('gives a visitor the source in words and no link to a team page', async () => {
+    internalUser.value = null
+    const w = mountWithStats()
+    await w.findAll('.rail-stat-info')[0].trigger('click')
+    expect(w.get('.rail-stat-tooltip').text()).toContain('US Census Bureau (2023)')
+    expect(w.find('[data-testid="rail-stat-source"]').exists()).toBe(false)
+    expect(w.html()).not.toContain('/layers/pct_Black')
+    w.unmount()
+  })
+
   it('links a public measure to its own page and a held dataset to its entry', async () => {
+    internalUser.value = { username: 'maria', role: 'internal' }
     const w = mountWithStats()
     const info = w.findAll('.rail-stat-info')
 

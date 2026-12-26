@@ -91,11 +91,14 @@
             <td class="label">{{ stat.name }}:</td>
             <td class="value">
               {{ stat.value }}
+              <!-- The dataset's page is the team's. A visitor is told who
+                   published the number, without a link to a login page. -->
               <RouterLink
-                v-if="stat.sourceHref"
+                v-if="stat.sourceHref && internalUser"
                 class="active-source"
                 :to="stat.sourceHref"
               >{{ stat.sourceLabel || 'About this data' }} →</RouterLink>
+              <span v-else-if="stat.sourceLabel" class="active-source active-source--plain" data-testid="modal-source-plain">{{ stat.sourceLabel }}</span>
             </td>
           </tr>
         </table>
@@ -641,6 +644,12 @@ const getBlackProgressIndexDiff = computed(() => {
   text-decoration: none;
   white-space: nowrap;
 }
+.active-source--plain {
+  text-decoration: none;
+  cursor: default;
+  color: var(--blo-ink-muted, #5c5c5c);
+}
+
 .active-source:hover,
 .active-source:focus-visible {
   text-decoration: underline;

@@ -1666,6 +1666,9 @@ const { internalUser } = useAuth();
  * duplicated into a second parameter; the way back IS the score.
  */
 const railPlaceHref = computed(() => {
+  // The place report is the team's page: a visitor is not offered a link
+  // that ends at a login screen.
+  if (!internalUser.value) return "";
   const geoId = currentCounty.value?.id;
   if (!geoId) return "";
   const params = new URLSearchParams({
