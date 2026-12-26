@@ -6,7 +6,7 @@
        in" flash with different words. -->
   <!-- `made` keeps the line up: a reader who saves an index and then switches
        a layer off has still saved it, and the sentence with "Open set" and
-       "Draw it" in it is the only place the saving is reported. -->
+       "Show on map" in it is the only place the saving is reported. -->
   <div v-if="internalUser && ready && (hasIndex || made)" class="save-as-index">
     <p v-if="made" class="save-as-index-done blo-type-meta" data-testid="save-as-index-done">
       Saved as {{ made.label }} on {{ made.setName }}
@@ -19,7 +19,7 @@
         data-testid="save-as-index-draw"
         :disabled="drawing"
         @click="draw"
-      >{{ drawing ? 'Drawing…' : 'Draw it' }}</button>
+      >{{ drawing ? 'Drawing…' : 'Show on map' }}</button>
     </p>
 
     <form v-else-if="formOpen" class="save-as-index-form" data-testid="save-as-index-form" @submit.prevent="save">
@@ -64,7 +64,7 @@
     <button
       v-else
       type="button"
-      class="blo-act blo-act--write"
+      class="blo-act"
       data-testid="save-as-index"
       @click="reveal"
     >{{ current ? `Save as an index on ${current.name}` : 'Start a set from this map' }}</button>
@@ -88,7 +88,7 @@
  * same OBJECT: a stored column on the current set, with an
  * `infrastructure-access-index` style id, drawn as `internal-<set>~<column>`.
  * Not a new kind of saved thing — the library already has too many — which is
- * why "Draw it" selects the column's own layer rather than leaving the map
+ * why "Show on map" selects the column's own layer rather than leaving the map
  * exactly as it was and calling that success.
  *
  * ## Where it appears, and when
@@ -216,7 +216,7 @@ function cancel(): void {
  * name: a set is a question ("Infrastructure access"), an index is one answer
  * in it, and giving both the same words makes the set page read as if it held
  * one thing. `drawnLayerIdsOf` and `framingOf` are the same two readers
- * "Save as draft" uses, so a set started here holds exactly what a set saved
+ * "Save as a private set" uses, so a set started here holds exactly what a set saved
  * there would.
  */
 async function setForIndex(): Promise<{ slug: string; name: string }> {

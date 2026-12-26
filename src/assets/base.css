@@ -270,15 +270,18 @@ a.blo-type-action:hover {
             work. Needs no class: a link already looks like one.
      Show   `.blo-act` alone. Changes what is on this screen. Free,
             reversible, nobody else sees it.
-     Write  `.blo-act .blo-act--write`. Changes something stored, for
-            everybody, and usually costs something to undo.
+     Write  `.blo-act`, with words that say what it saves and for whom
+            ("Save as a dataset for the team"). Changes something stored.
+
+   Those are three kinds of thing a press can do. Which one is LOUD is a
+   separate question with a separate answer: see `--write` below.
 
    A tab is the one allowed exception: it is a button that changes the URL,
    and it already reads as a tab rather than as either of these.
 
    A Go may take `.blo-act` when it is the POINT of the card it sits in
    ("Open this view", "Show on map") and needs a press-sized target rather
-   than a word in a sentence. It stays bordered — see `--write` below. */
+   than a word in a sentence. */
 .blo-act {
   font: inherit;
   font-size: 12px;
@@ -316,14 +319,17 @@ a.blo-act:hover {
   border-radius: 6px;
 }
 
-/* Solid, because it is the one that leaves a mark.
+/* THE FILL RULE (2026-12-26):
 
-   FILL MEANS CONSEQUENCE, and nothing else may use it. The measured state
-   before this rule: "Open the place report" and "Browse the tables we hold"
-   were solid black at 13px/600 — and they only navigate — while "Save as an
-   index" and "Run again", which write to the shared library and recompute on
-   the server, were a third of that weight. The two heaviest controls in the
-   product were the two you could press all day with no effect. */
+     Filled is the main job on this screen, at most one per screen or open
+     form. Repeated row buttons are never filled. Taking something away is
+     filled only at its confirm step. What a button saves, and for whom, is
+     said in its words.
+
+   It replaces "fill means consequence", which made Unpublish the loudest
+   thing on a set and put a filled Add on every card: readers take a filled
+   button to mean "do this here", not "careful, this saves". The class keeps
+   the name `--write` from then; read it as "main". An Undo is never filled. */
 .blo-act--write {
   color: #ffffff;
   background: var(--blo-green-deep, #1f7a2e);

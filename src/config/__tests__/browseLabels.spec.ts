@@ -26,7 +26,7 @@ describe('the browsers’ words', () => {
       topic: 'Topic',
       type: 'Type',
       geography: 'Geography',
-      workingSet: 'Working set',
+      workingSet: 'Set',
       purpose: 'Purpose',
       kind: 'Kind',
       covers: 'Data from',

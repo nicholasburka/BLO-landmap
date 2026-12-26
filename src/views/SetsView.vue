@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * `/sets` — every working set, from the nav (DP-B6, nav half).
+ * `/sets` — every set, from the nav (DP-B6, nav half).
  *
  * `/sets/:slug` has been a set's own page since P11-2, and `/sets` was a 404:
  * the one object the whole data plane is built on had no index. Sets were
@@ -20,11 +20,13 @@
  * the caller's OWN drafts and the filter says so out loud rather than
  * pretending it is showing the team's.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import ExploreMapPane from '@/components/ExploreMapPane.vue'
 import YourWork from '@/components/YourWork.vue'
 import { friendlyError } from '@/lib/errors'
 import { relativeTime } from '@/lib/kb'
+import { loadPlaces, placesCount, placesReady, placesSet } from '@/lib/selections'
 import {
   fetchWorkingSetRows,
   holdsWithIndexes,
@@ -76,6 +78,42 @@ async function load(): Promise<void> {
 }
 
 watch(filter, load, { immediate: true })
+
+// --- New set ---------------------------------------------------------------
+
+/** Open in place: what a reader switches on is the thing worth keeping. */
+const exploring = ref(false)
+const yourWork = ref<InstanceType<typeof YourWork> | null>(null)
+
+/** A set may have been saved from it, and this page lists sets. */
+function closeExplore(): void {
+  exploring.value = false
+  void yourWork.value?.refresh()
+}
+
+// --- Marked places -----------------------------------------------------------
+
+onMounted(() => void loadPlaces())
+
+const marked = computed(() => {
+  const n = placesCount.value
+  if (!placesReady.value || !n) return null
+  const set = placesSet.value
+  if (set) {
+    return {
+      before: `You are working in ${set.name}, which has`,
+      link: `${n.toLocaleString()} marked ${n === 1 ? 'place' : 'places'}`,
+      to: `${setWorkspaceHref(set.slug)}?tab=places`,
+      after: '.',
+    }
+  }
+  return {
+    before: 'Not working in a set.',
+    link: `${n} ${n === 1 ? 'county' : 'counties'} on your shortlist`,
+    to: '/compare',
+    after: ', kept in this browser only.',
+  }
+})
 </script>
 
 <template>
@@ -84,13 +122,31 @@ watch(filter, load, { immediate: true })
       <header class="sets-header">
         <h1>Sets</h1>
         <p class="blo-type-body blo-type-body--measure lede">
-          A working set is what an analysis runs against: the datasets, the layers they draw, and the indexes written
-          onto them. Everything you make starts as a draft only you can see.
+          A set is a collection you build for one question: the datasets that bear on it, how they look on the map, and
+          any index you make from them. New sets are private until you publish them.
+        </p>
+        <p class="sets-new">
+          <button
+            type="button"
+            class="blo-act blo-act--lg"
+            :class="{ 'blo-act--write': !exploring }"
+            :aria-expanded="exploring"
+            data-testid="sets-new"
+            @click="exploring ? closeExplore() : (exploring = true)"
+          >{{ exploring ? 'Close the map' : 'New set' }}</button>
+          <!-- Where the marked places are, and how many: the count belongs to
+               the set, or to this browser when none is chosen. -->
+          <span v-if="marked" class="blo-type-meta" data-testid="sets-marked">
+            {{ marked.before }}
+            <RouterLink class="blo-type-action" :to="marked.to">{{ marked.link }}</RouterLink>{{ marked.after }}
+          </span>
         </p>
       </header>
 
+      <ExploreMapPane v-if="exploring" class="sets-explore" @close="closeExplore" />
+
       <!-- Yours first, drafts included — the hub's own component. -->
-      <YourWork @changed="load" />
+      <YourWork ref="yourWork" @changed="load" />
 
       <section class="library-sets" data-testid="library-sets">
         <div class="sets-head">
@@ -110,8 +166,7 @@ watch(filter, load, { immediate: true })
         <p v-if="loading" class="state-note" data-testid="sets-loading">Looking for sets…</p>
         <p v-else-if="error" class="state-note error" data-testid="sets-error">{{ error }}</p>
         <p v-else-if="!listed.length" class="state-note" data-testid="sets-empty">
-          Nothing here. Draw some layers together with New working set on Analysis, and publish it when it is worth the
-          team's time.
+          Nothing here. Press New set to start one, and publish it when it is worth the team's time.
         </p>
 
         <ul v-else class="sets-list" data-testid="sets-list">
@@ -156,7 +211,19 @@ watch(filter, load, { immediate: true })
 }
 
 .lede {
-  margin: 0 0 20px;
+  margin: 0 0 14px;
+}
+
+.sets-new {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0 0 24px;
+}
+
+.sets-explore {
+  margin-bottom: 28px;
 }
 
 .your-work {

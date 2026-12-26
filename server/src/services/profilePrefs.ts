@@ -163,7 +163,7 @@ export async function writeProfilePrefs(userId: number, patch: PrefsPatch): Prom
     } else if (typeof patch.currentSet === 'string' && SLUG_RE.test(patch.currentSet)) {
       next.currentSet = patch.currentSet
     } else {
-      return { error: 'currentSet is a working set’s slug, or null.' }
+      return { error: 'currentSet is a set’s slug, or null.' }
     }
   }
   const json = JSON.stringify(next, null, 2)

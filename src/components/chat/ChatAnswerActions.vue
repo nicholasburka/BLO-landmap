@@ -200,7 +200,7 @@ async function addToPage(slug: string): Promise<void> {
         class="action-btn"
         data-testid="chat-show-here"
         @click="emit('show-here', openTarget.viewSlug)"
-      >Show it here</button>
+      >Show on map</button>
       <RouterLink
         v-if="openTarget"
         :to="openTarget.href"

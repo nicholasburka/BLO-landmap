@@ -116,13 +116,13 @@ export const REFERENCE_LABEL: Record<ReferenceKind, string> = {
   dataset: 'dataset',
   document: 'document',
   note: 'note',
-  source: 'data source',
+  source: 'external source',
   row: 'row',
   view: 'saved view',
   layer: 'map layer',
   place: 'place report',
-  set: 'working set',
-  entry: 'library entry',
+  set: 'set',
+  entry: 'library item',
   link: 'in this app',
 }
 

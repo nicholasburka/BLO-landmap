@@ -107,9 +107,9 @@ export function parseReportBody(raw: unknown): ReportRequest | { error: string }
 
   let workingSet: string | undefined
   if (body.workingSet !== undefined && body.workingSet !== null && body.workingSet !== '') {
-    if (typeof body.workingSet !== 'string') return { error: 'workingSet must be the name of a working set.' }
+    if (typeof body.workingSet !== 'string') return { error: 'workingSet must be the name of a set.' }
     const slug = body.workingSet.trim()
-    if (!SLUG_RE.test(slug)) return { error: 'That is not the name of a working set.' }
+    if (!SLUG_RE.test(slug)) return { error: 'That is not the name of a set.' }
     workingSet = slug
   }
 

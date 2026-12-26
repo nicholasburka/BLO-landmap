@@ -161,7 +161,7 @@ watch(
     <div class="layer-panel">
       <RouterLink to="/datasets?readiness=layers" class="back-link touch-target">← All map layers</RouterLink>
 
-      <p v-if="isInternal" class="state-note">Opening this layer's library entry…</p>
+      <p v-if="isInternal" class="state-note">Opening this layer's page…</p>
 
       <p v-else-if="!layer" class="state-note" data-testid="layer-missing">
         There is no map layer called “{{ layerId }}”.

@@ -103,6 +103,11 @@ describe('helpRecipes (P5-43)', () => {
         'browse-datasets',
         'browse-docs',
         'chat-writes',
+        // The set, publishing it, the index and the marked places in it.
+        'collect-in-a-set',
+        'publish-a-set',
+        'make-an-index',
+        'mark-places',
       ]),
     )
   })
@@ -120,7 +125,7 @@ describe('helpRecipes (P5-43)', () => {
     expect(recipe.href).toBe('/analysis')
     expect(isRoute(recipe.href)).toBe(true)
     const steps = recipe.steps.join(' ')
-    for (const label of ['Run a place report', 'Place report', 'Run', 'Open the full slice', 'About this source', 'Save as note', 'Add to page', 'Download CSV', 'Run again']) {
+    for (const label of ['Run a place report', 'Place report', 'Run report', 'See all rows', 'About this source', 'Save as note', 'Add to page', 'Download CSV', 'Update the numbers']) {
       expect(steps, label).toContain(label)
     }
   })
@@ -146,6 +151,13 @@ describe('helpRecipes (P5-43)', () => {
     expect(HELP_RECIPES.find(r => r.id === 'ask-question')!.steps[0]).toContain('"Chat" in the top bar')
     expect(HELP_RECIPES.find(r => r.id === 'drop-link')!.steps[0]).toContain('"New" in the top bar')
     expect(HELP_RECIPES.find(r => r.id === 'ask-question')!.steps.join(' ')).toContain('"Where this came from"')
+  })
+
+  it('uses the words the app settled on, not the ones they replaced (2026-12-26)', () => {
+    const everything = HELP_RECIPES.flatMap(r => [r.title, ...r.steps]).join(' ')
+    for (const gone of ['working set', '"Start"', '"Run"', '"Cancel"', 'Group the datasets by', 'Quick drop', 'Drop link', 'Drop this link', 'full slice', 'Ask page', 'derived column', 'A document"', 'Many documents']) {
+      expect(everything, gone).not.toContain(gone)
+    }
   })
 
   it('searches titles, steps and shelves, case-insensitively', () => {

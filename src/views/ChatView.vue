@@ -391,9 +391,9 @@ onBeforeUnmount(() => chat.stop())
           <p v-else-if="chat.messagesLoading.value" class="state-note" data-testid="chat-loading">Opening the conversation…</p>
 
           <p v-else-if="!thread.length" class="state-note" data-testid="chat-empty">
-            Ask in plain words — "what do we hold on Shelby County?" or "compare Fulton with DeKalb on flood risk". The
+            Ask in plain words — "what do we have on Shelby County?" or "compare Fulton with DeKalb on flood risk". The
             assistant searches the library, reads what it finds, and cites it. It can also propose writing a note or
-            adding to a page; nothing is written until you press Run.
+            adding to a page; nothing is written until you say yes.
           </p>
 
           <!-- P11-9: where the scope changed, so the turns under it can be

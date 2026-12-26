@@ -80,7 +80,7 @@
             <span class="ranking-county">{{ county.name }}</span>
             <span class="ranking-state">{{ county.stateAbbr }}</span>
           </span>
-          <span class="ranking-score" title="Composite match score (0–100); higher matches the query more closely">
+          <span class="ranking-score" title="Your score, from 0 to 100. Higher means closer to what this map is asking for">
             {{ county.score }}<span class="ranking-score-unit">/100</span>
           </span>
         </div>

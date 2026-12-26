@@ -311,7 +311,7 @@ describe('DatasetView', () => {
 
   it('schema panel top values are one-click "is" filters', async () => {
     const w = await mountAt()
-    await w.findAll('.tool-btn').find(b => b.text() === 'Schema')!.trigger('click')
+    await w.findAll('.tool-btn').find(b => b.text() === 'About the columns')!.trigger('click')
     const panel = w.get('[data-testid="schema-panel"]')
     expect(panel.text()).toContain('number · 2/3 filled · 75 – 90')
     await panel.findAll('.top-value').find(b => b.text().startsWith('Tier 2'))!.trigger('click')
@@ -1624,7 +1624,7 @@ describe('DatasetView — the checklist ticks on use (P5-69, P5-71)', () => {
 
   it('ticks "data" for a one-click schema filter, a sort, a summary and a group-by', async () => {
     const w = await mountAt()
-    await w.findAll('.tool-btn').find(b => b.text() === 'Schema')!.trigger('click')
+    await w.findAll('.tool-btn').find(b => b.text() === 'About the columns')!.trigger('click')
     await w.get('[data-testid="schema-panel"]').findAll('.top-value')[0].trigger('click')
     await flushPromises()
     expect(mockedFirstRun).toHaveBeenCalledWith('data')

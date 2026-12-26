@@ -196,7 +196,7 @@ describe('the result', () => {
     await w.get('[data-testid="place-address"]').setValue('Atlanta')
     await w.get('[data-testid="place-run"]').trigger('click')
     await flushPromises()
-    expect(w.get('[data-testid="place-map-note"]').text()).toContain('Map preview coming')
+    expect(w.get('[data-testid="place-map-note"]').text()).toContain('To see it on the map')
   })
 })
 

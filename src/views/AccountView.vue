@@ -100,7 +100,7 @@ async function loadReindexStatus() {
   try {
     reindexRun.value = await reindexStatus()
   } catch (err) {
-    reindexError.value = friendlyError(err, 'Failed to load the reindex status.')
+    reindexError.value = friendlyError(err, 'Could not tell when the list was last refreshed.')
   }
 }
 
@@ -111,11 +111,11 @@ function formatRunDate(run: ReindexRun): string {
 }
 
 const reindexStatusLine = computed(() => {
-  if (isReindexRunning.value) return 'Reindexing…'
+  if (isReindexRunning.value) return 'Refreshing…'
   const run = reindexRun.value
-  if (!run) return 'Never run since the API last started'
+  if (!run) return 'Not refreshed since the server last started'
   if (run.state === 'failed') return `Failed ${formatRunDate(run)}: ${run.error}`
-  return `Last reindexed ${formatRunDate(run)} by ${run.actor} · ${run.indexed} entries`
+  return `Last refreshed ${formatRunDate(run)} by ${run.actor} · ${run.indexed} items`
 })
 
 async function runReindexNow() {
@@ -125,7 +125,7 @@ async function runReindexNow() {
   try {
     reindexRun.value = await requestReindex()
   } catch (err) {
-    reindexError.value = friendlyError(err, 'Failed to reindex.')
+    reindexError.value = friendlyError(err, 'The library list could not be refreshed.')
   } finally {
     reindexing.value = false
   }
@@ -335,20 +335,20 @@ function lastUsedLabel(token: ApiTokenSummary): string {
            class is a small uppercase eyebrow and would fight the account
            card's own h2 styling below instead of matching it. -->
       <div v-if="internalUser.role === 'admin'" class="account-card reindex-card" data-testid="reindex-card">
-        <h2>Library index</h2>
+        <h2>Library list</h2>
         <p class="token-help">
-          Rebuilds the catalog from the bucket. Run it after a push from the
-          command line.
+          Rebuilds the list of everything in the library. Do this after
+          uploading from the command line.
         </p>
         <p class="token-quiet" data-testid="reindex-status">{{ reindexStatusLine }}</p>
         <button
           type="button"
-          class="blo-act blo-act--write"
+          class="blo-act"
           :disabled="isReindexRunning"
           data-testid="reindex-now"
           @click="runReindexNow"
         >
-          {{ isReindexRunning ? 'Reindexing…' : 'Reindex now' }}
+          {{ isReindexRunning ? 'Refreshing…' : 'Refresh the library list' }}
         </button>
         <p v-if="reindexError" class="token-error" role="alert" data-testid="reindex-error">
           {{ reindexError }}
@@ -423,8 +423,9 @@ function lastUsedLabel(token: ApiTokenSummary): string {
       <div class="account-card token-card">
         <h2>API tokens</h2>
         <p class="token-help">
-          A token lets an MCP client read the library on your behalf. Paste this
-          into your MCP client — see docs/MCP.md.
+          A token is a password for another app, such as Claude on your
+          computer, so it can read the library as you. Create one, then paste it
+          into that app's settings. Steps are in docs/MCP.md.
         </p>
 
         <form @submit.prevent="createToken">
@@ -444,9 +445,9 @@ function lastUsedLabel(token: ApiTokenSummary): string {
           <label class="token-writes">
             <input v-model="allowWrites" type="checkbox" data-testid="token-allow-writes" />
             <span>
-              Allow writes
+              Let it add things
               <span class="token-writes-note">
-                The assistant will be able to add notes, append to pages, drop links
+                The assistant will be able to add notes, append to pages, add links
                 and save views as you. It cannot delete anything, and every write is
                 recorded in the activity feed with the name of this token. Leave this
                 off unless you want it.

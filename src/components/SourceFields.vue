@@ -44,7 +44,7 @@ function set<K extends keyof SourceFormState>(field: K, value: string): void {
         :value="modelValue.provider"
         type="text"
         placeholder="Who publishes it? e.g. US EPA (required)"
-        aria-label="Provider"
+        aria-label="Publisher"
         data-testid="source-form-provider"
         :class="{ inferred: isInferred('provider') }"
         required
@@ -127,8 +127,8 @@ function set<K extends keyof SourceFormState>(field: K, value: string): void {
         <input
           :value="modelValue.accessUrl"
           type="url"
-          placeholder="Endpoint or download URL (https)"
-          aria-label="Access URL"
+          placeholder="Data service or download address (https)"
+          aria-label="Data service or download address"
           data-testid="source-form-access-url"
           :class="{ inferred: isInferred('accessUrl') }"
           @input="set('accessUrl', ($event.target as HTMLInputElement).value)"

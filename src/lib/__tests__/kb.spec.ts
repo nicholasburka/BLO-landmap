@@ -105,10 +105,10 @@ describe('kb helpers (UX pass)', () => {
       { key: 'needs-review', label: 'Needs review', count: 3, href: '/docs?attention=needs-review' },
       // One dataset, so this queue's rows live in the datasets browser.
       { key: 'in-cleaning', label: 'Datasets in cleaning', count: 1, href: '/datasets?attention=in-cleaning' },
-      { key: 'unfetched-links', label: 'Dropped links with no file yet', count: 1, href: '/docs?attention=unfetched-links' },
+      { key: 'unfetched-links', label: 'Links with no file yet', count: 1, href: '/docs?attention=unfetched-links' },
       // P5-59: both dropped links are waiting on the "how does this come in?"
       // decision; the quick drops with no URL are not.
-      { key: 'no-plan', label: 'No ingest plan yet', count: 2, href: '/docs?attention=no-plan' },
+      { key: 'no-plan', label: 'Links nobody has decided about yet', count: 2, href: '/docs?attention=no-plan' },
       // (both `link()` rows carry a url and no ingest block)
       // P6-33: ONE row where `uncategorised`, `no-organization`, `no-coverage`
       // and `no-summary` used to be four. Seven entries have no topic and `c1`
@@ -151,7 +151,7 @@ describe('kb helpers (UX pass)', () => {
   it('says which fields each listed entry is missing, so the collapse loses nothing', () => {
     const dataset = e({ slug: 'landholders', kind: 'dataset', status: 'published' })
     expect(needsALookNote(dataset)).toBe(
-      'no topic · no organization · no coverage · no answers line · no period covered · no published date',
+      'no topic · no publisher · no coverage · no answers line · no period covered · no published date',
     )
     expect(needsALookFields(dataset).map(f => [f.field, f.state])).toEqual([
       ['topic', 'missing'],
@@ -313,7 +313,7 @@ describe('kb helpers (UX pass)', () => {
     ]
     expect(attentionItems(everyGap).map(i => i.key)).toEqual(['unfetched-links', 'no-plan', 'needs-a-look'])
     expect(attentionLabel('needs-a-look')).toBe('Needs a look')
-    expect(attentionLabel('no-organization')).toBe('Datasets with no organization')
+    expect(attentionLabel('no-organization')).toBe('Datasets with no publisher')
     expect(attentionLabel('no-coverage')).toBe('Datasets with no coverage')
     expect(attentionLabel('no-answers-line')).toBe('Datasets with no answers line')
     expect(attentionLabel('no-period-covered')).toBe('Datasets with no period covered')
@@ -486,7 +486,7 @@ describe('the to-ingest queue (P5-59)', () => {
     ]
     expect(row(entries, 'no-plan')).toEqual({
       key: 'no-plan',
-      label: 'No ingest plan yet',
+      label: 'Links nobody has decided about yet',
       count: 1,
       href: '/docs?attention=no-plan',
     })
@@ -534,9 +534,9 @@ describe('the to-ingest queue (P5-59)', () => {
     // no-organization` filters by; the panel reaches it through "Needs a look".
     const rows = [known, unknown, missing, page, doc]
     expect(rows.filter(r => matchesAttention(r, 'no-organization')).length).toBe(2)
-    expect(attentionLabel('no-organization')).toBe('Datasets with no organization')
+    expect(attentionLabel('no-organization')).toBe('Datasets with no publisher')
     expect(needsALookNote(missing)).toBe(
-      'no topic · no organization · no coverage · no answers line · no period covered · no published date',
+      'no topic · no publisher · no coverage · no answers line · no period covered · no published date',
     )
     expect(needsALookNote(page)).toBe('')
     expect(row([known], 'no-organization')).toBeUndefined()
@@ -588,7 +588,7 @@ describe('the to-ingest queue (P5-59)', () => {
 })
 
 describe('attention counts match the lists they open (P6-23)', () => {
-  // The audit's repro: "14 Entries with no topic" opened a list of 12, because
+  // The audit's repro: "14 Items with no topic" opened a list of 12, because
   // the landing fetches archived rows for its tiles and counted them here,
   // while both browsers drop them.
   const uncategorised = (slug: string, status: CatalogEntry['status'] = 'published'): CatalogEntry => ({

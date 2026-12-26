@@ -314,11 +314,11 @@ function viewSummary(entry: { slug: string; title: string; meta: Record<string, 
  *  re-point, so a view can never end up pointing at a slug that is not a set
  *  — a pointer to nothing would be worse than no pointer at all. */
 async function checkWorkingSet(value: unknown): Promise<{ error: string } | { workingSet: string }> {
-  if (typeof value !== 'string' || !value.trim()) return { error: 'workingSet must be the slug of a working set.' }
+  if (typeof value !== 'string' || !value.trim()) return { error: 'workingSet must be the slug of a set.' }
   const slug = value.trim()
   const entry = await getCatalogEntry(slug)
   if (!entry || entry.kind !== WORKING_SET_KIND) {
-    return { error: `There is no working set called “${slug}”.` }
+    return { error: `There is no set called “${slug}”.` }
   }
   return { workingSet: slug }
 }

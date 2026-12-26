@@ -24,7 +24,7 @@
 import { computed, ref } from 'vue'
 import { needsALookFieldsFor, type NeedsALookField } from '@/lib/kb'
 import { WHAT_IT_ANSWERS_MAX_CHARS, mechanismLabel } from '@/lib/provenance'
-import { verifyField, type VerifyAction } from '@/lib/remediation'
+import { VERIFY_LABELS, verifyField, type VerifyAction } from '@/lib/remediation'
 import type { CatalogEntry } from '@/lib/libraryCatalog'
 import { TOPICS, topicLabel } from '@/config/taxonomy'
 
@@ -110,7 +110,7 @@ const isBusy = (field: NeedsALookField, action: VerifyAction) => busy.value === 
           :disabled="!!busy"
           @click="act(field, 'keep')"
         >
-          {{ isBusy(field, 'keep') ? 'Keeping…' : 'Keep' }}
+          {{ isBusy(field, 'keep') ? 'Saving…' : VERIFY_LABELS.keep }}
         </button>
         <!-- "Add" for a blank, "Edit" for a value: the same button, named for
              what pressing it actually does. -->

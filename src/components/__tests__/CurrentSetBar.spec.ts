@@ -8,7 +8,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
  *
  * Only the two routes are faked. **What the bar says is the real component**,
  * because the copy IS the ticket: "Working in Infrastructure access · 6
- * datasets · 7 layers · Open set · Change · Done" is the sentence that tells
+ * datasets · 7 layers · Open set · Change · Leave set" is the sentence that tells
  * a reader where their next Add is going, and a bar that drifts from it is a
  * bar that lies about it.
  */
@@ -106,7 +106,7 @@ describe('working in a set', () => {
     const w = await bar()
     const line = w.get('[data-testid="current-set-bar-working"]').text().replace(/\s+/g, ' ')
     expect(line).toBe(
-      'Working in Infrastructure access · 6 datasets · 7 layers · Open set · Change · Done',
+      'Working in Infrastructure access · 6 datasets · 7 layers · Open set · Change · Leave set',
     )
   })
 
@@ -114,8 +114,14 @@ describe('working in a set', () => {
     const w = await bar()
     const line = w.get('[data-testid="current-set-bar-working"]').text().replace(/\s+/g, ' ')
     expect(line).toBe(
-      'Working in Infrastructure access · Draft · 6 datasets · 7 layers · Open set · Change · Done',
+      'Working in Infrastructure access · Draft · 6 datasets · 7 layers · Open set · Change · Leave set',
     )
+  })
+
+  it('says what being in one changes, and fills nothing', async () => {
+    const w = await bar({ startFrom: { name: 'Drinking water', datasets: ['x'] } })
+    expect(w.get('[data-testid="current-set-bar-why"]').text()).toBe('Anything you add goes into this set.')
+    expect(w.find('.blo-act--write').exists()).toBe(false)
   })
 
   it('Open set goes to the set WORKSPACE, not its catalog entry', async () => {
@@ -131,12 +137,15 @@ describe('working in a set', () => {
     expect(w.find('[data-testid="current-set-bar-pill"]').exists()).toBe(false)
   })
 
-  it('Done stops working in it, and the bar falls back to the no-set line', async () => {
+  it('Leave set stops working in it, and the bar falls back to the no-set line', async () => {
     const w = await bar()
     await w.get('[data-testid="current-set-bar-done"]').trigger('click')
     await flushPromises()
     expect(mockedClear).toHaveBeenCalled()
     expect(w.find('[data-testid="current-set-bar-none"]').exists()).toBe(true)
+    expect(w.get('[data-testid="current-set-bar-why"]').text()).toBe(
+      'Choose a set to collect datasets and layers as you go.',
+    )
   })
 
   it('offers no "Start a set" while one is already current', async () => {
@@ -158,7 +167,7 @@ describe('not working in a set', () => {
 
     const with_ = await bar({ startFrom: { name: 'Drinking water', datasets: ['drinking-water'] } })
     const line = with_.get('[data-testid="current-set-bar-none"]').text().replace(/\s+/g, ' ')
-    expect(line).toBe('Not working in a set · Choose a set ▾ · Start a set from this page')
+    expect(line).toBe('Not working in a set · Choose a set ▾ · Start a set from this page (private draft)')
   })
 
   it('starting one makes a DRAFT from what the page handed over, and works in it', async () => {
@@ -169,7 +178,7 @@ describe('not working in a set', () => {
     await w.get('[data-testid="current-set-bar-start"]').trigger('click')
     await flushPromises()
     expect(mockedCreate).toHaveBeenCalledWith({ name: 'Drinking water', datasets: ['drinking-water'] })
-    expect(w.get('[data-testid="current-set-bar-note"]').text()).toBe('Started Drinking water as a draft')
+    expect(w.get('[data-testid="current-set-bar-note"]').text()).toBe('Started Drinking water as a private draft')
     expect(w.emitted('draft-made')?.[0]).toEqual(['drinking-water-set'])
   })
 })
@@ -178,7 +187,7 @@ describe('the scratch state (DP-B4)', () => {
   it('names the scratch and what is on it, with the two things to do next', async () => {
     const w = await bar({ scratchLayers: 3, startFrom: { name: 'Three layers', layers: ['a', 'b', 'c'] } })
     const line = w.get('[data-testid="current-set-bar-scratch"]').text().replace(/\s+/g, ' ')
-    expect(line).toBe('Scratch · 3 layers · Save as draft · Work in a set ▾')
+    expect(line).toBe('This map, not saved to a set · 3 layers · Save as a private set · Work in a set ▾')
   })
 
   it('one layer is one layer', async () => {

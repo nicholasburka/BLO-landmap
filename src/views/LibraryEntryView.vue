@@ -58,7 +58,7 @@ import {
   type SourceMeta,
   type ViewRef,
 } from '@/lib/libraryCatalog'
-import { relativeTime } from '@/lib/kb'
+import { kindLabel, relativeTime, statusLabel } from '@/lib/kb'
 import { browseReturnHref } from '@/lib/browse'
 import { fieldLabel, fieldValueOf, unverifiedFieldsOf } from '@/lib/provenance'
 import { coversLabel, fetchedLabel, publishedLabel } from '@/lib/dataDates'
@@ -101,11 +101,16 @@ const isAdmin = computed(() => internalUser.value?.role === 'admin')
  *
  * Null until the entry has loaded: a set started from a page that does not
  * yet know what it is about would be a set with a loading spinner for a name.
+ * And null for anything a set cannot hold.
  */
 const startSetFromEntry = computed<StartFromThisPage | null>(() =>
-  entry.value ? { name: entry.value.title, datasets: [entry.value.slug] } : null,
+  entry.value && canJoinSet.value ? { name: entry.value.title, datasets: [entry.value.slug] } : null,
 )
 const entry = ref<CatalogEntry | null>(null)
+/** A set holds datasets and external sources. The server refuses every other
+ *  kind (`MEMBER_KINDS`), so a note, a page, an unfiled link and a set's own
+ *  page offer no Add. */
+const canJoinSet = computed(() => entry.value?.kind === 'dataset' || entry.value?.kind === 'source')
 const loading = ref(true)
 const error = ref('')
 const notFound = ref(false)
@@ -123,7 +128,7 @@ async function load(slug: string): Promise<void> {
     if (result === null) notFound.value = true
     entry.value = result
   } catch (err: unknown) {
-    error.value = friendlyError(err, 'This entry did not load. Try again in a moment.')
+    error.value = friendlyError(err, 'This page did not load. Try again in a moment.')
   } finally {
     loading.value = false
   }
@@ -875,9 +880,9 @@ const filingDescription = ref('')
 const browserHome = computed(() => {
   const kind = entry.value?.kind
   if (kind === 'dataset' || kind === 'source') return { to: '/datasets', label: 'Datasets' }
-  // P7-1: a working set is what an analysis runs against, and the list of
-  // them is on /analysis beside the views that present them.
-  if (kind === 'view' || kind === 'working-set') return { to: '/analysis', label: 'Analysis' }
+  // A set's own list is /sets (DP-B6).
+  if (kind === 'working-set') return { to: '/sets', label: 'Sets' }
+  if (kind === 'view') return { to: '/analysis', label: 'Analysis' }
   return { to: '/docs', label: 'Docs' }
 })
 
@@ -913,6 +918,11 @@ const filing = ref(false)
 const filingNote = ref('')
 const filingError = ref(false)
 
+/** What pressing the form's button does, which the suggestion panel quotes. */
+const filingSubmitLabel = computed(() =>
+  entry.value?.status === 'needs-cataloging' ? 'Save to library' : 'Save changes',
+)
+
 // --- P5-67: a source page reads first ---------------------------------------
 // The fifteen-field form is what a *filer* needs; a researcher opening a source
 // wants "How to get it". So a source keeps the form behind an Edit button — the
@@ -922,6 +932,14 @@ const filingError = ref(false)
 const filingFormOpen = computed(
   () => entry.value?.kind === 'incoming' || (entry.value?.kind === 'source' && route.query.edit === '1'),
 )
+
+/** The one filled control on this page, on the Overview tab: open the table,
+ *  or read the document. An open form has its own, so then there is none. */
+const mainAction = computed<'data' | 'read' | ''>(() => {
+  if (tab.value !== 'overview' || filingFormOpen.value || editOpen.value) return ''
+  if (isTabular.value) return 'data'
+  return primaryFile.value ? 'read' : ''
+})
 
 function openFilingForm(): void {
   void router.replace({ query: { ...route.query, edit: '1' } })
@@ -1008,8 +1026,8 @@ const modelGap = computed(() => (entry.value ? modelPassGap(entry.value) : null)
 const modelPassLine = computed(() => {
   const gap = modelGap.value
   if (!gap) return ''
-  const reason = isAdmin.value && gap.reason ? asClause(ADMIN_REASON_TEXT[gap.reason]) : 'the model was unavailable'
-  return `${gap.readAt ? `Read on ${formatDate(gap.readAt)}.` : 'Read.'} No model pass — ${reason}.`
+  const reason = isAdmin.value && gap.reason ? asClause(ADMIN_REASON_TEXT[gap.reason]) : 'the assistant was unavailable'
+  return `${gap.readAt ? `Read on ${formatDate(gap.readAt)}.` : 'Read.'} No summary yet — ${reason}.`
 })
 
 /**
@@ -1037,9 +1055,9 @@ async function lookAgain(): Promise<void> {
     else await annotateAgain(entry.value.slug)
     const refreshed = await fetchCatalogEntry(entry.value.slug)
     if (refreshed) entry.value = refreshed
-    lookAgainNote.value = 'Looking again — reload in a moment to see what it found.'
+    lookAgainNote.value = 'Reading it again — reload in a moment to see what it found.'
   } catch (err: unknown) {
-    lookAgainNote.value = friendlyError(err, 'The pass could not be started. Try again.')
+    lookAgainNote.value = friendlyError(err, 'That could not be read again. Try again in a moment.')
   } finally {
     refetching.value = false
   }
@@ -1057,7 +1075,7 @@ function applySuggestion(): void {
   if (proposed.organization) filingOrganization.value = proposed.organization
   if (proposed.shape) filingShape.value = proposed.shape
   filingError.value = false
-  filingNote.value = 'Suggestion filled in — edit anything you like, then file it.'
+  filingNote.value = 'Suggestions filled in — edit anything you like, then save.'
 }
 
 // --- Note edit form (P5-12): only shown for kind === 'note' ----------------
@@ -1152,7 +1170,7 @@ async function submitFiling(): Promise<void> {
   const sourceBlock = filingIsSource.value ? sourceFromForm(filingSourceForm.value, filingSourceBase.value) : null
   if (filingIsSource.value && !sourceBlock) {
     filingError.value = true
-    filingNote.value = 'A data source needs a provider — who publishes it.'
+    filingNote.value = 'An external source needs a publisher — who puts it out.'
     return
   }
   const wasSource = entry.value.kind === 'source'
@@ -1177,15 +1195,15 @@ async function submitFiling(): Promise<void> {
     filingNote.value = sourceBlock
       ? wasSource
         ? 'Saved.'
-        : 'Filed as a data source — it now lives with the sources.'
-      : 'Filed — status is now needs-review.'
+        : 'Saved to the library as an external source.'
+      : 'Saved to the library. It is marked “needs review”.'
     // P5-67: filing an incoming link AS a source makes this a source page,
     // where the form is closed by default — but the person is still standing
     // in it, and closing it would take the confirmation away with it.
     if (entry.value.kind === 'source' && route.query.edit !== '1') openFilingForm()
   } catch (err: unknown) {
     filingError.value = true
-    filingNote.value = friendlyError(err, 'Filing failed. Try again.')
+    filingNote.value = friendlyError(err, 'Saving failed. Try again.')
   } finally {
     filing.value = false
   }
@@ -1220,7 +1238,7 @@ async function onDropDiscoveredLink(url: string): Promise<void> {
     void router.push({ path: `/library/${result.slug}`, query: { edit: '1' } })
   } catch (err: unknown) {
     filingError.value = true
-    filingNote.value = friendlyError(err, 'We could not drop that link. Try again.')
+    filingNote.value = friendlyError(err, 'We could not add that link. Try again.')
   } finally {
     droppingLink.value = false
   }
@@ -1253,6 +1271,7 @@ async function reloadEntry(): Promise<void> {
          or before `/api/me` has answered. -->
     <CurrentSetBar
       class="entry-set-bar"
+      :class="{ 'entry-set-bar--wide': tab === 'data' || tab === 'map' }"
       testid="entry-current-set"
       :start-from="startSetFromEntry"
     />
@@ -1268,26 +1287,16 @@ async function reloadEntry(): Promise<void> {
       <!-- DP-A5: the browser as it was left, not its front door. -->
       <RouterLink :to="backHref" class="back-link" data-testid="entry-back">← {{ browserHome.label }}</RouterLink>
 
-      <p v-if="loading" class="state-note">Loading entry…</p>
+      <p v-if="loading" class="state-note">Loading…</p>
       <p v-else-if="error" class="state-note error">{{ error }}</p>
       <p v-else-if="notFound" class="state-note">Nothing in the library is called “{{ route.params.slug }}”.</p>
 
       <article v-else-if="entry" :class="{ 'entry-archived': entry.status === 'archived' }">
         <div class="title-row">
           <h1>{{ entry.title }}</h1>
-          <span class="badge kind">{{ entry.kind }}</span>
-          <span class="badge" :class="`status-${entry.status}`">{{ entry.status }}</span>
-          <!-- P5-70: a document opens on the document. One press from the
-               title, and the same action leads Quick actions below. -->
-          <button
-            v-if="primaryFile"
-            type="button"
-            class="blo-act edit-btn"
-            data-testid="read-entry"
-            @click="openView(primaryFile)"
-          >
-            Read
-          </button>
+          <span class="badge kind">{{ kindLabel(entry.kind) }}</span>
+          <!-- An unfiled item's kind and its status are the same two words. -->
+          <span v-if="statusLabel(entry.status) !== kindLabel(entry.kind)" class="badge" :class="`status-${entry.status}`">{{ statusLabel(entry.status) }}</span>
           <button
             v-if="entry.kind === 'source' && !filingFormOpen"
             type="button"
@@ -1302,6 +1311,7 @@ async function reloadEntry(): Promise<void> {
                page that names the whole entry — the Data tab's own header
                and its row drawer carry their own, for the table. -->
           <AddToSetControl
+            v-if="canJoinSet"
             class="entry-add-to-set"
             :datasets="[entry.slug]"
             :dataset-names="[entry.title]"
@@ -1375,7 +1385,7 @@ async function reloadEntry(): Promise<void> {
             <button
               v-if="primaryFile"
               type="button"
-              class="browse-link read-link"
+              :class="mainAction === 'read' ? 'blo-act blo-act--write blo-act--lg' : 'browse-link read-link'"
               data-testid="read-quick"
               @click="openView(primaryFile)"
             >
@@ -1384,7 +1394,7 @@ async function reloadEntry(): Promise<void> {
             <RouterLink
               v-if="isTabular"
               :to="entryUrl(entry.slug, 'data')"
-              class="browse-link"
+              :class="mainAction === 'data' ? 'blo-act blo-act--write blo-act--lg' : 'browse-link'"
               data-testid="browse-data"
             >
               Browse data →
@@ -1455,7 +1465,7 @@ async function reloadEntry(): Promise<void> {
              purpose — the set's own two interfaces are P7-2's. -->
         <div v-if="workingSetBlock" class="view-block" data-testid="working-set-block">
           <p class="view-kind" data-testid="working-set-kind">
-            Working set<template v-if="workingSetBlock.savedBy"> · made by {{ workingSetBlock.savedBy }}</template><template v-if="workingSetBlock.savedAt"> · {{ formatDate(workingSetBlock.savedAt) }}</template>
+            Set<template v-if="workingSetBlock.savedBy"> · made by {{ workingSetBlock.savedBy }}</template><template v-if="workingSetBlock.savedAt"> · {{ formatDate(workingSetBlock.savedAt) }}</template>
           </p>
           <p v-if="workingSetBlock.purpose" class="view-holds" data-testid="working-set-purpose">
             {{ workingSetBlock.purpose }}
@@ -1463,7 +1473,7 @@ async function reloadEntry(): Promise<void> {
           <p class="view-holds" data-testid="working-set-holds">
             {{ workingSetBlock.datasets.length }} {{ workingSetBlock.datasets.length === 1 ? 'dataset' : 'datasets' }}<!--
             --><template v-if="workingSetBlock.layers.length"> · {{ workingSetBlock.layers.length }} {{ workingSetBlock.layers.length === 1 ? 'layer' : 'layers' }}</template><!--
-            --><template v-if="workingSetBlock.derived"> · {{ workingSetBlock.derived }} derived {{ workingSetBlock.derived === 1 ? 'column' : 'columns' }}</template>
+            --><template v-if="workingSetBlock.derived"> · {{ workingSetBlock.derived }} calculated {{ workingSetBlock.derived === 1 ? 'column' : 'columns' }}</template>
           </p>
           <p v-if="workingSetBlock.sites" class="view-holds" data-testid="working-set-sites">
             Anchored on <RouterLink :to="`/library/${workingSetBlock.sites}`">{{ workingSetBlock.sites }}</RouterLink>
@@ -1476,7 +1486,7 @@ async function reloadEntry(): Promise<void> {
                is the normal case, and "none yet" is a real state. -->
           <p class="view-holds" data-testid="working-set-views">
             <template v-if="setViews.length">
-              Mapped and explored through<!--
+              Saved views of it:<!--
               --><RouterLink
                 v-for="view in setViews"
                 :key="view.slug"
@@ -1485,7 +1495,7 @@ async function reloadEntry(): Promise<void> {
                 data-testid="working-set-view"
               >{{ view.title }}</RouterLink>
             </template>
-            <template v-else>No views of it yet — open the map, press Save view, and point it at this set.</template>
+            <template v-else>No saved views of it yet — open the map, press Save view, and point it at this set.</template>
           </p>
           <RouterLink :to="`/place?set=${entry.slug}`" class="blo-act blo-act--lg view-open" data-testid="working-set-place">
             Place report in this set →
@@ -1496,8 +1506,8 @@ async function reloadEntry(): Promise<void> {
           <ul v-if="setMembers.length" class="set-members" data-testid="working-set-members">
             <li v-for="m in setMembers" :key="m.slug">
               <RouterLink :to="`/library/${m.slug}`">{{ m.title }}</RouterLink>
-              <span class="set-member-kind">{{ m.kind }}</span>
-              <span v-if="m.status !== 'published'" class="set-member-status">{{ m.status }}</span>
+              <span class="set-member-kind">{{ kindLabel(m.kind) }}</span>
+              <span v-if="m.status !== 'published'" class="set-member-status">{{ statusLabel(m.status) }}</span>
             </li>
           </ul>
           <p v-if="setLayers.length" class="view-holds" data-testid="working-set-layers">
@@ -1553,7 +1563,7 @@ async function reloadEntry(): Promise<void> {
           <!-- P5-73: the CLI half of this sentence is for whoever runs the
                CLI. Everyone else is told the thing they can actually do. -->
           <p v-if="!entry.meta.originalFilename && !fetchState" class="link-hint">
-            No file attached yet — <template v-if="isAdmin">a dev can pull it in with <code>npm run library -- fetch {{ entry.slug }}</code>, or </template>download it and add the file to this entry.
+            No file attached yet — <template v-if="isAdmin">a developer can download it with <code>npm run library -- fetch {{ entry.slug }}</code>, or </template>download it yourself and add it from New.
           </p>
         </div>
         <!-- P5-59: what the link turned out to be, and how it comes in.
@@ -1585,7 +1595,7 @@ async function reloadEntry(): Promise<void> {
           class="entry-replicated blo-type-meta"
           data-testid="replicated-from"
         >
-          Replicated from <RouterLink :to="`/library/${replicatedFromRef.slug}`">{{ replicatedFromRef.title }}</RouterLink>
+          Copied from <RouterLink :to="`/library/${replicatedFromRef.slug}`">{{ replicatedFromRef.title }}</RouterLink>
         </p>
         <!-- A source that the Replicate action has already copied into a
              held dataset — this is the one place `entry.kind === 'source'`
@@ -1595,7 +1605,7 @@ async function reloadEntry(): Promise<void> {
           class="entry-replicated blo-type-meta"
           data-testid="replicated-to"
         >
-          Held copy: <RouterLink :to="`/library/${entry.replicatedTo}`">{{ entry.replicatedTo }}</RouterLink>
+          Our copy: <RouterLink :to="`/library/${entry.replicatedTo}`">{{ entry.replicatedTo }}</RouterLink>
         </p>
 
         <!-- P7-7: what it ANSWERS, above what it IS. A reader deciding
@@ -1675,7 +1685,7 @@ async function reloadEntry(): Promise<void> {
               data-testid="fetch-for-place"
               @click="togglePlacePanel"
             >
-              {{ placeOpen ? 'Hide the place fetcher' : 'Fetch for a place' }}
+              {{ placeOpen ? 'Hide this' : 'Fetch for a place' }}
             </button>
           </div>
 
@@ -1753,7 +1763,7 @@ async function reloadEntry(): Promise<void> {
           <label class="status-label">
             Status
             <select v-model="editStatus" class="blo-select" aria-label="Status">
-              <option v-for="s in editStatusOptions" :key="s" :value="s">{{ s }}</option>
+              <option v-for="s in editStatusOptions" :key="s" :value="s">{{ statusLabel(s) }}</option>
             </select>
           </label>
           <div class="edit-actions">
@@ -1793,9 +1803,9 @@ async function reloadEntry(): Promise<void> {
              not understand its own data. -->
         <details v-if="extraMeta.length && isAdmin" class="manifest-rest" data-testid="entry-manifest-rest">
           <summary>
-            Manifest —
+            Everything else recorded —
             <span class="manifest-count">
-              {{ extraMeta.length }} {{ extraMeta.length === 1 ? 'field' : 'fields' }} this page has no words for
+              {{ extraMeta.length }} {{ extraMeta.length === 1 ? 'field' : 'fields' }}
             </span>
           </summary>
           <dl class="meta-list">
@@ -1808,7 +1818,7 @@ async function reloadEntry(): Promise<void> {
         </details>
 
         <form v-if="filingFormOpen" class="filing-form" @submit.prevent="submitFiling">
-          <h2>{{ entry.kind === 'source' ? 'Edit this source' : 'File this entry' }}</h2>
+          <h2>{{ entry.kind === 'source' ? 'Edit this source' : 'Describe this item' }}</h2>
 
           <!-- P5-47: what the assistant read out of the document. A proposal
                only — one press fills the form, and the person still files. -->
@@ -1820,7 +1830,7 @@ async function reloadEntry(): Promise<void> {
                 <dd data-testid="suggested-title">{{ suggestion.title }}</dd>
               </template>
               <template v-if="suggestion.category">
-                <dt>Category</dt>
+                <dt>Topic or purpose</dt>
                 <dd data-testid="suggested-category">{{ suggestion.category }}</dd>
               </template>
               <template v-if="suggestion.tags?.length">
@@ -1832,7 +1842,7 @@ async function reloadEntry(): Promise<void> {
                 <dd data-testid="suggested-summary">{{ suggestion.summary }}</dd>
               </template>
               <template v-if="suggestion.organization">
-                <dt>Organization</dt>
+                <dt>Publisher</dt>
                 <dd data-testid="suggested-organization">{{ organizationLabel(suggestion.organization) }}</dd>
               </template>
               <template v-if="suggestion.shape">
@@ -1844,12 +1854,12 @@ async function reloadEntry(): Promise<void> {
               Apply suggestion
             </button>
             <p class="suggestion-why" data-testid="suggestion-why">
-              Based on the first pages of {{ suggestionSource }}. Nothing is filed until you press
-              {{ entry.status === 'needs-cataloging' ? 'File' : 'Re-file' }}.
+              Based on the first pages of {{ suggestionSource }}. Nothing is saved until you press
+              “{{ filingSubmitLabel }}”.
             </p>
           </div>
           <p v-else-if="suggestion?.error" class="suggestion-quiet" data-testid="suggestion-unavailable">
-            The assistant could not suggest a filing for this one — please fill it in yourself.
+            The assistant could not suggest anything for this one — please fill it in yourself.
           </p>
 
           <input v-model="filingTitle" type="text" placeholder="Title" aria-label="Title" />
@@ -1863,12 +1873,12 @@ async function reloadEntry(): Promise<void> {
           ></textarea>
           <label class="source-check">
             <input v-model="filingIsSource" type="checkbox" data-testid="filing-is-source" />
-            This is a data source — a dataset we point at rather than hold
+            This is an external source — data someone else hosts, which we look up when asked
           </label>
           <SourceFields v-if="filingIsSource" v-model="filingSourceForm" :disabled="filing" :inferred="filingInferred" />
           <div class="edit-actions">
             <button type="submit" class="blo-act blo-act--write blo-act--lg" :disabled="filing">
-              {{ filing ? 'Saving…' : entry.kind === 'source' ? 'Save' : entry.status === 'needs-cataloging' ? 'File' : 'Re-file' }}
+              {{ filing ? 'Saving…' : filingSubmitLabel }}
             </button>
             <button
               v-if="entry.kind === 'source'"
@@ -1972,7 +1982,7 @@ async function reloadEntry(): Promise<void> {
               <span class="ref-meta">saved by {{ v.savedBy }} · {{ formatDate(v.savedAt) }}</span>
             </li>
           </ul>
-          <p v-else class="state-note">No saved views use this layer yet — toggle it on the map and press Save view.</p>
+          <p v-else class="state-note">No saved views use this layer yet — turn it on on the map and press Save view.</p>
         </section>
 
         <section v-else-if="tab === 'mentions'" class="tab-panel" data-testid="tab-mentions">
@@ -1983,7 +1993,7 @@ async function reloadEntry(): Promise<void> {
               <RouterLink :to="`/wiki/${p.slug}`">{{ p.title }}</RouterLink>
             </li>
           </ul>
-          <p v-else class="state-note">No page links or embeds this entry yet. Link it as <code>/library/{{ entry.slug }}</code> or embed it with <code>```entry:{{ entry.slug }}</code>.</p>
+          <p v-else class="state-note">No page links to or embeds this yet. Link it as <code>/library/{{ entry.slug }}</code> or embed it with <code>```entry:{{ entry.slug }}</code>.</p>
           <template v-if="layerId">
             <h3>Saved views</h3>
             <ul v-if="views.length" class="ref-list" data-testid="mention-views">
@@ -2070,7 +2080,7 @@ async function reloadEntry(): Promise<void> {
               :disabled="refetching"
               @click="lookAgain"
             >
-              {{ refetching ? 'Looking…' : 'Look again' }}
+              {{ refetching ? 'Reading…' : 'Read it again' }}
             </button>
           </p>
           <p v-if="lookAgainNote" class="link-hint" data-testid="look-again-note">{{ lookAgainNote }}</p>
@@ -2084,12 +2094,23 @@ async function reloadEntry(): Promise<void> {
 /* DP-B5: the bar is the page's first row. No box of its own — the panel
    below has one, and a second frame above it would read as a banner. */
 .entry-set-bar {
+  width: 100%;
+  max-width: 680px;
   margin: 0 0 8px;
+}
+
+.entry-set-bar--wide {
+  max-width: 1400px;
 }
 
 /* The Add sits with Read and Edit on the title row, and wraps with them. */
 .entry-add-to-set {
   flex: 0 0 auto;
+}
+
+/* With no Edit beside it, it takes the end of the row itself. */
+.badge + .entry-add-to-set {
+  margin-left: auto;
 }
 
 .entry-view {
@@ -2099,8 +2120,10 @@ async function reloadEntry(): Promise<void> {
      width narrower than the table (seen at 375 and 768). */
   min-width: 0;
   max-width: 100%;
+  /* A column: the set bar is the first row and the page is the second. */
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   padding: 32px 20px 60px;
   background-color: var(--blo-cream);
 }
@@ -2990,6 +3013,7 @@ h2 {
 
 .files-actions {
   display: inline-flex;
+  align-items: center;
   gap: 14px;
 }
 

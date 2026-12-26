@@ -107,12 +107,14 @@ function onSelect(event: Event): void {
         </template>
 
         <template v-else-if="confirmingId === thread.id">
-          <p class="thread-ask" data-testid="chat-archive-ask">Archive “{{ thread.title }}”?</p>
+          <p class="thread-ask" data-testid="chat-archive-ask">
+            Archive “{{ thread.title }}”? You will not be able to open it again here.
+          </p>
           <div class="thread-row-actions">
             <button type="button" class="row-btn danger" data-testid="chat-archive-confirm" @click="emit('archive', thread.id); confirmingId = null">
               Archive
             </button>
-            <button type="button" class="row-btn" data-testid="chat-archive-cancel" @click="confirmingId = null">Keep</button>
+            <button type="button" class="row-btn" data-testid="chat-archive-cancel" @click="confirmingId = null">Keep it</button>
           </div>
         </template>
 
@@ -166,9 +168,9 @@ function onSelect(event: Event): void {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: #fff;
-  background: var(--blo-green-deep, #1f7a2e);
-  border: 0;
+  color: var(--blo-green-deep, #1f7a2e);
+  background: transparent;
+  border: 1px solid var(--blo-green-deep, #1f7a2e);
   border-radius: 999px;
   cursor: pointer;
 }
@@ -294,7 +296,14 @@ function onSelect(event: Event): void {
 }
 
 .row-btn.danger {
-  color: #b91c1c;
+  padding: 2px 8px;
+  color: #fff;
+  background: #b91c1c;
+  border-radius: 4px;
+}
+
+.row-btn.danger:hover {
+  color: #fff;
 }
 
 @media (max-width: 640px) {

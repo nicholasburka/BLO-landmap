@@ -476,7 +476,7 @@ function cleaningNote(chosen: readonly HoldColumn[], primary: HoldColumn): strin
   }
   parts.push(
     'A blank cell is a county nobody recorded a number for; a 0 is a number — none of the thing, counted. ' +
-      'Nothing was recomputed: each column is the value the set already held.',
+      'Nothing was recomputed: each column is the value the set already had.',
   )
   return parts.join(' ')
 }
@@ -489,21 +489,21 @@ function cleaningNote(chosen: readonly HoldColumn[], primary: HoldColumn): strin
  */
 export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
   const set = await getWorkingSet(input.set)
-  if (!set) throw new HoldError(404, `There is no working set called “${input.set}”.`)
+  if (!set) throw new HoldError(404, `There is no set called “${input.set}”.`)
   // DP-D1: a dataset has no private state, so a draft cannot become one —
   // holding it would publish somebody's working copy sideways.
   if (set.status !== 'published') {
     throw new HoldError(
       409,
       `“${set.title}” is a ${set.status === 'archived' ? 'archived set' : 'draft'} — publish it first, ` +
-        'and then its table can be held as a dataset.',
+        'and then its table can be saved as a dataset.',
     )
   }
 
   const title = typeof input.name === 'string' ? input.name.trim().slice(0, 200) : ''
   if (!title) throw new HoldError(400, 'Give the dataset a name.')
   const whatItAnswers = typeof input.whatItAnswers === 'string' ? input.whatItAnswers.trim().slice(0, 500) : ''
-  if (!whatItAnswers) throw new HoldError(400, 'Say what this dataset answers before holding it.')
+  if (!whatItAnswers) throw new HoldError(400, 'Say what this dataset answers before saving it.')
 
   const slug = slugify(title)
   if (!slug) throw new HoldError(400, `“${title}” has nothing in it a web address can carry.`)
@@ -517,7 +517,7 @@ export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
 
   const table = await tableColumnsOf(set)
   if (!table.length) {
-    throw new HoldError(409, `“${set.title}” has no county columns yet, so there is no table to hold.`)
+    throw new HoldError(409, `“${set.title}” has no county columns yet, so there is no table to save.`)
   }
 
   // Which columns, and which of them the layer draws.
@@ -536,7 +536,7 @@ export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
       if (!column) throw new HoldError(400, `“${id}” is not a county column of this set.`)
       chosen.push(column)
     }
-    if (!chosen.length) throw new HoldError(400, 'Choose at least one column to hold.')
+    if (!chosen.length) throw new HoldError(400, 'Choose at least one column to save.')
   }
 
   const primaryId = typeof input.primary === 'string' ? input.primary : ''
@@ -545,7 +545,7 @@ export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
     throw new HoldError(
       400,
       primaryId
-        ? `“${primaryId}” is not one of the columns being held, so it cannot be the one the map draws.`
+        ? `“${primaryId}” is not one of the columns being saved, so it cannot be the one the map draws.`
         : 'Say which column the map should draw.',
     )
   }
@@ -589,7 +589,7 @@ export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
 
   const meta: Record<string, unknown> = {
     title,
-    source: `The working set “${set.title}” (set:${set.slug}), held as a table on ${today}. Each column keeps its own source; see lineage.`,
+    source: `The set “${set.title}” (set:${set.slug}), saved as a table on ${today}. Each column keeps its own source; see lineage.`,
     organization: BLO,
     category,
     status: 'published',
@@ -603,7 +603,7 @@ export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
     // but the raw-manifest disclosure can see them; a file written by the app
     // should not inherit that.
     description:
-      `What the working set “${set.title}” says about each county: ${ordered.length} ` +
+      `What the set “${set.title}” says about each county: ${ordered.length} ` +
       `${ordered.length === 1 ? 'column' : 'columns'} over ${rows.length.toLocaleString('en-US')} ` +
       `${rows.length === 1 ? 'county' : 'counties'}. A blank cell is measured-but-missing; a 0 is counted-absent.`,
     whatItAnswers,
@@ -613,7 +613,7 @@ export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
       cleaning: cleaningNote(ordered, primary),
       licence: 'Derived from data the library already holds; each input keeps its own licence.',
       knownGaps:
-        'Every number is the value the set held when this was written — nothing here re-reads its inputs, ' +
+        'Every number is the value the set had when this was written — nothing here re-reads its inputs, ' +
         'so a later change to one of them does not change this file. Counties no input measured are blank.',
     },
     layer: {
@@ -626,8 +626,8 @@ export async function holdSetAsDataset(input: HoldInput): Promise<HoldResult> {
       direction: primary.direction,
       range: primary.range,
       name: primary.name === title ? title : `${primary.name} (${title})`,
-      description: primary.method || `${primary.name}, from the working set “${set.title}”.`,
-      source: `Working set “${set.title}” (set:${set.slug})`,
+      description: primary.method || `${primary.name}, from the set “${set.title}”.`,
+      source: `Set “${set.title}” (set:${set.slug})`,
       year: covers,
     },
     ...(ordered.length > 1

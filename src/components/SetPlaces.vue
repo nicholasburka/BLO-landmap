@@ -24,8 +24,10 @@
       </form>
       <template v-else>
         <h2 class="p-name" data-testid="places-name">{{ name }}</h2>
+        <!-- The name tells one list from another, so there is nothing to rename
+             it for until there is another. -->
         <button
-          v-if="canEdit"
+          v-if="canEdit && others.length"
           ref="renameButton"
           type="button"
           class="blo-act"
@@ -34,6 +36,9 @@
           @click="startNaming"
         >Rename</button>
       </template>
+      <RouterLink v-if="places.length > 1" :to="compareHref" class="blo-act" data-testid="places-compare">{{
+        places.length > MAX_COMPARE_COUNTIES ? `Compare the first ${MAX_COMPARE_COUNTIES}` : 'Compare these'
+      }}</RouterLink>
       <label v-if="places.length" class="p-only">
         <input
           type="checkbox"
@@ -148,7 +153,7 @@
     <p v-if="error" class="state-note error" role="alert" data-testid="places-error">{{ error }}</p>
 
     <section v-if="others.length" class="p-others" data-testid="places-others">
-      <p class="blo-type-meta">This set also holds other selections. They are kept, but cannot be opened here yet.</p>
+      <p class="blo-type-meta">This set also has other lists of marked places. They are kept, but cannot be opened here yet.</p>
       <ul>
         <li v-for="other in others" :key="other.id" data-testid="places-other">
           {{ other.name }} — {{ countiesLine(other.places.length) }}
@@ -169,8 +174,10 @@
  * Counties tab already has.
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import PlaceUndo from '@/components/PlaceUndo.vue'
 import SetCountyDrawer from '@/components/SetCountyDrawer.vue'
+import { MAX_COMPARE_COUNTIES } from '@/lib/compare'
 import { contextCell, type JoinedColumn } from '@/lib/countyJoin'
 import { getCountyByGeoId, initCountyLookup } from '@/lib/countyLookup'
 import { readable } from '@/lib/layerStats'
@@ -188,13 +195,15 @@ const props = defineProps<{
   canEdit: boolean
   /** Who can see and change these, as a sentence. '' to say nothing. */
   access?: string
+  /** Compare, opened on these counties in this order. */
+  compareHref: string
   /** Would the Map tab draw one? Not on a phone, nor with no layers. */
   hasMap: boolean
   /** The last county unmarked, while it can still be put back. */
   removed: Removal | null
   /** Are the other tabs filtered to these? */
   only: boolean
-  /** The derived column to print beside each county, or null. */
+  /** The index (or calculated column) to print beside each county, or null. */
   index: { label: string; values: JoinedColumn['values'] } | null
   /** The Counties tab's layers, its reader of them, and the derived columns. */
   layers: { id: string; name: string }[]

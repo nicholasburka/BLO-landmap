@@ -95,7 +95,7 @@ function pick(value: string): void {
       <button
         type="button"
         class="chip"
-        :class="{ active: !modelValue }"
+        :class="{ 'chip-all': !modelValue }"
         :aria-pressed="!modelValue"
         data-chip=""
         @click="emit('update:modelValue', '')"
@@ -178,7 +178,14 @@ function pick(value: string): void {
   color: #ffffff;
 }
 
-/* "No organization" is a gap to fill, not a publisher. */
+/* No filter is on, so "All" says so quietly. A dark chip is a filter
+   somebody chose. */
+.chip-all {
+  border-color: var(--blo-ink, #111);
+  color: var(--blo-ink, #111);
+}
+
+/* "No publisher" is a gap to fill, not a publisher. */
 .chip.muted {
   border-style: dashed;
 }

@@ -59,12 +59,10 @@ const itemsFor = (sections: typeof RESOURCES | typeof FUNCTIONS) =>
     label: section.label,
     icon: section.icon,
     active: section.match.test(route.path),
-    // P5-55: the badge is the whole point of Compare being reachable from
-    // here — counties added from the map or a layer's table pile up out of
-    // sight until something says how many are waiting. Compare is a tool on
-    // Analysis now, so the count rides on that tab. PP-A3: it counts the
-    // current set's places, or the shortlist when there is no current set.
-    badge: section.to === '/analysis' ? placesCount.value : 0,
+    // How many places are marked in the current set, or how many counties are
+    // on the shortlist when there is no current set (PP-A3). It rides on Sets
+    // because places belong to a set; on Analysis it read as "three analyses".
+    badge: section.to === '/sets' ? placesCount.value : 0,
   }))
 
 /** The badge is a bare number, so its name says of what, and where they are. */

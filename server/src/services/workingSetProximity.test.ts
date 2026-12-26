@@ -601,7 +601,7 @@ describe('what it refuses, and what it says', () => {
   it('refuses a set that does not exist, by name', async () => {
     const { status, message } = await refusal({ set: 'no-such-set' })
     expect(status).toBe(404)
-    expect(message).toBe('There is no working set called “no-such-set”.')
+    expect(message).toBe('There is no set called “no-such-set”.')
   })
 
   it('refuses a layer the set does not name, rather than reaching outside it', async () => {
@@ -610,14 +610,14 @@ describe('what it refuses, and what it says', () => {
     const slug = await aSet({ layers: [], datasets: ['target-index'] })
     const { status, message } = await refusal({ set: slug })
     expect(status).toBe(400)
-    expect(message).toContain('is not a layer this working set names')
+    expect(message).toContain('is not a layer in this set')
     expect(message).toContain('outside the set')
   })
 
   it('refuses a dataset the set does not name', async () => {
     const { status, message } = await refusal({ from: 'target-index-not-a-member' })
     expect(status).toBe(400)
-    expect(message).toContain('is not in this working set')
+    expect(message).toContain('is not in this set')
   })
 
   it('refuses a set with no anchor and no `from`', async () => {

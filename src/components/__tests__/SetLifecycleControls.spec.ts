@@ -216,7 +216,7 @@ describe('publishing', () => {
     await w.get('[data-testid="publish-form"]').trigger('submit')
     await flushPromises()
     expect(w.get('[data-testid="publish-twin-line"]').text()).toBe(
-      '“Redevelopment dashboard” already holds exactly these — 6 datasets · 1 layer.',
+      '“Redevelopment dashboard” already has exactly these: 6 datasets · 1 layer.',
     )
     expect(w.get('[data-testid="publish-twin-open"]').attributes('href')).toBe('/sets/redevelopment-dashboard')
     expect(w.get('[data-testid="publish-twin-open"]').text()).toBe('Open it')
@@ -289,12 +289,56 @@ describe('archive, restore and unpublish', () => {
     expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe('Restored to the library.')
   })
 
-  it('says a new share link comes with an unpublish', async () => {
+  it('asks before unpublishing, naming what the team and old links lose', async () => {
     mockedUnpublish.mockResolvedValue({ ...row(), status: 'draft' } as WorkingSetRow)
     const w = await mountIt(row({ status: 'published', shareHref: undefined }))
     await w.get('[data-testid="set-unpublish"]').trigger('click')
+    expect(w.get('[data-testid="set-unpublish-ask"]').text().replace(/\s+/g, ' ')).toBe(
+      'Take “Infrastructure access” back to a private draft? Your team will lose access and links you have shared ' +
+        'will stop working. You can publish it again.',
+    )
+    expect(mockedUnpublish).not.toHaveBeenCalled()
+
+    await w.get('[data-testid="set-unpublish-cancel"]').trigger('click')
+    expect(w.find('[data-testid="set-unpublish-ask"]').exists()).toBe(false)
+    expect(mockedUnpublish).not.toHaveBeenCalled()
+
+    await w.get('[data-testid="set-unpublish"]').trigger('click')
+    await w.get('[data-testid="set-unpublish-confirm"]').trigger('click')
     await flushPromises()
-    expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe('Back to a draft. It has a new share link.')
+    expect(mockedUnpublish).toHaveBeenCalledWith('infrastructure-access')
+    expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe(
+      'Back to a private draft. Links you shared before no longer work; it has a new one.',
+    )
+  })
+
+  it('puts Unpublish last and fills it only once it is being confirmed', async () => {
+    for (const compact of [false, true]) {
+      const w = await mountIt(row({ status: 'published', shareHref: undefined }), compact)
+      const filled = () => w.findAll('.blo-act--write').map(b => b.attributes('data-testid'))
+      expect(w.findAll('[data-testid="set-verbs"] .blo-act').at(-1)!.attributes('data-testid')).toBe('set-unpublish')
+      expect(filled()).toEqual([])
+      await w.get('[data-testid="set-unpublish"]').trigger('click')
+      expect(filled()).toEqual(['set-unpublish-confirm'])
+    }
+  })
+
+  it('fills one control at a time on a draft, and none in a row', async () => {
+    const page = await mountIt()
+    const filled = () => page.findAll('.blo-act--write').map(b => b.attributes('data-testid'))
+    expect(filled()).toEqual(['set-publish'])
+    await page.get('[data-testid="set-delete"]').trigger('click')
+    expect(filled()).toEqual(['set-delete-confirm'])
+    expect((await mountIt(row(), true)).find('.blo-act--write').exists()).toBe(false)
+  })
+
+  it('tells its owner, and nobody else, that only they can see a draft', async () => {
+    const mine = await mountIt()
+    expect(mine.get('[data-testid="set-draft-private"]').text()).toBe(
+      'Only you can see this set, unless you share its link.',
+    )
+    expect((await mountIt(row({ owner: 'sam' }))).find('[data-testid="set-draft-private"]').exists()).toBe(false)
+    expect((await mountIt(row({ status: 'published' }))).find('[data-testid="set-draft-private"]').exists()).toBe(false)
   })
 })
 
@@ -348,7 +392,7 @@ describe('share', () => {
       `${window.location.origin}/sets/infrastructure-access?share=${'f'.repeat(32)}`,
     )
     expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe(
-      'Copied. Anyone with this link can open it; it is not in the library.',
+      'Copied. Anyone on the team with this link can open it; it is not in the library yet.',
     )
   })
 
@@ -412,13 +456,15 @@ describe('work in this set', () => {
     const w = await mountIt()
     await w.get('[data-testid="set-work-here"]').trigger('click')
     await flushPromises()
-    expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe('Current set is not wired up yet.')
+    expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe(
+      'Your current set could not be remembered. Try again in a moment.',
+    )
     expect(w.find('[data-testid="set-lifecycle-error"]').exists()).toBe(false)
   })
 })
 
 describe('in a row, rather than on the set’s own page', () => {
-  it('trades the pill, Share and Work-in-this-set for Open — and Fork on a published set', async () => {
+  it('trades the pill, Share and Work-in-this-set for Open — and Make my own copy on a published set', async () => {
     const draft = await mountIt(row(), true)
     expect(draft.find('[data-testid="set-standing"]').exists()).toBe(false)
     expect(draft.find('[data-testid="set-share"]').exists()).toBe(false)
@@ -427,18 +473,18 @@ describe('in a row, rather than on the set’s own page', () => {
     expect(draft.find('[data-testid="set-fork"]').exists()).toBe(false)
 
     const published = await mountIt(row({ status: 'published', shareHref: undefined }), true)
-    expect(published.find('[data-testid="set-fork"]').exists()).toBe(true)
+    expect(published.get('[data-testid="set-fork"]').text()).toBe('Make my own copy')
   })
 
-  it('forks a published set into a draft of your own, naming where it came from', async () => {
-    mockedFork.mockResolvedValue({ slug: 'infrastructure-access-fork', name: 'Infrastructure access (fork)' })
+  it('copies a published set into a draft of your own, naming where it came from', async () => {
+    mockedFork.mockResolvedValue({ slug: 'infrastructure-access-fork', name: 'Infrastructure access (my copy)' })
     const w = await mountIt(row({ status: 'published', shareHref: undefined }), true)
     await w.get('[data-testid="set-fork"]').trigger('click')
     await flushPromises()
     expect(mockedFork).toHaveBeenCalledTimes(1)
     expect(w.get('[data-testid="set-lifecycle-note"]').text()).toBe(
-      'Forked as a draft of your own: Infrastructure access (fork).',
+      'Copied as a private draft of your own: Infrastructure access (my copy).',
     )
-    expect(w.emitted('forked')).toEqual([[{ slug: 'infrastructure-access-fork', name: 'Infrastructure access (fork)' }]])
+    expect(w.emitted('forked')).toEqual([[{ slug: 'infrastructure-access-fork', name: 'Infrastructure access (my copy)' }]])
   })
 })

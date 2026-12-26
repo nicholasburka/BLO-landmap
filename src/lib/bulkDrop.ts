@@ -103,7 +103,7 @@ export function formatCents(cents: number): string {
 export function checkBulkFiles(files: readonly File[]): string | null {
   if (!files.length) return 'Choose a folder or some files first.'
   if (files.length > BULK_MAX_FILES) {
-    return `That is ${files.length} files. Drop at most ${BULK_MAX_FILES} at a time.`
+    return `That is ${files.length} files. Add at most ${BULK_MAX_FILES} at a time.`
   }
   const big = files.find(f => f.size > BULK_MAX_FILE_BYTES)
   if (big) return `"${big.name}" is too large — the limit is ${formatBytes(BULK_MAX_FILE_BYTES)} per file.`
@@ -152,14 +152,14 @@ export async function startBulkDrop(files: readonly File[], input: BulkDropInput
   if (input.collectionTitle?.trim()) form.set('collectionTitle', input.collectionTitle.trim())
   for (const file of files) form.append('files', file, file.name)
   const res = await internalFetch('/api/library/bulk', { method: 'POST', body: form })
-  if (!res.ok) throw new Error(await errorMessage(res, `the drop did not land (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `the upload did not work (${res.status})`))
   invalidateCatalogCache()
   return (await res.json()) as BulkDropStatus
 }
 
 export async function fetchBulkStatus(dropId: string): Promise<BulkDropStatus> {
   const res = await internalFetch(`/api/library/bulk/${encodeURIComponent(dropId)}`)
-  if (!res.ok) throw new Error(await errorMessage(res, `could not read the drop (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `could not read how the upload is going (${res.status})`))
   return (await res.json()) as BulkDropStatus
 }
 

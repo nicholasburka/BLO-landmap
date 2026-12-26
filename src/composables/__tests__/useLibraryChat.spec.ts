@@ -45,7 +45,7 @@ import {
   type ChatToolCall,
   type RecoveredTurn,
 } from '@/lib/libraryChat'
-import { AskRequestError } from '@/lib/ask'
+import { AskRequestError, clearRecentQuestions, recentQuestions, rememberQuestion } from '@/lib/ask'
 import { useLibraryChat, actionStateOf } from '../useLibraryChat'
 
 const mockedList = vi.mocked(listChats)
@@ -202,6 +202,30 @@ describe('a turn', () => {
     expect(answer).toMatchObject({ id: 9, role: 'assistant', pending: false })
     expect(answer.citations).toHaveLength(1)
     expect(chat$.streaming.value).toBe(false)
+  })
+
+  it('keeps a question whose answer cited something, for "Insert citation" to offer', async () => {
+    clearRecentQuestions()
+    const cite = (cited: boolean): ChatEvent => ({
+      type: 'citations',
+      citations: [{ n: 1, slug: 'parcels', kind: 'dataset', title: 'Parcels', href: '/library/parcels', snippet: '', cited }],
+    })
+    const chat$ = await openThread()
+    streams([{ type: 'text', text: 'Nothing on that.' }, cite(false)])
+    await chat$.send('what is on Mars?')
+    expect(recentQuestions()).toEqual([])
+
+    streams([{ type: 'text', text: 'Three [1].' }, cite(true)])
+    await chat$.send('what is in Shelby?')
+    expect(recentQuestions().map(item => item.q)).toEqual(['what is in Shelby?'])
+
+    // One an Ask box already kept, with its dataset, is not kept twice.
+    clearRecentQuestions()
+    rememberQuestion('what is in Shelby?', 'parcels')
+    streams([{ type: 'text', text: 'Three [1].' }, cite(true)])
+    await chat$.send('what is in Shelby?')
+    expect(recentQuestions()).toMatchObject([{ q: 'what is in Shelby?', dataset: 'parcels' }])
+    clearRecentQuestions()
   })
 
   it('renders the live text while the answer is still streaming', async () => {

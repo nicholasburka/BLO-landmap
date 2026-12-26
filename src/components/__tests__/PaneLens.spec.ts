@@ -443,14 +443,11 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
     expect((w.get('[data-testid="pane-lens-index"]').element as HTMLInputElement).checked).toBe(false)
   })
 
-  it('is a panel of Shows — the one Write is Save as working set (MW-5)', async () => {
+  it('fills nothing: the main job is on the page this map sits beside', async () => {
     withManifest([ENTRY])
     const w = lens()
     await w.get('[data-testid="pane-lens-layers-toggle"]').trigger('click')
     for (const button of w.findAll('button')) {
-      // SaveAsSetControl's own button is the deliberate exception — it
-      // writes a working set, which is the whole reason MW-5 mounts it here.
-      if ((button.attributes('data-testid') ?? '').startsWith('save-as-set')) continue
       // DP-C2: the browser's own chrome — a chip, a topic heading — is
       // neither a Show nor a Write. It narrows a list in place, which is
       // what a filter is, and it wears its own class to say so.
@@ -458,7 +455,6 @@ describe('PaneLens — the layers it could draw (MW-4)', () => {
       expect(button.classes()).toContain('blo-act')
       expect(button.classes()).not.toContain('blo-act--write')
     }
-    expect(w.get('[data-testid="save-as-set"]').classes()).toContain('blo-act--write')
   })
 
   it('offers neither Save view nor What is this? — a pane is not the public map', async () => {

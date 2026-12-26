@@ -545,7 +545,7 @@ describe('rerunDerivedColumn', () => {
   })
 
   it('refuses a column that does not record what produced it', async () => {
-    await expect(rerunDerivedColumn('memphis', { ...stale, rerun: null })).rejects.toThrow('cannot be re-run')
+    await expect(rerunDerivedColumn('memphis', { ...stale, rerun: null })).rejects.toThrow('cannot be updated')
     expect(mockedFetch).not.toHaveBeenCalled()
   })
 })
@@ -1158,7 +1158,7 @@ describe('the county table as a CSV (DP-A4)', () => {
 
   it('opens with the set, the count, every method sentence and the blank/zero key', () => {
     const lines = csv().split('\r\n')
-    expect(lines[0]).toBe('Memphis redevelopment — what this working set says per county')
+    expect(lines[0]).toBe('Memphis redevelopment — what this set says per county')
     expect(lines[1]).toBe('"2 counties, by county name, A–Z"')
     // The derived column's own method, named by its column. The raw layer
     // column has no method and contributes no line.
@@ -1200,7 +1200,7 @@ describe('the county table as a CSV (DP-A4)', () => {
   it('names the file after the set', () => {
     expect(setCountyCsvFilename('Memphis redevelopment')).toBe('memphis-redevelopment-counties.csv')
     expect(setCountyCsvFilename('Infrastructure access!')).toBe('infrastructure-access-counties.csv')
-    expect(setCountyCsvFilename('   ')).toBe('working-set-counties.csv')
+    expect(setCountyCsvFilename('   ')).toBe('set-counties.csv')
   })
 })
 

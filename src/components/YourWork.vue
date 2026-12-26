@@ -126,7 +126,7 @@ defineExpose({ refresh })
     <p v-if="loading" class="state-note" data-testid="your-work-loading">Looking for your sets…</p>
     <p v-else-if="error" class="state-note error" data-testid="your-work-error">{{ error }}</p>
     <p v-else-if="!visible.length" class="state-note" data-testid="your-work-empty">
-      Nothing of your own yet. Draw some layers together with New working set, or fork a published set.
+      Nothing of your own yet. Press New set to start one.
     </p>
 
     <div v-else class="work-table-wrap">
@@ -135,9 +135,9 @@ defineExpose({ refresh })
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Status</th>
-            <th scope="col">Holds</th>
+            <th scope="col">Contents</th>
             <th scope="col">Edited</th>
-            <th scope="col">Verbs</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>

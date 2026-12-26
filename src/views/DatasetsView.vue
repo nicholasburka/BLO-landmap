@@ -628,7 +628,7 @@ const orderedRows = computed(() => {
 function publisherOf(row: DatasetRow): GroupKey {
   const parent = row.organization ? organizationParent(row.organization) : null
   if (parent) return { id: parent, label: organizationLabel(parent) }
-  return { id: row.organization, label: row.organizationLabel || 'No organization' }
+  return { id: row.organization, label: row.organizationLabel || 'No publisher' }
 }
 
 const byOrganization = (row: DatasetRow): GroupKey => publisherOf(row)
@@ -1175,8 +1175,8 @@ onMounted(async () => {
       <header class="datasets-header">
         <h1>Datasets</h1>
         <p class="lede">
-          Everything with rows in it — our archive, the external sources we point at and fetch on demand, and the
-          public map's own layers.
+          Every table of data: our archive (we have a copy), external sources (someone else hosts them, and we look
+          them up when asked), and the public map's own layers.
         </p>
       </header>
 
@@ -1256,7 +1256,7 @@ onMounted(async () => {
           v-model="workingSet"
           :facets="workingSetFacets"
           :heading="ROW_LABELS.workingSet"
-          label="Filter by working set"
+          label="Filter by set"
           data-testid="working-set-chips"
         />
       </div>
@@ -1350,7 +1350,7 @@ onMounted(async () => {
           Nothing matches these filters.
           <button type="button" class="link-btn" @click="clearFilters">Clear filters</button>
         </template>
-        <template v-else>No datasets yet — nothing has been pushed or registered.</template>
+        <template v-else>No datasets yet. Add one from New.</template>
       </p>
 
       <GroupedList
@@ -1474,6 +1474,7 @@ onMounted(async () => {
         </span>
         <AddToSetControl
           require-set
+          primary
           :datasets="pickedTargets.datasets"
           :dataset-names="pickedTargets.datasetNames"
           :layers="pickedTargets.layers"

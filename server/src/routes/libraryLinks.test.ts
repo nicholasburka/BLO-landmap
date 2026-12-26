@@ -197,7 +197,7 @@ describe('POST /api/library/links', () => {
     const auth = await login()
     const res = await post(auth, { url: 'https://example.gov/x', source: { geography: 'county' } })
     expect(res.status).toBe(400)
-    expect(res.body.error).toMatch(/provider/)
+    expect(res.body.error).toMatch(/publisher/)
     expect(await listFiles('library/sources/')).toEqual([])
     expect(await listFiles('library/incoming/')).toEqual([])
   })

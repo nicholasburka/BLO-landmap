@@ -80,7 +80,7 @@ export async function fetchWikiPage(slug: string): Promise<WikiPage | null> {
   const res = await internalFetch(`/api/wiki/${encodeURIComponent(slug)}`)
   if (res.status === 404) return null
   if (!res.ok) {
-    throw new Error(await errorMessage(res, `Failed to load wiki page (${res.status})`))
+    throw new Error(await errorMessage(res, `Failed to load the page (${res.status})`))
   }
   return (await res.json()) as WikiPage
 }
@@ -99,7 +99,7 @@ export async function saveWikiPage(
   options: WikiSaveOptions = {},
 ): Promise<WikiSaveResult> {
   if (new Blob([markdown]).size > WIKI_PAGE_MAX_BYTES) {
-    throw new Error('This page is too large: wiki pages are limited to 1 MB of markdown')
+    throw new Error('This page is too large: pages are limited to 1 MB of markdown')
   }
   const headers: Record<string, string> = { 'Content-Type': 'text/markdown' }
   if (options.ifUnmodifiedSince) headers['If-Unmodified-Since'] = options.ifUnmodifiedSince
@@ -116,7 +116,7 @@ export async function saveWikiPage(
     )
   }
   if (!res.ok) {
-    throw new Error(await errorMessage(res, `Failed to save wiki page (${res.status})`))
+    throw new Error(await errorMessage(res, `Failed to save the page (${res.status})`))
   }
   // A wiki page is a catalog row too, and saving one rewrites the `mentionedBy`
   // lists of everything it links (P5-89). Here rather than at each caller: the

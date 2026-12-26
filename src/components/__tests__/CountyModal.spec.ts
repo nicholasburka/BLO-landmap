@@ -25,10 +25,10 @@ const router = createRouter({
   routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
 })
 
-async function mountModal(countyId = '47157') {
+async function mountModal(countyId = '47157', props: Record<string, unknown> = {}) {
   await loadPlaces() // App.vue's job
   const wrapper = mount(CountyModal, {
-    props: { show: true, countyId, countyName: 'Shelby County' },
+    props: { show: true, countyId, countyName: 'Shelby County', ...props },
     global: { plugins: [router] },
   })
   await flushPromises()
@@ -65,7 +65,7 @@ describe('CountyModal — add to shortlist (P5-55)', () => {
     await button.trigger('click')
     expect(shortlist.value).toEqual(['47157'])
     expect(w.get('[data-testid="modal-shortlist"]').text()).toContain('On shortlist')
-    expect(w.get('[data-testid="modal-compare-link"]').text()).toContain('Compare 1 county')
+    expect(w.get('[data-testid="modal-compare-link"]').text()).toBe('Compare 1 shortlisted county →')
     expect(w.get('[data-testid="modal-compare-link"]').attributes('href')).toBe('/compare')
   })
 
@@ -73,12 +73,31 @@ describe('CountyModal — add to shortlist (P5-55)', () => {
     internalUser.value = { username: 'maria', role: 'internal' }
     shortlist.value = Array.from({ length: MAX_COMPARE_COUNTIES }, (_, i) => String(20000 + i))
     const w = await mountModal('47157')
-    expect(w.get('[data-testid="modal-compare-link"]').text()).toContain('Compare 12 counties')
+    expect(w.get('[data-testid="modal-compare-link"]').text()).toBe('Compare 12 shortlisted counties, not including this one →')
     const button = w.get('[data-testid="modal-shortlist"]')
     expect(button.text()).toBe('Shortlist full')
     expect(button.attributes('disabled')).toBeDefined()
     await button.trigger('click')
     expect(shortlist.value).toHaveLength(MAX_COMPARE_COUNTIES)
+  })
+})
+
+describe('CountyModal — what the index score is called', () => {
+  const SCORED = { combinedScoreV2: { blo_score_v2: 3.29 } }
+
+  it('names it the BLO Livability Index with nothing turned on', async () => {
+    const w = await mountModal('47157', SCORED)
+    expect(w.get('.blo-v2-section .score-header').text()).toContain('BLO Livability Index:')
+    expect(w.find('[data-testid="modal-every-measure"]').exists()).toBe(false)
+  })
+
+  it('still does when the reader has layers of their own on, and heads the list under it separately', async () => {
+    const w = await mountModal('47157', { ...SCORED, score: 71, activeStats: [{ layerId: 'pct_Black', name: 'Percent Black', value: '54%' }] })
+    expect(w.get('[data-testid="modal-active"]').text()).toContain('Your score:')
+    const header = w.get('.blo-v2-section .score-header').text()
+    expect(header).toContain('BLO Livability Index:')
+    expect(header).not.toContain('Every public measure')
+    expect(w.get('[data-testid="modal-every-measure"]').text()).toBe('Every public measure for this county')
   })
 })
 

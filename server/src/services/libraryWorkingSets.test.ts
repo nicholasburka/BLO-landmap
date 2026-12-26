@@ -307,7 +307,7 @@ describe('editing a set', () => {
     expect(updated?.derived).toEqual([{ id: 'miles-to-transmission', computedBy: 'proximity' }])
     expect(updated?.purpose).toBe('narrowed to two counties')
     // And the count reaches the sentence the catalog shows.
-    expect(describeWorkingSet(updated!)).toContain('1 derived column')
+    expect(describeWorkingSet(updated!)).toContain('1 calculated column')
   })
 
   it('reads a hand-edited manifest tolerantly instead of throwing', async () => {
@@ -331,7 +331,7 @@ describe('editing a set', () => {
     const { slug } = await aSet()
     const line = describeWorkingSet((await getWorkingSet(slug))!)
     expect(line).toBe(
-      'Working set · Which parcels can be redeveloped, and what bears on siting · 3 datasets · 1 layer · anchored on memphis-sites',
+      'Set · Which parcels can be redeveloped, and what bears on siting · 3 datasets · 1 layer · anchored on memphis-sites',
     )
   })
 

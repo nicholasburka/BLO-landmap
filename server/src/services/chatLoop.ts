@@ -635,9 +635,11 @@ function quoted(value: unknown): string {
   return text ? `“${text.length > 80 ? `${text.slice(0, 79)}…` : text}”` : ''
 }
 
-function count(result: unknown, key: string): string {
+/** " · 6 results", or nothing at all while the call is still running: the
+ *  noun without its number read as part of the question it followed. */
+function count(result: unknown, key: string, one: string): string {
   const value = (result as Record<string, unknown> | undefined)?.[key]
-  return typeof value === 'number' ? ` · ${value.toLocaleString()}` : ''
+  return typeof value === 'number' ? ` · ${value.toLocaleString()} ${value === 1 ? one : `${one}s`}` : ''
 }
 
 /**
@@ -665,7 +667,7 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
   const place = (args.address as string) || (args.geoid as string) || 'the given point'
   switch (name) {
     case 'search_library':
-      return `Searched the library for ${quoted(args.query)}${count(result, 'count')} results`
+      return `Searched the library for ${quoted(args.query)}${count(result, 'count', 'result')}`
     case 'list_topics':
       return 'Listed the library’s subjects'
     case 'get_entry':
@@ -675,7 +677,7 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
     case 'read_document':
       return `Read ${args.file ? quoted(args.file) : 'the document'} from ${quoted(args.slug)}`
     case 'query_dataset':
-      return `Queried the ${quoted(args.slug)} table${count(result, 'rowCount')} rows`
+      return `Queried the ${quoted(args.slug)} table${count(result, 'rowCount', 'row')}`
     case 'list_layers':
       return 'Listed the map layers'
     case 'get_layer':
@@ -706,7 +708,7 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
       return `Read ${host} — ${page.title} · ${approximateWords(page.text).toLocaleString()} words`
     }
     case 'fetch_for_place':
-      return `Fetched ${quoted(args.source)} for ${place}${count(result, 'count')} rows`
+      return `Fetched ${quoted(args.source)} for ${place}${count(result, 'count', 'row')}`
     case 'place_report':
       return `Ran a place report for ${place}`
     case 'list_place_slices':
@@ -731,20 +733,30 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
     // with the set's real name and its real counts before the card is shown;
     // these are what the line says when the set cannot be read.
     case 'create_working_set':
-      return `Make the draft working set ${quoted(args.name)}${
-        slugList(args.datasets).length ? ` holding ${plural(slugList(args.datasets).length, 'dataset')}` : ''
+      return `Make a private set ${quoted(args.name)}${
+        slugList(args.datasets).length ? ` with ${plural(slugList(args.datasets).length, 'dataset')}` : ''
       }`
     case 'add_working_set_datasets':
       return `Add ${plural(slugList(args.datasets).length, 'dataset')} to ${quoted(args.workingSet)}`
     case 'remove_working_set_datasets':
       return `Remove ${plural(slugList(args.datasets).length, 'dataset')} from ${quoted(args.workingSet)}`
     case 'set_working_set_datasets':
-      return `Replace what ${quoted(args.workingSet)} holds with ${plural(
+      return `Replace the datasets in ${quoted(args.workingSet)} with ${plural(
         slugList(args.datasets).length,
         'dataset',
       )}`
     case 'publish_working_set':
       return `Publish ${quoted(args.workingSet)} to the library`
+    // The set's calculated columns. Before these a proposal to make an index
+    // read "The assistant wants to: Used build_index".
+    case 'build_index':
+      return `Save the index ${quoted(args.name)} on ${quoted(args.workingSet)}`
+    case 'measure_proximity':
+      return `Measure distances and save them on ${quoted(args.workingSet)}`
+    case 'rename_column':
+      return `Rename ${quoted(args.column)} on ${quoted(args.workingSet)} to ${quoted(args.name)}`
+    case 'remove_column':
+      return `Remove ${quoted(args.column)} from ${quoted(args.workingSet)} for good`
 
     case 'set_query_state': {
       const layers = Array.isArray(args.layers) ? args.layers.length : 0
@@ -757,9 +769,12 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
     case 'append_to_page':
       return `Add a section to the page ${quoted(args.slug)}`
     case 'update_page':
-      return `Replace the page ${quoted(args.slug)}`
+      // `create` makes a page that is not there and still replaces one that is.
+      return args.create === true
+        ? `Write the page ${quoted(args.slug)}, replacing it if it exists`
+        : `Replace the page ${quoted(args.slug)}`
     case 'drop_link':
-      return `File the link ${args.url}`
+      return `Add the link ${args.url} to the library`
     case 'save_view':
       return `Save the ${args.type ?? 'map'} view ${quoted(args.name)}`
     default:
@@ -810,7 +825,7 @@ export async function setProposalSummary(
 
   const asked = slugList(args.datasets)
   if (tool === 'set_working_set_datasets') {
-    return `Replace what ${name} holds with ${plural(asked.length, 'dataset')} (was ${set.datasets.length})`
+    return `Replace the datasets in ${name} with ${plural(asked.length, 'dataset')} (was ${set.datasets.length})`
   }
 
   const touched =
@@ -822,8 +837,8 @@ export async function setProposalSummary(
   // would be asking the person to confirm a no-op.
   if (!touched.length) {
     return tool === 'add_working_set_datasets'
-      ? `${name} already holds ${asked.length === 1 ? 'that' : 'those'} — nothing to add`
-      : `${name} does not hold ${asked.length === 1 ? 'that' : 'those'} — nothing to remove`
+      ? `${name} already has ${asked.length === 1 ? 'that' : 'those'} — nothing to add`
+      : `${name} does not have ${asked.length === 1 ? 'that' : 'those'} — nothing to remove`
   }
   const keeps =
     tool === 'add_working_set_datasets'

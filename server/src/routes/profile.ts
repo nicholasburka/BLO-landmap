@@ -102,14 +102,14 @@ router.put('/api/profile/prefs', async (req, res) => {
       // shape and a well-formed one nobody has is a 404 about the set, and
       // the two are only distinguishable in this order.
       if (!isSetSlug(raw)) {
-        res.status(400).json({ error: 'currentSet is a working set’s slug, or null.' })
+        res.status(400).json({ error: 'currentSet is a set’s slug, or null.' })
         return
       }
       const set = await getWorkingSet(raw, {
         actor: { id: userId, role: res.locals.internalUser?.role },
       })
       if (!set) {
-        res.status(409).json({ error: `There is no working set called “${raw}”.` })
+        res.status(409).json({ error: `There is no set called “${raw}”.` })
         return
       }
       currentSet = raw

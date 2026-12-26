@@ -169,7 +169,7 @@ const live = Cypress.env('INTERNAL_AUTH_LIVE') === '1' || Cypress.env('INTERNAL_
     // Nothing is picked, so no size limit is claimed yet.
     cy.get('[data-testid="new-limit"]').should('not.contain', 'MB')
 
-    // Quick drop: pick ONE file through the one zone, which routes it to the
+    // Upload now, describe later: pick ONE file through the one zone, which routes it to the
     // single-document form by count alone, then skip the form.
     const name = `cypress-drop-${Date.now()}.csv`
     cy.get('[data-testid="new-file-input"]').selectFile(
@@ -184,8 +184,8 @@ const live = Cypress.env('INTERNAL_AUTH_LIVE') === '1' || Cypress.env('INTERNAL_
     cy.get('[data-testid="bulk-chosen"]').should('not.exist')
     // One file, so the one limit that applies to one file.
     cy.get('[data-testid="new-limit"]').should('contain', '200 MB').and('not.contain', '100 MB')
-    cy.contains('[data-testid="document-form"] button', 'Quick drop').click()
-    cy.contains('[data-testid="document-drop-note"]', 'to file')
+    cy.contains('[data-testid="document-form"] button', 'Upload now, describe later').click()
+    cy.contains('[data-testid="document-drop-note"]', 'To file')
 
     // P6-5: the to-file queue is the first group on /docs, for whoever
     // dropped it (and for admins).
@@ -194,12 +194,12 @@ const live = Cypress.env('INTERNAL_AUTH_LIVE') === '1' || Cypress.env('INTERNAL_
 
     // File it from the entry-detail form (Example 5).
     cy.get('.filing-form input[aria-label="Title"]').clear().type('Cypress filed entry')
-    cy.get('.filing-form input[aria-label="Category"]').type('testing')
+    cy.get('.filing-form select[aria-label="Topic or purpose"]').select('research')
     cy.get('.filing-form input[aria-label="Tags"]').type('cypress, e2e')
-    cy.contains('.filing-form button', 'File').click()
-    cy.contains('.filing-note', 'needs-review')
+    cy.contains('.filing-form button', 'Save to library').click()
+    cy.contains('.filing-note', 'needs review')
     cy.contains('h1', 'Cypress filed entry')
-    cy.contains('.badge', 'needs-review')
+    cy.contains('.badge', 'needs review')
 
     // Log out so this spec leaves no session behind.
     cy.visit('/account')

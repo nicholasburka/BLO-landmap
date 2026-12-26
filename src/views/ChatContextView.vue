@@ -32,7 +32,7 @@
 
         <!-- Scope is the one part of the prompt that changes per turn. -->
         <form class="scope-form" @submit.prevent="load">
-          <label class="blo-type-meta" for="ctx-set">Render it scoped to a working set</label>
+          <label class="blo-type-meta" for="ctx-set">Render it scoped to a set</label>
           <input
             id="ctx-set"
             v-model="setSlug"
@@ -87,7 +87,7 @@
         <h2 class="blo-type-section">The internal layers, as the prompt names them</h2>
         <p class="blo-type-body blo-type-body--measure">
           Only a logged-in reader's prompt carries this. It is generated from the catalog, so it
-          grows as the library does — a working set's composite columns arrive here as county
+          grows as the library does — a set's indexes arrive here as county
           layers without anything being written by hand.
         </p>
         <pre class="prompt" data-testid="ctx-layers">{{ ctx.layersContext || '(none)' }}</pre>

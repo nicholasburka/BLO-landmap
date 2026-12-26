@@ -201,7 +201,7 @@ describe('PUT /api/wiki/:slug', () => {
     expect(note.status).toBe(201)
     const res = await putPage(auth, note.body.entry.slug, '# Clash')
     expect(res.status).toBe(409)
-    expect(res.body.error).toMatch(/taken/i)
+    expect(res.body.error).toMatch(/already used/i)
   })
 
   it('rejects an empty body with a 400', async () => {

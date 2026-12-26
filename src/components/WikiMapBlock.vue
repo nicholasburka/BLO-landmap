@@ -232,7 +232,7 @@ const note = computed(() => {
  *  a set-backed one. `viewOpenUrl` already answers that for every kind. */
 const openHref = computed(() => viewOpenUrl(props.view))
 
-const openLabel = computed(() => (props.view.workingSet ? 'Open the working set →' : 'Open the full map →'))
+const openLabel = computed(() => (props.view.workingSet ? 'Open the set →' : 'Open the full map →'))
 
 /**
  * The sentence that stands in for a map, when one does not stand here.
@@ -288,11 +288,11 @@ const standin = computed(() => {
     <!-- Closed by the reader, on a screen that could hold it: offer it back. -->
     <p v-else class="block-standin" data-testid="wiki-map-hidden">
       The map of “{{ view.name }}” is hidden.
-      <button type="button" class="block-show" data-testid="wiki-map-show" @click="reopen">Show it</button>
+      <button type="button" class="block-show" data-testid="wiki-map-show" @click="reopen">Show on map</button>
     </p>
 
     <p v-if="setGone" class="block-standin warn" data-testid="wiki-map-set-gone">
-      This view presents a working set called “{{ view.workingSet }}”, and the library does not have one by that name
+      This view belongs to a set called “{{ view.workingSet }}”, and the library does not have one by that name
       any more — so this map draws the view's own layers.
     </p>
 

@@ -147,7 +147,7 @@ const scoringIds = computed<string[]>(() => {
 /** The single layer whose gradient drives the choropleth right now.
  *  When ≥2 scoring layers are active, the choropleth shows a composite
  *  score using the BLO scale, so we render that gradient with a
- *  "Custom score" title. */
+ *  "Your score" title. */
 const primaryLegend = computed<LayerLegendInfo | null>(() => {
   const ids = scoringIds.value
   if (ids.length >= 2) {
@@ -159,7 +159,7 @@ const primaryLegend = computed<LayerLegendInfo | null>(() => {
 })
 
 const primaryTitle = computed(() => {
-  if (scoringIds.value.length >= 2) return 'Custom score'
+  if (scoringIds.value.length >= 2) return 'Your score'
   return primaryLegend.value?.name ?? ''
 })
 
@@ -167,7 +167,7 @@ const primaryTitle = computed(() => {
  * P7-10: the date under the title.
  *
  * Nothing when two or more layers are drawn, because then the title is
- * "Custom score" and the dates belong to the contributing layers one by one —
+ * "Your score" and the dates belong to the contributing layers one by one —
  * a single date over a composite of a 2014 layer and a 2024 one would be a
  * claim about neither. The breakdown rows carry them instead, which is the
  * case the ticket exists for.

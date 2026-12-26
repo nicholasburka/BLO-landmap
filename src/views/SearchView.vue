@@ -46,7 +46,7 @@ const boxEl = ref<HTMLInputElement | null>(null)
 
 const FILTER_LABELS: Record<FilterKey, string> = {
   kind: 'Kind',
-  organization: 'Organization',
+  organization: 'Publisher',
   topic: 'Topic',
   type: 'Type',
   purpose: 'Purpose',
@@ -192,8 +192,8 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
       <header class="search-header">
         <h1>Search</h1>
         <p class="search-sub">
-          <template v-if="scopeSet">The datasets and sources this working set names, and nothing else.</template>
-          <template v-else>Everything in the knowledge base — datasets, pages, analyses, documents, notes, layers, sources, and the organizations and sites that live inside a table.</template>
+          <template v-if="scopeSet">The datasets and external sources in this set, and nothing else.</template>
+          <template v-else>Everything in the library — datasets, pages, analyses, documents, notes, layers, external sources, and the organizations and sites that live inside a table.</template>
         </p>
       </header>
 
@@ -207,7 +207,7 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
         @clear="clearScope"
       />
       <p v-else-if="scopeGone" class="state-note" data-testid="scope-gone">
-        There is no working set called “{{ scopeSlug }}”, so this searched the whole library.
+        There is no set called “{{ scopeSlug }}”, so this searched the whole library.
       </p>
 
       <form class="search-box" role="search" @submit.prevent="submit">
@@ -217,7 +217,7 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
           type="search"
           class="search-input"
           placeholder="What are you looking for?"
-          aria-label="Search the knowledge base"
+          aria-label="Search the library"
           autocomplete="off"
           data-testid="search-box"
         />
@@ -282,12 +282,12 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
         <!-- Said once, in words: these rows are pages of documents, not
              things somebody filed under these words (spec §D.14). -->
         <p v-if="group.name === INSIDE_DOCUMENTS" class="group-note">
-          Matches in the text of documents we hold. Each one opens the document at that page.
+          Matches in the text of documents in the library. Each one opens the document at that page.
         </p>
         <!-- And these are not filed rows either: they live inside a table,
              and the badge says which one (P16-24). -->
         <p v-else-if="group.name === ROWS" class="group-note">
-          Things that live as a row inside a table we hold. Each one opens its table at that row.
+          Things that live as a row inside a table in our archive. Each one opens its table at that row.
         </p>
         <ul class="result-list">
           <li v-for="item in group.items" :key="item.key">

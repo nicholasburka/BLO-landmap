@@ -105,6 +105,32 @@ describe('the arguments under a set proposal', () => {
   })
 })
 
+describe('the button says what it does', () => {
+  const label = (tool: string, args: Record<string, unknown> = {}) =>
+    mountIt({ ...ADD, tool, args }).get('[data-testid="chat-proposal-run"]').text()
+
+  it.each([
+    ['create_note', 'Save the note'],
+    ['append_to_page', 'Add to the page'],
+    ['drop_link', 'Add the link'],
+    ['add_working_set_datasets', 'Add to the set'],
+    ['publish_working_set', 'Publish to the library'],
+    ['something_new', 'Yes, do it'],
+  ])('%s → %s', (tool, words) => expect(label(tool)).toBe(words))
+
+  it('does not call a page that may be new a replacement', () => {
+    expect(label('update_page')).toBe('Replace the page')
+    expect(label('update_page', { create: true })).toBe('Save the page')
+  })
+
+  it('is no longer filled once the reader has said Not now', async () => {
+    const card = mountIt(ADD)
+    expect(card.get('[data-testid="chat-proposal-run"]').classes()).toContain('proposal-run')
+    await card.get('[data-testid="chat-proposal-dismiss"]').trigger('click')
+    expect(card.get('[data-testid="chat-proposal-run"]').classes()).not.toContain('proposal-run')
+  })
+})
+
 describe('once it has run', () => {
   it('says what the set holds now instead of only "Done."', () => {
     const card = mountIt(

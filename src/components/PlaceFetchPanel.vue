@@ -280,7 +280,7 @@ const resultLine = computed(() => {
     <h3>Fetch for a place</h3>
     <div class="sheet-body">
       <p class="panel-hint">
-        We do not hold this dataset. Name a place and we will fetch just that piece of it, keep it, and show you the rows.
+        Someone else hosts this data. Name a place and we will fetch the rows for it, keep them, and show them here.
       </p>
 
       <!-- One segmented control: three ways to say where, one of them on. -->
@@ -344,7 +344,7 @@ const resultLine = computed(() => {
 
       <div class="run-row">
         <button type="button" class="run-btn touch-target" :disabled="!canRun" data-testid="place-run" @click="run()">
-          {{ running ? 'Fetching…' : 'Run' }}
+          {{ running ? 'Fetching…' : 'Fetch' }}
         </button>
         <button
           v-if="result"
@@ -363,7 +363,7 @@ const resultLine = computed(() => {
       <div v-if="result" class="place-result" data-testid="place-result">
         <p class="result-line" data-testid="place-result-line">{{ resultLine }}</p>
         <p v-if="result.truncated" class="field-note" data-testid="place-truncated">
-          The source had more than we kept — this is the first slice of it.
+          The source had more than we kept — these are the first rows of it.
         </p>
 
         <div v-if="result.count" class="table-scroll">
@@ -400,14 +400,14 @@ const resultLine = computed(() => {
             data-testid="place-save"
             @click="save"
           >
-            {{ saving ? 'Saving…' : 'Save as dataset' }}
+            {{ saving ? 'Saving…' : 'Save as a dataset for the team' }}
           </button>
           <!-- P5-57: "Show on map" needs an ad-hoc point layer, which lives in
                Map.vue (owned by P5-55). Saving the slice as a dataset already
                puts it through the normal layer pipeline, so this says so
                plainly rather than offering a button that does nothing. -->
           <span v-if="result.geometry" class="field-note" data-testid="place-map-note">
-            Map preview coming — save it as a dataset to draw it today.
+            To see it on the map, save it as a dataset.
           </span>
         </div>
 
@@ -541,8 +541,8 @@ const resultLine = computed(() => {
   padding: 0.4rem 1rem;
   border: none;
   border-radius: 4px;
-  background: var(--color-text, #222);
-  color: var(--color-background, #fff);
+  background: var(--blo-green-deep, #1f7a2e);
+  color: #fff;
   font: inherit;
   cursor: pointer;
 }

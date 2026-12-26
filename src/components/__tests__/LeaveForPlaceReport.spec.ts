@@ -14,7 +14,7 @@ let router: Router
 
 const PAGE = '/library/flood?tab=data&q=ga'
 
-async function mountAt(path = PAGE, to = '/place?geoid=47157', heading = 'Flood risk') {
+async function mountAt(path = PAGE, to = '/place?geoid=47157', heading = 'Flood risk', nothingToLose = false) {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
@@ -23,10 +23,10 @@ async function mountAt(path = PAGE, to = '/place?geoid=47157', heading = 'Flood 
   return mount(
     {
       components: { LeaveForPlaceReport, RouterLink },
-      setup: () => ({ to, heading }),
+      setup: () => ({ to, heading, nothingToLose }),
       template: `
         <h1>{{ heading }}</h1>
-        <LeaveForPlaceReport :to="to" county="Shelby County, TN" v-slot="{ ask }">
+        <LeaveForPlaceReport :to="to" county="Shelby County, TN" :nothing-to-lose="nothingToLose" v-slot="{ ask }">
           <RouterLink :to="to" data-testid="control" @click.capture="ask">Place report →</RouterLink>
         </LeaveForPlaceReport>`,
     },
@@ -54,12 +54,12 @@ beforeEach(() => {
 })
 
 describe('LeaveForPlaceReport', () => {
-  it('names the county and says what is lost, and nothing has navigated', async () => {
+  it('names the county, says what opens, and nothing has navigated', async () => {
     const w = await mountAt()
     expect(panel()).toBeNull()
     await open(w)
     expect(panel()!.querySelector('#leave-place-text')!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
-      'Place report opens the data comparison tool for Shelby County, TN. You will leave this page; unsaved changes here are lost.',
+      'This opens a place report for Shelby County, TN: every source we have that covers it, checked at once. You will leave this page.',
     )
     expect(panel()!.querySelector('strong')!.textContent).toBe('Shelby County, TN')
     expect(router.currentRoute.value.fullPath).toBe(PAGE)
@@ -76,6 +76,18 @@ describe('LeaveForPlaceReport', () => {
     expect(router.currentRoute.value.path).toBe('/place')
     expect(router.currentRoute.value.query).toEqual({ geoid: '47157', from: PAGE, fromTitle: 'Flood risk' })
     expect(panel()).toBeNull()
+  })
+
+  it('promises only the set’s own sources from inside a set', async () => {
+    await open(await mountAt('/sets/memphis?tab=counties', '/place?geoid=47157&set=memphis'))
+    expect(panel()!.textContent).toContain('every source in this set that covers it')
+  })
+
+  it('goes without asking when there is nothing to lose, and still carries the way back', async () => {
+    await open(await mountAt('/?layers=pct_Black', '/place?geoid=47157', 'U.S. Livability Index', true))
+    expect(panel()).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/place')
+    expect(router.currentRoute.value.query).toMatchObject({ from: '/?layers=pct_Black', fromTitle: 'the map' })
   })
 
   it('goes on Enter', async () => {

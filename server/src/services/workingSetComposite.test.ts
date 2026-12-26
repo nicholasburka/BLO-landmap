@@ -549,7 +549,7 @@ describe('refusals', () => {
   it('refuses a set that does not exist, with a sentence', async () => {
     await expect(build({ set: 'no-such-set' })).rejects.toMatchObject({
       status: 404,
-      message: 'There is no working set called “no-such-set”.',
+      message: 'There is no set called “no-such-set”.',
     })
   })
 
@@ -559,7 +559,7 @@ describe('refusals', () => {
     const slug = await aSet({ layers: ['internal-votes'], datasets: ['votes'] })
     await expect(build({ set: slug })).rejects.toMatchObject({
       status: 400,
-      message: expect.stringContaining('“internal-turnout” is not a layer this working set names'),
+      message: expect.stringContaining('“internal-turnout” is not a layer in this set'),
     })
   })
 

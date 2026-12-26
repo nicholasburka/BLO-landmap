@@ -27,11 +27,11 @@ function pick(event: Event): string {
 <template>
   <div class="vocab-fields">
     <label>
-      <span>Organization</span>
+      <span>Publisher</span>
       <select
         :value="organization"
         :disabled="disabled"
-        aria-label="Organization"
+        aria-label="Publisher"
         data-testid="filing-organization"
         @change="emit('update:organization', pick($event))"
       >

@@ -18,7 +18,7 @@ export const ROW_LABELS = {
   topic: 'Topic',
   type: 'Type',
   geography: 'Geography',
-  workingSet: 'Working set',
+  workingSet: 'Set',
   purpose: 'Purpose',
   kind: 'Kind',
   /** DW-9: the Covers row, behind "More filters" — when the data is FROM,

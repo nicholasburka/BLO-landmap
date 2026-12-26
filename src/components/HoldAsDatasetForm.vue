@@ -5,7 +5,7 @@
          the map it draws on. The form is gone — pressing Hold twice would
          make two datasets, and the second would 409 on the name. -->
     <p v-if="held" class="hold-done blo-type-meta" data-testid="hold-done">
-      Held as <strong>{{ held.title }}</strong> — {{ held.rows.toLocaleString() }}
+      Saved as <strong>{{ held.title }}</strong> — {{ held.rows.toLocaleString() }}
       {{ held.rows === 1 ? 'row' : 'rows' }}, {{ held.columns.toLocaleString() }}
       {{ held.columns === 1 ? 'column' : 'columns' }}, filed under {{ topicLabel(held.category) }}.
       <RouterLink :to="entryUrl(held.dataset, 'data')" data-testid="hold-open">Open it</RouterLink>
@@ -75,7 +75,7 @@
           class="blo-act blo-act--write"
           :disabled="!canHold || saving"
           data-testid="hold-submit"
-        >{{ saving ? 'Holding…' : 'Hold as dataset' }}</button>
+        >{{ saving ? 'Saving…' : 'Save as a dataset for the team' }}</button>
         <button type="button" class="blo-act" :disabled="saving" data-testid="hold-cancel" @click="emit('cancel')">
           Cancel
         </button>
@@ -89,7 +89,7 @@
 
 <script setup lang="ts">
 /**
- * Hold the county table as a dataset (DP-D1).
+ * Save the county table as a dataset for the team (DP-D1; "hold" in the code).
  *
  * The review's Move 3: *"the table, or just the index column, is written as a
  * held dataset with lineage that names the set, the terms and the weights."*
@@ -192,8 +192,8 @@ const canHold = computed(
 
 /** Why the press is unavailable — the one line that is missing, named. */
 const why = computed(() => {
-  if (!name.value.trim()) return 'Name it before holding it.'
-  if (!whatItAnswers.value.trim()) return 'Say what it answers before holding it: every dataset in the library does.'
+  if (!name.value.trim()) return 'Name it before saving it.'
+  if (!whatItAnswers.value.trim()) return 'Say what it answers before saving it: every dataset in the library does.'
   if (!chosen.value.length) return 'Choose at least one column.'
   return 'Choose which column the map draws.'
 })
@@ -234,7 +234,7 @@ async function submit(): Promise<void> {
     held.value = result
     emit('held', result)
   } catch (err) {
-    error.value = friendlyError(err, 'That table could not be held as a dataset.')
+    error.value = friendlyError(err, 'That table could not be saved as a dataset.')
   } finally {
     saving.value = false
   }

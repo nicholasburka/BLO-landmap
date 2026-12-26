@@ -82,7 +82,7 @@ router.post('/api/library/catalog/:slug/inspect', requireInternalUser, internalR
     }
     const url = typeof entry.meta.url === 'string' ? entry.meta.url.trim() : ''
     if (!url) {
-      res.status(400).json({ error: 'This entry has no link to look at.' })
+      res.status(400).json({ error: 'This item has no link to check.' })
       return
     }
     // P5-61: `clientIp` bills the link prune to whoever pressed the button,
@@ -172,7 +172,7 @@ router.get('/api/library/catalog/:slug/proposal', requireInternalUser, async (re
     }
     const inspection = parseInspection(entry.meta.inspection)
     if (!inspection) {
-      res.status(409).json({ error: 'This link has not been looked at yet. Press "Inspect this link" first.' })
+      res.status(409).json({ error: 'This link has not been checked yet. Press "Check this link" first.' })
       return
     }
     res.json(proposalFor(entry.meta, inspection))

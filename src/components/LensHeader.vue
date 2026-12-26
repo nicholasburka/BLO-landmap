@@ -8,7 +8,7 @@
 
     <!-- Active state. Two-row layout so the descriptor has room to
          breathe even on narrow rails:
-           row 1: ACTIVE QUERY eyebrow ··· Clear ×
+           row 1: SHOWING eyebrow ··· Start over
            row 2: <descriptor> (e.g. "Black Homeownership")
          The scoring layer's full name lives in the Legend tab below
          and the rank/walk entry is in the Rankings panel + the rail.
@@ -16,15 +16,15 @@
          else and they materially change the result set. -->
     <div v-else class="lens-hd-active">
       <div class="lens-hd-active-row">
-        <span class="lens-hd-label">Active query</span>
+        <span class="lens-hd-label">Showing</span>
         <button
           v-if="canClear"
           type="button"
           class="lens-hd-clear"
           @click.stop="$emit('clear')"
-          aria-label="Reset map and conversation"
-          title="Reset everything (filters, conversation, listings) to default view"
-        >Clear ×</button>
+          aria-label="Start over: clear the filters, the conversation and the listings"
+          title="Clears the filters, the conversation and the listings"
+        >Start over</button>
       </div>
       <!-- DP-A9.6: two elements, not one string.
            "Fixed broadband at 100/20 Mbps (FCC) +2" was a single truncating
@@ -63,8 +63,8 @@
 
          Here rather than beside the Ask box because this is the calmer
          surface. Both are a Show in the P9-13 sense — `.blo-type-action`,
-         not the `Clear ×` pill above, which is a different tier of promise.
-         `@click.stop` for the same reason `Clear ×` has it: on a phone the
+         not the `Start over` pill above, which is a different tier of promise.
+         `@click.stop` for the same reason `Start over` has it: on a phone the
          whole header strip is the drawer's expand target. -->
     <div v-if="canWhatIsThis || canCopyLink" class="lens-hd-foot">
       <button
@@ -129,7 +129,7 @@ const props = withDefaults(
      * DW-5: the two controls a PANE has no referent for, each defaulting to
      * the public map's answer so nothing about `/` changes.
      *
-     * `Clear ×` resets the map AND the conversation AND the listings (it is
+     * `Start over` resets the map AND the conversation AND the listings (it is
      * `Map.vue`'s nuclear reset); a library pane's map is one page's answer,
      * and there is nothing of that kind to reset. "What is this?" re-opens the
      * welcome overlay, which belongs to `/` — `PaneLens` has said so since
@@ -198,7 +198,7 @@ const showingLine = computed(() =>
 )
 
 /**
- * Short label printed next to "ACTIVE QUERY".
+ * Short label printed under "SHOWING".
  *
  * Strips the trailing redundant word so "Black Homeownership Rate" reads as
  * "Black Homeownership", and (DP-A9.6) the trailing publisher parenthetical

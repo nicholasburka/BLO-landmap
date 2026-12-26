@@ -279,7 +279,7 @@ function datasetAFor(set: WorkingSet, from: string | undefined): string {
     )
   }
   if (!set.datasets.includes(slug)) {
-    throw new ProximityError(400, `“${slug}” is not in this working set. Add it to the set first.`)
+    throw new ProximityError(400, `“${slug}” is not in this set. Add it to the set first.`)
   }
   return slug
 }
@@ -299,7 +299,7 @@ function layerBFor(set: WorkingSet, to: string): { slug: string; layerId: string
   if (!set.layers.includes(layerId) && !set.datasets.includes(slug)) {
     throw new ProximityError(
       400,
-      `“${asked}” is not a layer this working set names. Add it to the set first — a measurement ` +
+      `“${asked}” is not a layer in this set. Add it to the set first — a measurement ` +
         `against something outside the set would not be the question the set is asking.`,
     )
   }
@@ -393,7 +393,7 @@ async function readStoredRows(set: WorkingSet, file: string): Promise<StoredRows
  */
 export async function runWorkingSetProximity(input: ProximityInput): Promise<ProximityRun> {
   const set = await getWorkingSet(input.set)
-  if (!set) throw new ProximityError(404, `There is no working set called “${input.set}”.`)
+  if (!set) throw new ProximityError(404, `There is no set called “${input.set}”.`)
 
   const from = datasetAFor(set, input.from)
   const { slug: toSlug, layerId } = layerBFor(set, input.to)
@@ -543,7 +543,7 @@ export async function runWorkingSetProximity(input: ProximityInput): Promise<Pro
   if (already + writes.length > DERIVED_COLUMNS_MAX) {
     throw new ProximityError(
       400,
-      `This set already carries ${already} derived columns, and ${DERIVED_COLUMNS_MAX} is the most it holds. ` +
+      `This set already has ${already} indexes and calculated columns, and ${DERIVED_COLUMNS_MAX} is the most it can have. ` +
         `Nothing was computed.`,
     )
   }
@@ -557,7 +557,7 @@ export async function runWorkingSetProximity(input: ProximityInput): Promise<Pro
       body: JSON.stringify({ analysis, method, stats: result.stats, rows: result.perRow }),
     },
   ])
-  if (!written) throw new ProximityError(404, `There is no working set called “${input.set}”.`)
+  if (!written) throw new ProximityError(404, `There is no set called “${input.set}”.`)
 
   return {
     set: set.slug,

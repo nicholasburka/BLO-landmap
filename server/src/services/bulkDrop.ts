@@ -357,7 +357,7 @@ export async function storeBulkDrop(
     if (queued === 'full') {
       patchRow(row.slug, {
         state: 'failed',
-        reason: 'the queue was busy — press Look again',
+        reason: 'the queue was busy — press “Read it again”',
       })
     }
   }
@@ -383,7 +383,7 @@ export async function runAnnotateJob(job: LinkFetchJob): Promise<void> {
     })
   } catch (err: any) {
     console.warn('[library] annotation failed for', job.slug, '—', err?.message || err)
-    patchRow(job.slug, { state: 'failed', reason: 'the pass did not finish — try again' })
+    patchRow(job.slug, { state: 'failed', reason: 'reading it did not finish — try again' })
     return
   }
   if (!outcome) {
@@ -400,7 +400,7 @@ export async function runAnnotateJob(job: LinkFetchJob): Promise<void> {
   await writeAnnotation(job.slug, outcome)
   if (!isAnnotateError(outcome)) await applyInferredAtDrop(job.slug, outcome)
   if (isAnnotateError(outcome)) {
-    patchRow(job.slug, { state: 'failed', reason: 'no model pass', suggested: outcome })
+    patchRow(job.slug, { state: 'failed', reason: 'no suggestions came back', suggested: outcome })
     return
   }
   patchRow(job.slug, {

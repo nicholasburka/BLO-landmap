@@ -152,6 +152,14 @@ describe('compare URL state (P5-55)', () => {
 
   it('is the bare page when nothing has been picked', () => {
     expect(compareUrl({ counties: [], layers: [] })).toBe('/compare')
+    // A set's index carries a `~`, and the set it came from comes along.
+    const fromSet = compareUrl({ counties: ['47157'], layers: ['internal-memphis~access'], set: 'memphis' })
+    expect(parseCompareUrl(Object.fromEntries(new URLSearchParams(fromSet.split('?')[1])))).toEqual({
+      counties: ['47157'],
+      layers: ['internal-memphis~access'],
+      view: '',
+      set: 'memphis',
+    })
   })
 })
 

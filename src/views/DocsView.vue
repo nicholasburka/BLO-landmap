@@ -358,11 +358,6 @@ onMounted(load)
         <p class="lede">Pages, documents and notes — what we have written down, and what is still waiting to be filed.</p>
       </header>
 
-      <!-- P6-5: the one thing the retired pages index did that nothing else
-           does. `/wiki?new=1` redirects here, so the old link still opens it
-           focused. -->
-      <NewPageForm />
-
       <input
         v-model="q"
         type="search"
@@ -371,6 +366,12 @@ onMounted(load)
         aria-label="Search the documents"
         data-testid="docs-search"
       />
+
+      <!-- P6-5: the one thing the retired pages index did that nothing else
+           does. `/wiki?new=1` redirects here, so the old link still opens it
+           focused. Below the search box: most people come here to find
+           something to read. -->
+      <NewPageForm />
 
       <!-- The same shape as /datasets (UX audit 2026-11-27): two rows on the
            page, the rest behind one control, each row saying what it filters. -->
@@ -443,7 +444,7 @@ onMounted(load)
           Nothing matches these filters.
           <button type="button" class="link-btn" @click="clearFilters">Clear filters</button>
         </template>
-        <template v-else>Nothing written down yet — start a page or drop a document.</template>
+        <template v-else>Nothing written down yet — start a page, or add a document from New.</template>
       </p>
 
       <GroupedList v-else :groups="groups" noun="item" noun-plural="items" :row-key="(row: DocRow) => row.key">

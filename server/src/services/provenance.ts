@@ -66,7 +66,7 @@ export interface FieldRule {
  */
 export const FIELD_RULES: readonly FieldRule[] = [
   { field: 'topic', label: 'Topic', mechanisms: ['model'], missingKey: 'uncategorised' },
-  { field: 'organization', label: 'Organization', mechanisms: ['derived'], missingKey: 'no-organization' },
+  { field: 'organization', label: 'Publisher', mechanisms: ['derived'], missingKey: 'no-organization' },
   { field: 'coverage', label: 'Coverage', mechanisms: ['derived'], missingKey: 'no-coverage' },
   { field: 'shape', label: 'Type', mechanisms: ['derived'], missingKey: null },
   { field: 'summary', label: 'Summary', mechanisms: [], missingKey: 'no-summary' },

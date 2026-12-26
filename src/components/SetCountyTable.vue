@@ -1,8 +1,8 @@
 <template>
   <section class="counties" data-testid="set-counties">
     <p v-if="!cols.length" class="state-note" data-testid="counties-empty">
-      This set names no county layers and has no derived columns, so there is nothing to show per
-      county yet. Add a county layer to it, or weigh one into an index.
+      This set has no county layers and no index, so there is nothing to show per county yet. Add a county layer to
+      it.
     </p>
 
     <template v-else>
@@ -23,38 +23,37 @@
             Show all
           </button>
         </template>
-        <span class="counties-hint">Press a column to sort by it; press ⋯ for what it can do.</span>
+        <span class="counties-hint">Press a column to sort by it; press ⋯ for more.</span>
         <!-- A Write in the Go/Show/Write grammar's sense of consequence? No:
              nothing is stored and nobody else sees it, so it is a Show. It
              carries EVERY row, which is why it sits beside the cap line. -->
         <button type="button" class="blo-act" data-testid="counties-download" @click="download">
           Download CSV
         </button>
-        <!-- DP-D1: the Write beside the Show. Holding writes a row into the
-             team's library, which is a different order of consequence from a
-             file on somebody's disk — so it is `--write`, and on a DRAFT it
+        <!-- DP-D1: a Write, beside the Show. It says in its words that the whole
+             team gets it; filled is its form's Save, not this. On a DRAFT it
              is not offered at all: a dataset has no private state, so the
              honest control is the one that says to publish the set first. -->
         <template v-if="canHold && setSlug">
           <button
             v-if="setStatus === 'published' && !holdOpen"
             type="button"
-            class="blo-act blo-act--write"
+            class="blo-act"
             data-testid="counties-hold"
             @click="holdOpen = true"
-          >Hold as dataset</button>
+          >Save as a dataset for the team</button>
           <button
             v-else-if="setStatus !== 'published'"
             type="button"
             class="blo-act"
             data-testid="counties-hold-publish-first"
             @click="emit('publish-first')"
-          >Publish the set first</button>
+          >To save this as a dataset, publish the set first</button>
         </template>
         <!-- Said where the button was, so it is not looked for. -->
         <span v-if="holdPaused && setStatus === 'published'" class="blo-type-unavailable" data-testid="counties-hold-why">
-          Hold as dataset saves every county, so it is off while you are showing only these. Show every county to use
-          it.
+          A dataset saves every county, so that is off while you are showing only these. Untick “Only marked places” to
+          use it.
         </span>
         <button
           v-if="ranked && sort !== RANK"
@@ -71,7 +70,7 @@
       <HoldAsDatasetForm
         v-if="canHold && setSlug && holdOpen && setStatus === 'published'"
         :set-slug="setSlug"
-        :set-name="setName || 'This working set'"
+        :set-name="setName || 'This set'"
         :columns="holdChoices"
         :count-rows="countRows"
         @held="onHeld"
@@ -93,11 +92,11 @@
           <button
             v-if="openMenu.controls?.canRerun"
             type="button"
-            class="blo-act blo-act--write"
+            class="blo-act"
             :disabled="openMenu.controls.rerunning"
             data-testid="county-col-rerun"
             @click="emit('rerun', openMenu.id)"
-          >{{ openMenu.controls.rerunning ? 'Measuring…' : 'Run again' }}</button>
+          >{{ openMenu.controls.rerunning ? 'Updating…' : 'Update the numbers' }}</button>
           <button
             v-if="openMenu.controls?.layerId"
             type="button"
@@ -105,7 +104,7 @@
             :aria-pressed="openMenu.controls.drawing"
             data-testid="county-col-draw"
             @click="emit('draw', openMenu.controls.layerId)"
-          >{{ openMenu.controls.drawing ? 'Show the set’s layers' : 'Draw on the map' }}</button>
+          >{{ openMenu.controls.drawing ? 'Show the set’s layers' : 'Show on map' }}</button>
           <button
             v-if="openMenu.controls?.canWeigh"
             type="button"
@@ -114,12 +113,12 @@
             :disabled="openMenu.controls.opening"
             data-testid="county-col-weigh"
             @click="emit('weigh', openMenu.id)"
-          >{{ openMenu.controls.opening ? 'Opening…' : 'Weigh it differently' }}</button>
+          >{{ openMenu.controls.opening ? 'Opening…' : 'Change the weights' }}</button>
           <span
             v-else-if="openMenu.controls?.isIndex"
             class="blo-type-unavailable c-controls-why"
             data-testid="county-col-weigh-why"
-          >Weigh it differently — needs a wider window, so the map can show what the weights do</span>
+          >Changing the weights needs a wider window, so the map can show what they do</span>
           <button type="button" class="blo-act" data-testid="county-col-rename" @click="emit('rename', openMenu.id)">
             Rename
           </button>
@@ -150,10 +149,10 @@
         </template>
         <template v-else>
           <button type="button" class="blo-act" data-testid="county-col-draw" @click="emit('draw', openMenu.id)">
-            Draw on the map
+            Show on map
           </button>
           <button type="button" class="blo-act" data-testid="county-col-look" @click="emit('look-at', openMenu.id)">
-            Look at a layer
+            Layer statistics
           </button>
         </template>
         <button type="button" class="blo-act" data-testid="county-col-close" @click="menu = ''">Close</button>
@@ -766,7 +765,7 @@ function onHeld(dataset: HeldDataset): void {
 
 function download(): void {
   const csv = setCountyCsv({
-    setName: props.setName || 'This working set',
+    setName: props.setName || 'This set',
     columns: cols.value.map(col => ({ id: col.id, name: col.name, unit: col.unit, method: col.method })),
     // EVERY row in the current order, not the page: see `setCountyCsv`.
     rows: sorted.value,
@@ -776,7 +775,7 @@ function download(): void {
   objectUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = objectUrl
-  link.download = setCountyCsvFilename(props.setName || 'working set')
+  link.download = setCountyCsvFilename(props.setName || 'set')
   link.click()
 }
 </script>

@@ -109,15 +109,14 @@ describe('KbNav — the library strip (P6-13, was P6-5)', () => {
     }
   })
 
-  it('carries the shortlist badge on Analysis, where Compare now lives', async () => {
+  it('carries the marked-places count on Sets, not on Analysis', async () => {
     shortlist.value = ['01001', '01003', '13001']
     const w = await mountNav()
     const badge = w.get('[data-testid="shortlist-badge"]')
     expect(badge.text()).toBe('3')
-    // On the Analysis tab, and on no other item — the three verbs carry none,
-    // and nor does Sets, which DP-B6 put in front of it.
+    // On the Sets tab and no other: on Analysis it read as "three analyses".
     const texts = w.findAll('[data-testid="kb-nav"] a').map(a => a.text())
-    expect(texts.find(t => t.includes('Analysis'))).toContain('3')
+    expect(texts.find(t => t.includes('Sets'))).toContain('3')
     expect(texts.filter(t => t.includes('3'))).toHaveLength(1)
     w.unmount()
   })

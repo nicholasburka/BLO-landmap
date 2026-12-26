@@ -11,6 +11,10 @@
        that are NOT layers, and the wiring that says which of this
        component's twelve toggles each row goes down. -->
   <div class="layer-control-content layer-control-content--embedded" @click.stop>
+    <p class="blo-type-meta layer-what" data-testid="layers-what">
+      Each layer is one measure, such as homeownership or life expectancy. Turn on two or more to score counties on them
+      together.
+    </p>
     <!-- BLO Livability Index, first and outside the browser. No weight or
          direction, as it has never had them: the precomputed index is what
          "no query" MEANS (`allSelectedLayers` excludes it), so a slider here
@@ -34,6 +38,7 @@
       v-if="!devModeOnly"
       density="full"
       :layer="ALL_SITES_ROW"
+      :can-add="false"
       :checked="showContaminationLayers"
       @toggle="$emit('toggle-contamination-layers')"
     />
@@ -416,6 +421,10 @@ const scoringOf = (layerId: string): RowScoring | null => {
 .layer-control-content {
   background: transparent;
   padding: 0;
+}
+
+.layer-what {
+  margin: 0 0 8px;
 }
 
 /* DP-C3: the seven `.category-header` blocks and their accordion state are

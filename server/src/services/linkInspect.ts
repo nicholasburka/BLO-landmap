@@ -2253,7 +2253,7 @@ export function inspectionSummary(inspection: Inspection): string {
         parts.push('Web page')
         parts.push(`${inspection.links.length} data link${inspection.links.length === 1 ? '' : 's'}`)
       } else {
-        parts.push('Web page — nothing to ingest')
+        parts.push('Web page — no data to download')
       }
       break
   }

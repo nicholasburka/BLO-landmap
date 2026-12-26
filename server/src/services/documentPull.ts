@@ -222,7 +222,7 @@ function reasonFor(err: unknown): { status: PullStatus; error: string } {
   const code = err instanceof LinkFetchError ? err.code : null
   switch (code) {
     case 'too-large':
-      return { status: 'too-large', error: 'too large for one pull' }
+      return { status: 'too-large', error: 'too large to download here' }
     case 'not-public':
       return { status: 'unreachable', error: 'not a public address' }
     case 'bad-scheme':
@@ -293,16 +293,16 @@ export async function pullDocuments(slug: string, rawUrls: unknown, options: Pul
   const urls = [...new Set((rawUrls as string[]).map(u => u.trim()).filter(Boolean))]
   if (!urls.length) return { ok: false, status: 400, error: 'Pick at least one document.' }
   if (urls.length > PULL_MAX_FILES) {
-    return { ok: false, status: 400, error: `That is more than ${PULL_MAX_FILES} documents — pull them in two goes.` }
+    return { ok: false, status: 400, error: `That is more than ${PULL_MAX_FILES} documents — download them in two goes.` }
   }
 
   const entry = await getCatalogEntry(slug)
   if (!entry) return { ok: false, status: 404, error: 'not found' }
   if (!PULLABLE_KINDS.has(entry.kind)) {
-    return { ok: false, status: 409, error: 'Only a dropped link or a document entry can hold pulled documents.' }
+    return { ok: false, status: 409, error: 'Only a link or a document can have documents downloaded to it.' }
   }
   const metaKey = entry.files.find(f => f.key.endsWith('/meta.json'))?.key
-  if (!metaKey) return { ok: false, status: 409, error: 'This entry has no manifest to store documents against.' }
+  if (!metaKey) return { ok: false, status: 409, error: 'This item has nowhere to keep documents.' }
 
   let meta: Record<string, unknown>
   try {
@@ -312,7 +312,7 @@ export async function pullDocuments(slug: string, rawUrls: unknown, options: Pul
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
     meta = parsed as Record<string, unknown>
   } catch {
-    return { ok: false, status: 409, error: 'This entry’s manifest could not be read.' }
+    return { ok: false, status: 409, error: 'This item’s details could not be read.' }
   }
 
   // The subset rule. Nothing arbitrary is ever fetched: the list came from
@@ -333,7 +333,7 @@ export async function pullDocuments(slug: string, rawUrls: unknown, options: Pul
   for (const url of urls) {
     const budget = totalCap - used
     if (budget <= 0) {
-      results.push({ url, status: 'too-large', error: `this pull already used its ${prettyBytes(totalCap)}` })
+      results.push({ url, status: 'too-large', error: `this download already used its ${prettyBytes(totalCap)}` })
       continue
     }
     // Second gate, after the subset rule: the address must still LOOK like a

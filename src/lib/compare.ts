@@ -28,8 +28,9 @@ export const NOTE_MAX_CHARS = 500
 /** Every county GEOID is five digits (state FIPS + county FIPS). */
 const GEOID_RE = /^\d{5}$/
 /** Same shape mapDeepLinks accepts, so a layer id that opens the map also
- *  opens a comparison. */
-const LAYER_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/
+ *  opens a comparison. `~` joins a dataset to a measure, or a set to its
+ *  index: without it an index left the comparison at the first change. */
+const LAYER_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_~-]{0,99}$/
 
 export function isGeoId(value: unknown): value is string {
   return typeof value === 'string' && GEOID_RE.test(value)
@@ -50,6 +51,8 @@ export interface CompareUrlState {
   layers: string[]
   /** The saved comparison this page was opened from, if any (P5-54 shape). */
   view: string
+  /** The set whose marked places these are, in their order there. */
+  set?: string
 }
 
 type QueryValue = string | string[] | null | undefined
@@ -74,23 +77,28 @@ function readList(raw: QueryValue, valid: (v: string) => boolean, max: number): 
   return [...seen]
 }
 
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/
+
 export function parseCompareUrl(query: Record<string, QueryValue>): CompareUrlState {
   const view = values(query.view)[0] ?? ''
+  const set = values(query.set)[0] ?? ''
   return {
     counties: readList(query.counties, isGeoId, MAX_COMPARE_COUNTIES),
     layers: readList(query.layers, isCompareLayerId, MAX_COMPARE_LAYERS),
-    view: /^[a-z0-9][a-z0-9-]{0,79}$/.test(view) ? view : '',
+    view: SLUG_RE.test(view) ? view : '',
+    ...(SLUG_RE.test(set) ? { set } : {}),
   }
 }
 
 /** The one place the compare URL shape is written. */
-export function compareUrl(state: { counties: string[]; layers: string[]; view?: string }): string {
+export function compareUrl(state: { counties: string[]; layers: string[]; view?: string; set?: string }): string {
   const params = new URLSearchParams()
   const counties = state.counties.filter(isGeoId).slice(0, MAX_COMPARE_COUNTIES)
   const layers = state.layers.filter(isCompareLayerId).slice(0, MAX_COMPARE_LAYERS)
   if (counties.length) params.set('counties', counties.join(','))
   if (layers.length) params.set('layers', layers.join(','))
   if (state.view) params.set('view', state.view)
+  if (state.set) params.set('set', state.set)
   const qs = params.toString()
   return qs ? `/compare?${qs}` : '/compare'
 }
@@ -185,15 +193,19 @@ export function buildCompareRows(
 }
 
 export type SortDirection = 'asc' | 'desc'
-/** 'name' sorts by county; anything else is a layer id (no layer in the
- *  registry is called "name"). */
+/** 'name' sorts by county and `MARKED_ORDER` leaves the rows as they came;
+ *  anything else is a layer id (no layer in the registry is called "name"). */
 export type CompareSortKey = string
+
+/** The order the counties are marked in. Not a layer id: those have no `#`. */
+export const MARKED_ORDER = '#marked'
 
 export function sortCompareRows(
   rows: CompareRow[],
   key: CompareSortKey,
   direction: SortDirection,
 ): CompareRow[] {
+  if (key === MARKED_ORDER) return [...rows]
   const sign = direction === 'desc' ? -1 : 1
   return [...rows].sort((a, b) => {
     if (key === 'name') return sign * `${a.county} ${a.state}`.localeCompare(`${b.county} ${b.state}`)

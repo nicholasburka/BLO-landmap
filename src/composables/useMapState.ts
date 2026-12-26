@@ -214,7 +214,7 @@ export interface MapLayerState {
    *
    * An index saved from the map is a layer that did not exist a moment ago,
    * and `toggle.internal` refuses an id the manifest does not carry — so
-   * "Draw it" has to reload before it can draw. Same two steps the set
+   * "Show on map" has to reload before it can draw. Same two steps the set
    * page's own save already takes (`invalidateInternalManifest`, then this).
    */
   reload: () => Promise<void>

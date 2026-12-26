@@ -59,12 +59,12 @@ const manyCount = computed(() => many.value?.count ?? 0)
 /** What will happen to what has been picked — the old lede, specialised. */
 const nextNote = computed(() => {
   if (singleCount.value) {
-    return 'One file — you describe it. The server reads it afterwards and proposes a filing on the entry; it applies none of it.'
+    return 'One file — you describe it. We read it afterwards and suggest details on its page; nothing changes until you accept them.'
   }
   if (manyCount.value) {
-    return `${manyCount.value} files — each lands straight away under its filename, and the assistant proposes a title, a summary, a publisher, a topic and tags for you to accept or edit.`
+    return `${manyCount.value} files — each is added straight away under its filename, and the assistant suggests a title, a summary, a publisher, a topic and tags for you to save or edit.`
   }
-  return 'Drop one thing and you describe it. Drop many and the assistant describes each one for you — greyed, on a row, until you accept it.'
+  return 'Add one file and you describe it. Add several and the assistant describes each one for you — in grey, on a row, until you save it.'
 })
 
 /**
@@ -80,7 +80,7 @@ const nextNote = computed(() => {
 const limitNote = computed(() => {
   if (singleCount.value) return `One file, up to ${formatBytes(UPLOAD_MAX_BYTES)}.`
   if (manyCount.value) return `Up to ${formatBytes(BULK_MAX_FILE_BYTES)} each, ${BULK_MAX_FILES} at a time.`
-  return `Any file type, up to ${BULK_MAX_FILES} at a time. The size limit depends on how many you drop.`
+  return `Any file type, up to ${BULK_MAX_FILES} at a time. The size limit depends on how many you add.`
 })
 
 /**
@@ -151,7 +151,7 @@ function added(): void {
       </div>
 
       <section v-if="kind === 'link'" class="pane" role="tabpanel" aria-label="A link" data-testid="pane-link">
-        <p class="what">A page, a portal or a dataset we cannot export yet. We read it in the background.</p>
+        <p class="what">A web page, a data portal, or a dataset we cannot download yet. We read it in the background.</p>
         <LinkDropForm @dropped="added" />
       </section>
 
@@ -247,9 +247,11 @@ function added(): void {
   color: var(--blo-green, #2f5d3a);
 }
 
+/* Which tab is open, not a thing to press: the form's own button is the one
+   filled control here. */
 .chooser-btn.active {
-  background: var(--blo-green, #2f5d3a);
-  color: #fff;
+  background: var(--blo-cream-deep, #ece6da);
+  color: var(--blo-ink, #111);
 }
 
 .chooser-btn:focus-visible {

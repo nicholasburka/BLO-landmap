@@ -73,7 +73,7 @@ describe('the field table', () => {
 
   it('says each mechanism in plain words', () => {
     expect(mechanismLabel('derived')).toBe('worked out from the data')
-    expect(mechanismLabel('model')).toBe('read by the model')
+    expect(mechanismLabel('model')).toBe('read by the assistant')
     expect(mechanismLabel('person')).toBe('written by a person')
   })
 })

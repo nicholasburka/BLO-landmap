@@ -105,7 +105,7 @@ async function start(): Promise<void> {
     emit('changed')
     schedulePoll()
   } catch (err: unknown) {
-    say(friendlyError(err, 'The drop did not land. Try again.'), true)
+    say(friendlyError(err, 'The upload did not work. Try again.'), true)
   } finally {
     starting.value = false
   }
@@ -146,7 +146,7 @@ async function applyFiling(slug: string, filing: AcceptedFiling): Promise<void> 
     if (row && filing.title.trim()) row.title = filing.title.trim()
     emit('changed')
   } catch (err: unknown) {
-    say(friendlyError(err, 'That could not be filed. Try again.'), true)
+    say(friendlyError(err, 'That could not be saved. Try again.'), true)
   } finally {
     busySlug.value = ''
   }
@@ -183,7 +183,7 @@ async function lookAgain(slug: string): Promise<void> {
     if (status.value) status.value = { ...status.value, running: true }
     schedulePoll()
   } catch (err: unknown) {
-    say(friendlyError(err, 'The pass could not be started. Try again.'), true)
+    say(friendlyError(err, 'That could not be read again. Try again in a moment.'), true)
   } finally {
     busySlug.value = ''
   }
@@ -205,7 +205,7 @@ defineExpose({ take, clear, count })
       </p>
       <label class="check">
         <input v-model="collection" type="checkbox" data-testid="keep-as-collection" />
-        Keep as one collection — one entry holding every file
+        Keep as one collection — one library item with every file in it
       </label>
       <input
         v-if="collection"
@@ -218,7 +218,7 @@ defineExpose({ take, clear, count })
       <p v-if="refusal" class="note error" data-testid="bulk-refusal">{{ refusal }}</p>
       <div class="actions">
         <button type="button" class="primary" :disabled="starting || !!refusal" data-testid="bulk-start" @click="start">
-          {{ starting ? 'Dropping…' : 'Start' }}
+          {{ starting ? 'Adding…' : chosen.length === 1 ? 'Add 1 file' : `Add ${chosen.length} files` }}
         </button>
         <button type="button" class="plain" :disabled="starting" @click="clear">Cancel</button>
       </div>
@@ -235,12 +235,12 @@ defineExpose({ take, clear, count })
         <button
           v-if="acceptable.length"
           type="button"
-          class="primary"
+          :class="chosen.length ? 'plain' : 'primary'"
           :disabled="!!busySlug"
           data-testid="accept-all"
           @click="acceptAll"
         >
-          Accept all ({{ acceptable.length }})
+          Save all {{ acceptable.length }} to library
         </button>
       </header>
       <ul class="rows">
@@ -314,7 +314,7 @@ defineExpose({ take, clear, count })
   padding: 8px 16px;
   border: none;
   border-radius: 6px;
-  background: var(--blo-green, #2f5d3a);
+  background: var(--blo-green-deep, #1f7a2e);
   color: #fff;
   font: inherit;
   font-weight: 600;

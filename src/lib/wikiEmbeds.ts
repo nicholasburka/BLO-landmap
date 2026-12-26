@@ -58,6 +58,7 @@ import {
   loadLayerColumn,
   type LayerColumn,
 } from './compare'
+import { kindLabel, statusLabel } from './kb'
 import { fetchCatalogEntry, layerIdForEntry, linkOf, type CatalogEntry } from './libraryCatalog'
 import {
   cellOf,
@@ -444,7 +445,7 @@ async function renderEntryCard(target: HTMLElement, entry: CatalogEntry, options
   }
 
   target.appendChild(el('div', 'embed-title', entry.title))
-  const metaParts = [entry.kind, entry.category, entry.status].filter(Boolean)
+  const metaParts = [kindLabel(entry.kind), entry.category, statusLabel(entry.status)].filter(Boolean)
   if (metaParts.length > 0) {
     target.appendChild(el('div', 'embed-meta', metaParts.join(' · ')))
   }
@@ -529,8 +530,8 @@ async function noteWorkingSetInstead(target: HTMLElement, slug: string): Promise
     note(
       target,
       views.length
-        ? `“${set.name}” is a working set, not a view — a page embeds a view of it. Views over it: ${views.join(', ')}.`
-        : `“${set.name}” is a working set, not a view — a page embeds a view of it, and this set has none yet.`,
+        ? `“${set.name}” is a set, not a saved view — a page embeds a view of it. Views over it: ${views.join(', ')}.`
+        : `“${set.name}” is a set, not a saved view — a page embeds a view of it, and this set has none yet.`,
       'missing',
     )
   } catch {
@@ -614,7 +615,7 @@ async function hydrateOne(
       else renderViewCard(target, view)
     } else {
       const entry = await cachedFetch(entryCache, slug, fetchCatalogEntry)
-      if (entry === null) note(target, `Library entry not found: ${slug}`, 'missing')
+      if (entry === null) note(target, `Library item not found: ${slug}`, 'missing')
       else await renderEntryCard(target, entry, options)
     }
   } catch (err: unknown) {

@@ -98,7 +98,15 @@ describe('the page', () => {
 
   it('says a draft is private, before anybody wonders where theirs went', async () => {
     const w = await mountIt()
-    expect(w.get('.lede').text()).toContain('starts as a draft only you can see')
+    expect(w.get('.lede').text()).toContain('New sets are private until you publish them.')
+  })
+
+  it('fills New set and nothing else, and opens the map in place', async () => {
+    const w = await mountIt()
+    expect(w.findAll('.blo-act--write').map(b => b.text())).toEqual(['New set'])
+    await w.get('[data-testid="sets-new"]').trigger('click')
+    expect(w.find('[data-testid="explore-map"]').exists()).toBe(true)
+    expect(w.get('[data-testid="sets-new"]').text()).toBe('Close the map')
   })
 
   it('opens on the published sets, newest edit first', async () => {
@@ -118,7 +126,7 @@ describe('the page', () => {
 
   it('says so when there is nothing, rather than showing a blank list', async () => {
     const w = await mountIt([])
-    expect(w.get('[data-testid="sets-empty"]').text()).toContain('New working set')
+    expect(w.get('[data-testid="sets-empty"]').text()).toContain('Press New set to start one')
   })
 
   it('says the list did not load rather than claiming the library is empty', async () => {

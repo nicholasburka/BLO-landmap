@@ -162,7 +162,7 @@ async function errorMessage(res: Response, fallback: string): Promise<string> {
 
 export async function fetchWorkingSets(): Promise<WorkingSetSummary[]> {
   const res = await internalFetch('/api/working-sets')
-  if (!res.ok) throw new Error(await errorMessage(res, `Failed to load working sets (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `The sets could not be loaded (${res.status})`))
   const body = (await res.json()) as { sets?: WorkingSetSummary[] }
   return Array.isArray(body.sets) ? body.sets : []
 }
@@ -171,7 +171,7 @@ export async function fetchWorkingSets(): Promise<WorkingSetSummary[]> {
 export async function fetchWorkingSet(slug: string): Promise<WorkingSetDetail | null> {
   const res = await internalFetch(`/api/working-sets/${encodeURIComponent(slug)}`)
   if (res.status === 404) return null
-  if (!res.ok) throw new Error(await errorMessage(res, `Failed to load the working set (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `That set could not be loaded (${res.status})`))
   return (await res.json()) as WorkingSetDetail
 }
 
@@ -213,7 +213,7 @@ export async function createWorkingSet(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   })
-  if (!res.ok) throw new Error(await errorMessage(res, `Could not make the working set (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `That set could not be made (${res.status})`))
   // A set is a catalog row: the landing, the browsers and ⌘K are stale until
   // they refetch (P5-89).
   invalidateCatalogCache()
@@ -249,7 +249,7 @@ export async function updateWorkingSet(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(fields),
   })
-  if (!res.ok) throw new Error(await errorMessage(res, `Could not save the working set (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `That set could not be saved (${res.status})`))
   invalidateCatalogCache()
   return (await res.json()) as WorkingSetUpdate
 }
@@ -289,7 +289,7 @@ export async function promoteViewToWorkingSet(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   })
-  if (!res.ok) throw new Error(await errorMessage(res, `Could not make a working set from that view (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `A set could not be made from that view (${res.status})`))
   invalidateCatalogCache()
   return (await res.json()) as PromotedWorkingSet
 }
@@ -309,7 +309,7 @@ export async function setViewWorkingSet(viewSlug: string, workingSet: string | n
 
 /** The chip for "in no working set at all". '' is the id the browse kit's
  *  `NONE_VALUE` stands in for in a URL. */
-export const NO_WORKING_SET_LABEL = 'In no working set'
+export const NO_WORKING_SET_LABEL = 'In no set'
 
 /**
  * Which sets a dataset row is in, as chips.
@@ -479,6 +479,28 @@ export function workingSetPlaceHref(slug: string): string {
  * read from. The table sorts by it and the map reports it over the subset it
  * draws, from this one object.
  */
+/** An index: one score per county. The other thing a set calculates is a
+ *  distance, which nobody would call an index. */
+export function isIndexColumn(column: Pick<DerivedColumn, 'rerun' | 'unit'>): boolean {
+  return column.rerun?.type === 'composite' || column.unit === 'index'
+}
+
+/** "2 indexes", "1 calculated column", "2 indexes and 1 calculated column". */
+export function calculatedPhrase(columns: readonly Pick<DerivedColumn, 'rerun' | 'unit'>[]): string {
+  const indexes = columns.filter(isIndexColumn).length
+  const others = columns.length - indexes
+  return [
+    indexes ? `${indexes} ${indexes === 1 ? 'index' : 'indexes'}` : '',
+    others ? `${others} calculated ${others === 1 ? 'column' : 'columns'}` : '',
+  ].filter(Boolean).join(' and ')
+}
+
+/** What to head a list of them with. */
+export function columnsHeading(columns: readonly Pick<DerivedColumn, 'rerun' | 'unit'>[]): string {
+  if (columns.every(isIndexColumn)) return 'Indexes'
+  return columns.some(isIndexColumn) ? 'Indexes and calculated columns' : 'Calculated columns'
+}
+
 export type DerivedFreshness = 'fresh' | 'stale' | 'unknown'
 
 /** One line of a weighted index: a layer, how much it counts, and which end
@@ -736,7 +758,7 @@ export function derivedFreshnessBadge(column: DerivedColumn): string {
  */
 export async function rerunDerivedColumn(slug: string, column: DerivedColumn): Promise<void> {
   const rerun = column.rerun
-  if (!rerun) throw new Error('This column does not record what produced it, so it cannot be re-run.')
+  if (!rerun) throw new Error('This column does not record what produced it, so its numbers cannot be updated.')
   if (rerun.type === 'composite') {
     await runComposite(slug, {
       label: column.label,
@@ -918,7 +940,7 @@ export function setCountyCsv(input: {
   sortLabel: string
 }): string {
   const lines: string[] = [
-    csvCell(`${input.setName} — what this working set says per county`),
+    csvCell(`${input.setName} — what this set says per county`),
     csvCell(
       `${input.rows.length.toLocaleString()} ${input.rows.length === 1 ? 'county' : 'counties'}, by ${input.sortLabel}`,
     ),
@@ -950,7 +972,7 @@ export function setCountyCsvFilename(setName: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-  return `${stem || 'working-set'}-counties.csv`
+  return `${stem || 'set'}-counties.csv`
 }
 
 // --- P7-5: proximity between two of a set's layers --------------------------
@@ -1354,7 +1376,7 @@ export function statusOf(row: WorkingSetStanding): WorkingSetStatus {
 export async function fetchWorkingSetRows(status?: WorkingSetStatus): Promise<WorkingSetRow[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : ''
   const res = await internalFetch(`/api/working-sets${query}`)
-  if (!res.ok) throw new Error(await errorMessage(res, `Failed to load working sets (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `The sets could not be loaded (${res.status})`))
   const body = (await res.json()) as { sets?: WorkingSetRow[] }
   return Array.isArray(body.sets) ? body.sets : []
 }
@@ -1552,11 +1574,11 @@ export function undeleteWorkingSetDraft(slug: string): Promise<WorkingSetRow> {
   return lifecycleCall(slug, 'undelete', 'That draft could not be brought back')
 }
 
-/** What a fork says it is. The parent is recorded by NAME, in the purpose: the
+/** What a copy says it is. The parent is recorded by NAME, in the purpose: the
  *  create route reads a fixed set of fields and silently ignores the rest, so a
  *  `parent` key would be a field nobody stores and nobody could read back. */
 export function forkPurpose(name: string): string {
-  return `Forked from ${name}`
+  return `Copied from ${name}`
 }
 
 /**
@@ -1571,7 +1593,7 @@ export function forkPurpose(name: string): string {
 export async function forkWorkingSet(row: WorkingSetRow): Promise<{ slug: string; name: string }> {
   return createWorkingSet({
     selectionsFrom: row.slug,
-    name: `${row.name} (fork)`,
+    name: `${row.name} (my copy)`,
     purpose: forkPurpose(row.name),
     datasets: [...row.datasets],
     layers: [...row.layers],
@@ -1579,7 +1601,7 @@ export async function forkWorkingSet(row: WorkingSetRow): Promise<{ slug: string
   })
 }
 
-/** What Share puts on the clipboard, and the sentence that says who can use it.
+/** What Copy link puts on the clipboard, and the sentence that says who can use it.
  *  A draft with no share key in hand offers nothing rather than a link that
  *  would not open — the key reaches its owner on the detail route alone. */
 export function shareTargetOf(row: WorkingSetRow | WorkingSetDetailRow): { path: string; note: string } | null {
@@ -1589,7 +1611,7 @@ export function shareTargetOf(row: WorkingSetRow | WorkingSetDetailRow): { path:
     // would not open.
     const shareHref = row.shareHref
     if (!shareHref) return null
-    return { path: shareHref, note: 'Anyone with this link can open it; it is not in the library.' }
+    return { path: shareHref, note: 'Anyone on the team with this link can open it; it is not in the library yet.' }
   }
   return { path: setWorkspaceHref(row.slug), note: 'Anyone on the team can open it.' }
 }
@@ -1703,7 +1725,7 @@ export async function holdSetAsDataset(slug: string, input: HoldAsDatasetInput):
       primary: input.primary,
     }),
   })
-  if (!res.ok) throw new Error(await errorMessage(res, `That table could not be held as a dataset (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `That table could not be saved as a dataset (${res.status})`))
   invalidateCatalogCache()
   return (await res.json()) as HeldDataset
 }

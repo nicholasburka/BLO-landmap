@@ -61,7 +61,7 @@ const canShowMore = computed(() => !expanded.value && !loading.value && !error.v
       </li>
     </ul>
 
-    <p v-else class="state-note">Nothing yet. Uploads, link drops, filings, page edits, saved views, and pushes show up here.</p>
+    <p v-else class="state-note">Nothing yet. Uploads, new links, page edits and saved views show up here.</p>
 
     <button v-if="canShowMore" type="button" class="more" data-testid="activity-more" @click="showMore">Show more</button>
   </section>

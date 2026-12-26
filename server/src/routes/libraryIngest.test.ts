@@ -187,7 +187,7 @@ describe('GET /api/library/catalog/:slug/proposal', () => {
     const { cookie } = await login('maria')
     const res = await request(app).get('/api/library/catalog/a/proposal').set('Cookie', cookie)
     expect(res.status).toBe(409)
-    expect(res.body.error).toMatch(/Inspect this link/i)
+    expect(res.body.error).toMatch(/Check this link/i)
   })
 })
 

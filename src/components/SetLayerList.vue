@@ -19,7 +19,7 @@
     <ul class="set-layers" data-testid="set-layer-list">
     <!-- DW-1: Nick's shape for the pane's library list — one row per
          dataset, its measures nested and collapsed beneath it, composites
-         gathered under their own "Working sets" heading after the datasets.
+         gathered under their own "Indexes from sets" heading after the datasets.
          Nothing here is hidden or multiplied: `rows` below is unchanged, this
          only decides where each one renders. -->
     <template v-if="grouped">
@@ -76,7 +76,7 @@
         </template>
       </template>
       <template v-if="workingSetRows.length">
-        <li class="blo-type-section" data-testid="set-layer-group-working-sets">Working sets</li>
+        <li class="blo-type-section" data-testid="set-layer-group-working-sets">Indexes from sets</li>
         <li v-for="row in workingSetRows" :key="row.id" class="set-layer" data-testid="set-layer">
           <LayerRow
             v-if="row.known"
@@ -162,7 +162,7 @@ const props = withDefaults(
     /**
      * DW-1: Nick's shape for the pane's library list — one row per dataset,
      * its measures nested and collapsed beneath a disclosure, composites
-     * gathered under their own "Working sets" heading. Defaults to false:
+     * gathered under their own "Indexes from sets" heading. Defaults to false:
      * the public categories list and a saved set's flat member list keep the
      * list this component has always drawn.
      */

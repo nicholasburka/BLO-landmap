@@ -102,6 +102,7 @@ function mountPlaces(over: { selections?: Selection[]; canEdit?: boolean; hasMap
           error: held.error.value,
           canEdit: over.canEdit ?? true,
           access: 'Everyone on the team can see and change these.',
+          compareHref: `/compare?counties=${held.places.value.join(',')}`,
           hasMap: over.hasMap ?? true,
           removed: held.removed.value,
           only: false,
@@ -275,7 +276,12 @@ describe('changing it', () => {
   })
 
   it('renames in place, and a refused name comes back open on what was typed', async () => {
-    const w = mountPlaces()
+    // Hidden while this is the only list: there is nothing to tell it from.
+    const alone = mountPlaces()
+    await flushPromises()
+    expect(alone.find('[data-testid="places-rename"]').exists()).toBe(false)
+
+    const w = mountPlaces({ selections: [stored, { ...selection(), id: 'other', name: 'Runners-up' }] })
     await flushPromises()
     await w.get('[data-testid="places-rename"]').trigger('click')
     await w.get('[data-testid="places-name-input"]').setValue('Finalists')

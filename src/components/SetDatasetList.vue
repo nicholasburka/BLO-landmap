@@ -22,8 +22,8 @@
           <span class="d-main">
             <span class="d-name">{{ member.title }}</span>
             <span class="d-meta">
-              {{ member.kind === 'dataset' ? 'held' : 'indexed, not held' }}
-              <template v-if="member.status && member.status !== 'published'"> · {{ member.status }}</template>
+              {{ member.kind === 'dataset' ? 'in our archive' : 'external source' }}
+              <template v-if="member.status && member.status !== 'published'"> · {{ standingOf(member.status) }}</template>
             </span>
           </span>
           <span class="d-acts">
@@ -68,7 +68,7 @@
                  and the Undo below stands for a minute afterwards. -->
             <template v-if="removing === member.slug">
               <span class="blo-type-unavailable d-ask" :data-testid="`dataset-remove-ask-${member.slug}`">
-                Remove “{{ member.title }}” from this set? Its layer leaves the map; derived columns stay.
+                Remove “{{ member.title }}” from this set? Its layer leaves the map; indexes stay.
               </span>
               <button
                 type="button"
@@ -114,7 +114,7 @@
         <button
           v-if="undoable"
           type="button"
-          class="blo-act blo-act--write"
+          class="blo-act"
           :disabled="!!saving"
           data-testid="dataset-undo"
           @click="undo"
@@ -124,7 +124,14 @@
       <!-- P14-6: the control the product never had. `updateWorkingSet` has
            been written since phase 5 with no caller anywhere. -->
       <p class="add-row">
-        <button type="button" class="blo-act" :aria-expanded="adding" data-testid="dataset-add-open" @click="openAdd">
+        <button
+          type="button"
+          class="blo-act blo-act--lg"
+          :class="{ 'blo-act--write': addFirst && !adding && !removing }"
+          :aria-expanded="adding"
+          data-testid="dataset-add-open"
+          @click="openAdd"
+        >
           {{ adding ? 'Never mind' : 'Add a dataset…' }}
         </button>
       </p>
@@ -136,7 +143,7 @@
       <div v-if="adding" class="add-panel" data-testid="dataset-add-panel">
         <span v-if="choicesLoading" class="blo-type-meta">Reading the library…</span>
         <span v-else-if="!available.length" class="blo-type-meta" data-testid="dataset-add-exhausted">
-          This set already holds every dataset the library has.
+          This set already has every dataset in the library.
         </span>
         <LayerBrowser
           v-else
@@ -218,6 +225,9 @@ const props = defineProps<{
    * suppression rather than a dead button.
    */
   hostMap?: DatasetHostMap
+  /** Adding is the main job on this screen, so it is the filled control. Not
+   *  on a draft, whose header already fills Publish. */
+  addFirst?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -246,6 +256,11 @@ const UNDO_MS = 60_000
 const UNDO_BUSY = ' undo'
 
 const adding = ref(false)
+
+/** The catalog's stored code, in the words the rest of the library uses. */
+function standingOf(status: string): string {
+  return status === 'needs-cataloging' ? 'to file' : status
+}
 const choices = ref<CatalogEntry[]>([])
 const choicesLoading = ref(false)
 const saving = ref('')
@@ -585,7 +600,10 @@ function close(): void {
   color: var(--blo-ink-soft, #5c564e);
 }
 
-.add-row,
+.add-row {
+  margin: 0;
+}
+
 /* DP-C3: the panel is a column now, because what it holds is a browser and
    not a `<select>` and a button on one line. */
 .add-panel {

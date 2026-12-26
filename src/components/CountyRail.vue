@@ -32,7 +32,7 @@
       <span v-else-if="mode === 'walk'" class="rail-rank">
         {{ rank }}<span class="rail-rank-of"> of {{ total }}</span>
       </span>
-      <span v-else class="rail-eyebrow">{{ standaloneRank ? 'Rankings' : 'Inspect' }}</span>
+      <span v-else class="rail-eyebrow">{{ standaloneRank ? 'Rankings' : 'County' }}</span>
       <!-- Collapsed-state context: when the user has minimized the rail
            on mobile, surface the county name in the header so the bar
            still reads as "this county is what's selected." Hidden on
@@ -63,6 +63,36 @@
       <div class="rail-county">
         <h2 class="rail-county-name">{{ countyName }}</h2>
         <p v-if="stateName" class="rail-state">{{ stateName }}</p>
+      </div>
+
+      <div class="rail-exits">
+        <!-- PP-A2: with the county's own actions and not among the numbers,
+             whose "Add layer" is about a LAYER. Above them, because under
+             them it fell off the screen when many layers were on. -->
+        <PlaceToggle
+          v-if="currentGeoId"
+          class="rail-place-toggle"
+          :geo-id="currentGeoId"
+          :name="placeCounty"
+          testid="rail-place-toggle"
+        />
+        <!-- DP-D3: everything about this county, not just what is drawn. The
+             rail's own link, rather than a stop at the modal first: the modal
+             is "the layers that are on, bigger", and the place report is the
+             other question. -->
+        <LeaveForPlaceReport v-if="placeHref" v-slot="{ ask }" :to="placeHref" :county="placeCounty" :nothing-to-lose="nothingToLose">
+          <RouterLink
+            class="rail-place"
+            data-testid="county-rail-place"
+            :to="placeHref"
+            @click.capture="ask"
+          >Place report →</RouterLink>
+        </LeaveForPlaceReport>
+        <button
+          class="rail-details"
+          type="button"
+          @click="$emit('view-details')"
+        >View full details ▸</button>
       </div>
 
       <div v-if="score != null" class="rail-score">
@@ -122,10 +152,11 @@
             </span>
             <!-- DP-B5: a stat IS a measure of a dataset, so the rail is one
                  of the places a reader meets a thing worth keeping. The
-                 button reads "Add to set" because the row already prints
+                 button reads "Add layer" because the county has a verb of its
+                 own ("Mark this county"), and because the row already prints
                  which measure it is; the full sentence is its accessible
                  name, so a screen reader moving down the rail does not hear
-                 "Add to set" eight times.
+                 "Add layer" eight times.
 
                  `requireSet`: nothing until a set is chosen — the rail is
                  eight rows deep over a map, and eight pickers is a column of
@@ -136,9 +167,9 @@
               density="compact"
               :layers="[stat.layerId]"
               :layer-names="[stat.name]"
-              label="Add to set"
+              label="Add layer"
               in-label="In set ✓"
-              :aria-label="`Add ${stat.name} to the set you are working in`"
+              :aria-label="`Add layer ${stat.name} to the set you are working in`"
               :testid="`rail-stat-add-${stat.layerId}`"
             />
           </div>
@@ -157,35 +188,6 @@
           </p>
         </li>
       </ul>
-
-      <div class="rail-exits">
-        <!-- PP-A2: with the county's own actions and not among the numbers,
-             whose "Add to set" is about a LAYER. -->
-        <PlaceToggle
-          v-if="currentGeoId"
-          class="rail-place-toggle"
-          :geo-id="currentGeoId"
-          :name="placeCounty"
-          testid="rail-place-toggle"
-        />
-        <!-- DP-D3: everything about this county, not just what is drawn. The
-             rail's own link, rather than a stop at the modal first: the modal
-             is "the layers that are on, bigger", and the place report is the
-             other question. -->
-        <LeaveForPlaceReport v-if="placeHref" v-slot="{ ask }" :to="placeHref" :county="placeCounty">
-          <RouterLink
-            class="rail-place"
-            data-testid="county-rail-place"
-            :to="placeHref"
-            @click.capture="ask"
-          >Place report →</RouterLink>
-        </LeaveForPlaceReport>
-        <button
-          class="rail-details"
-          type="button"
-          @click="$emit('view-details')"
-        >View full details ▸</button>
-      </div>
 
       <!-- Find land for sale: contextual CTA. Hidden until the parent
            wires `landSearch` (so a rail in a context without listings
@@ -210,8 +212,8 @@
             type="button"
             class="rail-land-clear"
             @click="$emit('clear-land')"
-            title="Reset everything (filters, conversation, listings) to default view"
-          >clear</button>
+            title="Clears the filters, the conversation and the listings"
+          >start over</button>
         </p>
         <p v-else-if="landSearch.attempted && !landSearch.loading" class="rail-land-empty">
           No listings nearby — try another county.
@@ -225,7 +227,7 @@
         <span class="rail-rank-eyebrow">Ranked by</span>
         <h3 class="rail-rank-title">{{ scoreLabel }}</h3>
         <p class="rail-rank-sub">
-          {{ rankCounties.length.toLocaleString() }} counties · scroll or click to inspect
+          {{ rankCounties.length.toLocaleString() }} counties · click one to see it
         </p>
       </div>
       <ol class="rail-rank-list" ref="rankListEl" data-testid="county-rail-rank-list">
@@ -330,13 +332,13 @@
          intentionally not migrated. =============== -->
     <template v-else-if="view === 'rankings'">
       <div class="rail-rankings-head">
-        <span class="rail-rankings-eyebrow">Active query</span>
+        <span class="rail-rankings-eyebrow">Showing</span>
         <h3 v-if="queryDescriptor" class="rail-rankings-title">{{ queryDescriptor }}</h3>
         <h3 v-else class="rail-rankings-title">{{ scoreLabel }}</h3>
         <p class="rail-rankings-sub">
           {{ rankingsRows.length.toLocaleString() }}
           {{ rankingsRows.length === 1 ? 'county' : 'counties' }}
-          · tap to inspect
+          · tap one to see it
         </p>
         <select
           class="rail-rankings-state"
@@ -366,7 +368,7 @@
               <span class="rail-rank-county">{{ row.name }}</span>
               <span class="rail-rank-state">{{ row.stateAbbr }}</span>
             </span>
-            <!-- Rankings view always shows Match Score /100 — by
+            <!-- Rankings view always shows your score /100 — by
                  construction it only renders with an active query. -->
             <span class="rail-rank-score">
               {{ row.scoreFmt }}<span class="rail-rank-score-unit">/100</span>
@@ -435,6 +437,9 @@ const props = defineProps<{
    * score the reader came from rather than the default index.
    */
   placeHref?: string
+  /** Leaving for the place report loses nothing here — see
+   *  `LeaveForPlaceReport`. Absent, it asks. */
+  nothingToLose?: boolean
   /** Walk-mode only — ignored in inspect mode. */
   rank?: number
   total?: number
@@ -462,7 +467,7 @@ const props = defineProps<{
    *  single-layer), 100 for the multi-layer custom composite. */
   scoreScale?: 5 | 100
   /** Optional override for the score label. Defaults to context-appropriate
-   *  copy: "BLO Livability Index" (default), "Match score" (custom). */
+   *  copy: "BLO Livability Index" (default), "Your score" (custom). */
   scoreLabel?: string
   /** Where this county sits among all scored counties for the current
    *  metric. Rendered as "rank N of M" under the score. */
@@ -562,7 +567,7 @@ const placeCounty = computed(() =>
 )
 const scoreScale = computed(() => props.scoreScale ?? 5)
 const scoreLabel = computed(() =>
-  props.scoreLabel ?? (props.scoreScale === 100 ? 'Match score' : 'BLO Livability Index'),
+  props.scoreLabel ?? (props.scoreScale === 100 ? 'Your score' : 'BLO Livability Index'),
 )
 
 const rankCounties = computed(() => props.rankCounties ?? [])
@@ -600,11 +605,11 @@ const standaloneRank = computed(() => view.value === 'rank' && !props.currentGeo
 /** What this rail is, in the one word its aria-labels need. Three
  *  surfaces share this component and P15-2 added the third, so the
  *  labels can no longer be constants: a bare national leaderboard read
- *  out as "County inspection", with a × that closes an inspection
+ *  out as "County details", with a × that closes county details
  *  nobody started, is wrong in the one place nobody looks. */
-const surface = computed<'walkthrough' | 'rankings' | 'inspection'>(() => {
+const surface = computed<'walkthrough' | 'rankings' | 'details'>(() => {
   if (props.mode === 'walk') return 'walkthrough'
-  return standaloneRank.value ? 'rankings' : 'inspection'
+  return standaloneRank.value ? 'rankings' : 'details'
 })
 
 /** Two-way binding for the state-dropdown filter, threaded through
@@ -1186,7 +1191,6 @@ function formatRank(n: number): string {
 /* A line of its own, in the shape of the county's other actions beside it. */
 .rail-place-toggle {
   flex: 1 1 100%;
-  margin-top: 10px;
 }
 .rail-place-toggle :deep(.place-toggle-btn) {
   padding: 6px 12px;
@@ -1202,6 +1206,7 @@ function formatRank(n: number): string {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin: 10px 0 12px;
 }
 
 .rail-place {
@@ -1218,7 +1223,6 @@ function formatRank(n: number): string {
 }
 
 .rail-details {
-  align-self: flex-start;
   padding: 6px 12px;
   font-size: 12px;
   font-weight: 600;
@@ -1232,9 +1236,8 @@ function formatRank(n: number): string {
   border-color: var(--blo-stone-soft, #9a948e);
 }
 
-/* Land-for-sale CTA — sits below the inspect details as the primary
-   "act on this county" affordance. Solid green so it visually outweighs
-   the secondary "View full details" link. */
+/* Land-for-sale CTA. Bordered like the county's other actions: the map's one
+   filled control is Ask. */
 .rail-land {
   display: flex;
   flex-direction: column;
@@ -1252,15 +1255,15 @@ function formatRank(n: number): string {
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: white;
-  background: var(--blo-green-deep, #1f7a2e);
-  border: none;
+  color: var(--blo-green-deep, #1f7a2e);
+  background: transparent;
+  border: 1px solid var(--blo-green-deep, #1f7a2e);
   border-radius: 999px;
   cursor: pointer;
   transition: background 0.15s ease;
 }
 .rail-land-btn:hover:not(:disabled) {
-  background: #196624;
+  background: var(--blo-green-soft, rgba(55, 179, 74, 0.12));
 }
 .rail-land-btn:disabled {
   opacity: 0.55;
@@ -1273,8 +1276,8 @@ function formatRank(n: number): string {
 .rail-land-spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: white;
+  border: 2px solid var(--blo-cream-divider, #e0d9ca);
+  border-top-color: var(--blo-green-deep, #1f7a2e);
   border-radius: 50%;
   animation: rail-land-spin 0.7s linear infinite;
 }

@@ -400,7 +400,7 @@ describe('ChatView (P6-7b) — the page', () => {
 
     // Archiving asks on the row — never window.confirm.
     await wrapper.get('[data-testid="chat-archive"]').trigger('click')
-    expect(wrapper.get('[data-testid="chat-archive-ask"]').text()).toContain('Archive')
+    expect(wrapper.get('[data-testid="chat-archive-ask"]').text()).toBe('Archive “Shelby parcels”? You will not be able to open it again here.')
     expect(mockedArchive).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="chat-archive-confirm"]').trigger('click')
     await flushPromises()
@@ -692,7 +692,7 @@ describe('ChatView (P6-7b) — a proposed write', () => {
     wrapper.unmount()
   })
 
-  it('runs it on Run and appends the result to the thread', async () => {
+  it('runs it on the button that names the act, and appends the result to the thread', async () => {
     const wrapper = await withProposal()
     const confirmed: ChatToolCall = { ...PROPOSAL, status: 'confirmed', result: { slug: 'shelby', href: '/library/shelby' } }
     mockedConfirm.mockResolvedValue({
@@ -701,6 +701,7 @@ describe('ChatView (P6-7b) — a proposed write', () => {
       message: { id: 20, role: 'tool', text: 'Write a note “Shelby follow-up” — done.\n{"slug":"shelby"}', toolCalls: [confirmed], citations: [], createdAt: 'c' },
     })
 
+    expect(wrapper.get('[data-testid="chat-proposal-run"]').text()).toBe('Save the note')
     await wrapper.get('[data-testid="chat-proposal-run"]').trigger('click')
     await flushPromises()
     expect(mockedConfirm).toHaveBeenCalledWith(1, 'a1')
@@ -710,11 +711,18 @@ describe('ChatView (P6-7b) — a proposed write', () => {
     wrapper.unmount()
   })
 
-  it('leaves the proposal unrun on Dismiss', async () => {
+  it('leaves the proposal alone on Not now, with its button still there', async () => {
     const wrapper = await withProposal()
     await wrapper.get('[data-testid="chat-proposal-dismiss"]').trigger('click')
     expect(mockedConfirm).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="chat-proposal-dismissed"]').text()).toContain('Left unrun')
+    expect(wrapper.get('[data-testid="chat-proposal-dismissed"]').text()).toBe('Not done. It stays here if you change your mind.')
+    expect(wrapper.find('[data-testid="chat-proposal-dismiss"]').exists()).toBe(false)
+    // The sentence is true: the change can still be made.
+    mockedConfirm.mockResolvedValue({ ok: true, action: { ...PROPOSAL, status: 'confirmed', result: {} } })
+    await wrapper.get('[data-testid="chat-proposal-run"]').trigger('click')
+    await flushPromises()
+    expect(mockedConfirm).toHaveBeenCalledWith(1, 'a1')
+    expect(wrapper.find('[data-testid="chat-proposal-done"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

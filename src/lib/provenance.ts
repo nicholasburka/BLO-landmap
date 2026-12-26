@@ -64,7 +64,7 @@ export function mechanismLabel(mechanism: Mechanism): string {
     case 'derived':
       return 'worked out from the data'
     case 'model':
-      return 'read by the model'
+      return 'read by the assistant'
     case 'person':
       return 'written by a person'
     default:
@@ -122,7 +122,7 @@ export interface FieldRule {
  */
 export const FIELD_RULES: readonly FieldRule[] = [
   { field: 'topic', label: 'Topic', mechanisms: ['model'], missingKey: 'uncategorised', gapWord: 'no topic' },
-  { field: 'organization', label: 'Organization', mechanisms: ['derived'], missingKey: 'no-organization', gapWord: 'no organization' },
+  { field: 'organization', label: 'Publisher', mechanisms: ['derived'], missingKey: 'no-organization', gapWord: 'no publisher' },
   { field: 'coverage', label: 'Coverage', mechanisms: ['derived'], missingKey: 'no-coverage', gapWord: 'no coverage' },
   { field: 'shape', label: 'Type', mechanisms: ['derived'], missingKey: null, gapWord: 'no type' },
   { field: 'summary', label: 'Summary', mechanisms: [], missingKey: 'no-summary', gapWord: 'no summary' },

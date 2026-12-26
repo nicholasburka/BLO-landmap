@@ -64,8 +64,8 @@ export interface Readiness {
 
 /** What each verdict is called on screen. */
 export const READINESS_AS_LABELS: Record<Readiness['as'], string> = {
-  dataset: 'a table we hold',
-  source: 'a data source',
+  dataset: 'a table in our archive',
+  source: 'an external source',
   collection: 'a document collection',
   document: 'a document',
   page: 'a web page',
@@ -76,7 +76,7 @@ export const PLACE_REPORT_LABELS: Record<Readiness['placeReport'], string> = {
   runs: 'runs',
   'by-hand': 'by hand',
   never: 'never',
-  candidate: 'could run if registered as a source',
+  candidate: 'could run if added as an external source',
 }
 
 /** The one line under an entry's title: what it is ready as, whether a place
@@ -682,7 +682,7 @@ export async function fileCatalogEntry(slug: string, updates: FilingUpdates): Pr
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updates),
   })
-  if (!res.ok) throw new Error(await errorMessage(res, `filing failed (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `saving failed (${res.status})`))
   invalidateCatalogCache()
   const body = await res.json()
   return body.entry as CatalogEntry
@@ -707,7 +707,7 @@ export interface ReindexRun {
 /** Shared by `requestReindex`'s start call and its polls: both read `{ run }`
  *  off the body and fail the same way on a non-OK response. */
 async function reindexRunFrom(res: Response): Promise<ReindexRun | null> {
-  if (!res.ok) throw new Error(`reindex failed (${res.status})`)
+  if (!res.ok) throw new Error(`the library list could not be refreshed (${res.status})`)
   const body = await res.json()
   return (body.run ?? null) as ReindexRun | null
 }
@@ -748,8 +748,8 @@ export async function requestReindex(options: RequestReindexOptions = {}): Promi
     await wait(REINDEX_POLL_MS)
     run = await reindexStatus()
   }
-  if (!run) throw new Error('reindex failed (no run)')
-  if (run.state === 'failed') throw new Error(run.error || 'reindex failed')
+  if (!run) throw new Error('the library list could not be refreshed')
+  if (run.state === 'failed') throw new Error(run.error || 'the library list could not be refreshed')
   invalidateCatalogCache()
   return run
 }
@@ -907,7 +907,7 @@ export async function createLinkEntry(input: LinkInput): Promise<LinkResult> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   })
-  if (!res.ok) throw new Error(await errorMessage(res, `link drop failed (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `adding the link failed (${res.status})`))
   invalidateCatalogCache()
   return (await res.json()) as LinkResult
 }
@@ -1213,16 +1213,16 @@ export function replicationSummary(source: SourceMeta): { text: string; datasetS
   const replication = source.replication
   if (replication?.status === 'replicated') {
     return {
-      text: replication.dataset ? 'Copied as' : 'Copied into the library',
+      text: replication.dataset ? 'Copied into our archive as' : 'Copied into our archive',
       datasetSlug: replication.dataset ?? null,
     }
   }
   if (replication?.status === 'partial') {
     const count = replication.slices?.length ?? 0
-    return { text: `Partly copied: ${count} ${count === 1 ? 'slice' : 'slices'}`, datasetSlug: null }
+    return { text: `We have a copy for ${count} ${count === 1 ? 'place' : 'places'}`, datasetSlug: null }
   }
   // No block, or `indexed`: we know where it lives, we do not hold it.
-  return { text: 'Indexed — not copied here', datasetSlug: null }
+  return { text: 'We link to this; we do not have a copy', datasetSlug: null }
 }
 
 /** The slices recorded on a source — the places we already hold rows for.
@@ -1254,7 +1254,7 @@ export function radiusLabel(miles: number): string {
 
 /** The question the entry page's Ask box opens with. */
 export function askQuestionForSource(title: string): string {
-  return `What does ${title} cover and how do I query it for a place?`
+  return `What does ${title} cover, and how do I look up a place in it?`
 }
 
 /**
@@ -1368,7 +1368,7 @@ export const LINK_ROLE_LABELS: Record<LinkRole, string> = {
   api: 'API',
   'service-layer': 'map layer',
   /** P5-62: a form a person fills in, not an endpoint a program calls. */
-  viewer: 'query form / viewer',
+  viewer: 'search form',
   docs: 'docs',
   landing: 'page',
 }
@@ -1551,20 +1551,20 @@ export function ingestOf(entry: Pick<CatalogEntry, 'meta'>): IngestPlan | null {
 }
 
 export const PLAN_LABELS: Record<IngestPlanName, string> = {
-  index: 'Index only',
+  index: 'Keep the link only',
   'fetch-on-demand': 'Fetch for a place',
-  replicate: 'Copy into the library',
+  replicate: 'Copy into our archive',
   document: 'Read as a document',
 }
 
 /** What the plan means for whoever is looking at the entry, in plain words. */
 export const PLAN_NEXT_STEPS: Record<IngestPlanName, string> = {
-  index: 'We keep the pointer and nothing else. Open the link from here; nothing is downloaded and nothing goes on the map.',
+  index: 'We keep the link and nothing else. Open the link from here; nothing is downloaded and nothing goes on the map.',
   'fetch-on-demand':
-    'Nobody copies this. When a report or a question needs it for one address or county, the server asks the agency then and keeps the answer.',
+    'Nobody copies this. When a report or a question needs it for one address or county, we ask the publisher then and keep the answer.',
   replicate:
-    'The whole dataset gets copied into the library so it can be cleaned, explored and mapped.',
-  document: 'This is something to read, not a table. It is filed as a document and its text is searchable.',
+    'The whole dataset gets copied into our archive so it can be cleaned, explored and mapped.',
+  document: 'This is something to read, not a table. It is kept as a document and its text is searchable.',
 }
 
 export function whatHappensNext(plan: IngestPlanName, mode?: IngestMode, done?: IngestPlan['done']): string {
@@ -1572,8 +1572,8 @@ export function whatHappensNext(plan: IngestPlanName, mode?: IngestMode, done?: 
   if (done) return `${base} Done — the dataset is here.`
   if (plan !== 'replicate' || !mode) return base
   return mode === 'auto'
-    ? `${base} Press "Copy it in now" and the server does it.`
-    : `${base} By hand: pull it, clean it, push it, then Reindex.`
+    ? `${base} Press "Copy into our archive" and it is done for you.`
+    : `${base} By hand: someone downloads it, cleans it, uploads it from the command line, then presses "Refresh the library list" on Account.`
 }
 
 export interface SourceProposal {
@@ -1640,7 +1640,7 @@ export async function inspectEntryLink(slug: string): Promise<ProposalResponse> 
 /** The source block we would propose, from what the last look already found. */
 export async function fetchSourceProposal(slug: string): Promise<ProposalResponse> {
   const res = await internalFetch(`/api/library/catalog/${encodeURIComponent(slug)}/proposal`)
-  if (!res.ok) throw new Error(await errorMessage(res, `no proposal for this entry yet (${res.status})`))
+  if (!res.ok) throw new Error(await errorMessage(res, `no suggestions for this link yet (${res.status})`))
   return (await res.json()) as ProposalResponse
 }
 

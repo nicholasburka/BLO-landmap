@@ -1,7 +1,7 @@
 <template>
   <p class="place-undo" role="status" :data-testid="testid">
     {{ verb }} {{ name }} ·
-    <button ref="button" type="button" class="blo-act blo-act--write" :data-testid="`${testid}-undo`" @click.stop="emit('undo')">
+    <button ref="button" type="button" class="blo-act" :data-testid="`${testid}-undo`" @click.stop="emit('undo')">
       Undo
     </button>
   </p>

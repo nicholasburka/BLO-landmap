@@ -261,13 +261,13 @@ describe('recently changed — one list (2026-12-05)', () => {
     roleRef.value = { username: 'boss', role: 'admin' }
     const admin = await mountAt()
     expect(admin.get('[data-testid="kb-recent-block"]').text()).toContain(
-      'Add a page, drop a file, or push a dataset and reindex from Account.',
+      'Add a page or a file, or upload a dataset from the command line and refresh the library list from Account.',
     )
 
     roleRef.value = { username: 'phd', role: 'internal' }
     const member = await mountAt()
     const note = member.get('[data-testid="kb-recent-block"]').text()
-    expect(note).toContain('Add a page or drop a file.')
+    expect(note).toContain('Add a page or a file.')
     expect(note).not.toContain('reindex')
   })
 
@@ -289,7 +289,7 @@ describe('recently changed — one list (2026-12-05)', () => {
     ])
     const w = await mountAt()
     const meta = w.get('[data-testid="kb-recent"] .row-meta').text().replace(/\s+/g, ' ')
-    expect(meta).toContain('working set')
+    expect(meta).toContain('set')
     expect(meta).not.toContain('working-sets')
   })
 })

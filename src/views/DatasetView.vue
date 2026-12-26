@@ -1485,7 +1485,7 @@ function openRowHref(row: DatasetRow): string | null {
     />
 
     <header class="dataset-header">
-      <RouterLink v-if="!props.embedded" :to="`/library/${slug}`" class="back-link">← Entry</RouterLink>
+      <RouterLink v-if="!props.embedded" :to="`/library/${slug}`" class="back-link">← About this dataset</RouterLink>
 
       <p v-if="loadingSchema" class="state-note">Loading dataset…</p>
       <p v-else-if="!schema" class="state-note error" data-testid="dataset-error">
@@ -1570,7 +1570,7 @@ function openRowHref(row: DatasetRow): string | null {
               Columns{{ hidden.size ? ` (${hidden.size} hidden)` : '' }}
             </button>
             <button type="button" class="tool-btn touch-target" :aria-expanded="schemaOpen" @click="schemaOpen = !schemaOpen; columnsOpen = false">
-              Schema
+              About the columns
             </button>
             <button
               v-if="geoIdColumn"
@@ -1619,7 +1619,8 @@ function openRowHref(row: DatasetRow): string | null {
             maxlength="80"
             :disabled="saving"
           />
-          <button type="submit" class="tool-btn touch-target" :disabled="saving || !saveName.trim()">
+          <span class="save-view-who" data-testid="save-view-who">Everyone on the team can open it.</span>
+          <button type="submit" class="blo-act blo-act--write touch-target" :disabled="saving || !saveName.trim()">
             {{ saving ? 'Saving…' : 'Save' }}
           </button>
           <button type="button" class="tool-btn touch-target" data-testid="save-view-cancel" :disabled="saving" @click="saveOpen = false">
@@ -2314,6 +2315,11 @@ function openRowHref(row: DatasetRow): string | null {
   margin-top: 10px;
 }
 
+.save-view-who {
+  font-size: var(--blo-text-meta);
+  color: var(--blo-stone);
+}
+
 .save-view-name {
   flex: 1 1 220px;
   max-width: 320px;
@@ -2619,7 +2625,7 @@ th.filtered .filter-btn {
 .apply-btn {
   font-size: 12px;
   padding: 3px 8px;
-  background: var(--blo-ink);
+  background: var(--blo-green-deep, #1f7a2e);
   color: #fff;
   border: none;
   border-radius: 4px;

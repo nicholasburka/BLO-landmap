@@ -8,7 +8,7 @@ import { createRouter, createMemoryHistory, type Router } from 'vue-router'
  * their own drafts, because a draft has no catalog row to be found by.
  *
  * Only the list request is faked. The ownership rule, the ordering, the
- * "Holds" line, the archived toggle's second request and the verbs (which are
+ * "Contents" line, the archived toggle's second request and the verbs (which are
  * `SetLifecycleControls`, mounted for real) are the component.
  */
 vi.mock('@/lib/workingSets', async importOriginal => ({
@@ -125,7 +125,7 @@ describe('whose work it is', () => {
   it('says what to do when there is nothing of your own — and never nudges about old drafts', async () => {
     const w = await mountIt([])
     expect(w.get('[data-testid="your-work-empty"]').text()).toBe(
-      'Nothing of your own yet. Draw some layers together with New working set, or fork a published set.',
+      'Nothing of your own yet. Press New set to start one.',
     )
     expect(w.text()).not.toMatch(/stale|tidy|delete these|unused/i)
   })
@@ -160,9 +160,12 @@ describe('the row', () => {
     expect(w.get('[data-testid="your-work-holds"]').text()).toBe('Empty')
   })
 
-  it('offers a draft Open · Publish · Delete, and a published set Open · Fork · Archive', async () => {
+  it('offers a draft Open · Publish · Delete, and a published set Open · Make my own copy · Archive', async () => {
     const w = await mountIt()
     const [published, draft] = w.findAll('[data-testid="your-work-row"]')
+    expect(w.findAll('th').map(th => th.text())).toEqual(['Name', 'Status', 'Contents', 'Edited', 'Actions'])
+    // Repeated in every row, so none of them is filled.
+    expect(w.find('.blo-act--write').exists()).toBe(false)
     expect(draft.find('[data-testid="set-open"]').exists()).toBe(true)
     expect(draft.find('[data-testid="set-publish"]').exists()).toBe(true)
     expect(draft.find('[data-testid="set-delete"]').exists()).toBe(true)

@@ -52,7 +52,7 @@ router.get<{ slug: string; filename: string }>(
         return
       }
       if (!isExtractable(name)) {
-        res.status(415).json({ error: 'There is no text to pull out of this kind of file.' })
+        res.status(415).json({ error: 'There is no text to read in this kind of file.' })
         return
       }
 

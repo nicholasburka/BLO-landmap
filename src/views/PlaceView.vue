@@ -525,7 +525,7 @@ function downloadCsv(): void {
              it changes what the answer will be, and with the way out beside
              it — a scope you cannot see is a scope you cannot leave. -->
         <p v-if="scopedSet" class="scope-note" data-testid="place-scope">
-          Inside the working set <strong>{{ scopedSetName || scopedSet }}</strong> — only its sources will be asked.
+          Inside the set <strong>{{ scopedSetName || scopedSet }}</strong> — only its sources will be asked.
           <button type="button" class="link-btn" data-testid="place-scope-clear" @click="clearScope">
             Ask every source instead
           </button>
@@ -546,7 +546,7 @@ function downloadCsv(): void {
               data-testid="place-address"
             />
             <button type="submit" class="tool-btn touch-target primary" :disabled="loading || !addressInput.trim()" data-testid="place-run">
-              Run
+              Run report
             </button>
           </div>
         </form>
@@ -620,10 +620,11 @@ function downloadCsv(): void {
             </span>
             <!-- RF-3: out of date, so the fix is beside the date. A Write —
                  it recomputes on the server and replaces the shared copy —
-                 and it stands in for the toolbar's own Run again. -->
+                 and it stands in for the toolbar's own button. Not filled: the
+                 page's one filled control is Run report. -->
             <template v-if="stale">
               ·
-              <button type="button" class="blo-act blo-act--write" data-testid="place-rerun-stale" @click="run(true)">Run again</button>
+              <button type="button" class="blo-act" data-testid="place-rerun-stale" @click="run(true)">Update the numbers</button>
             </template>
           </p>
         </div>
@@ -642,7 +643,7 @@ function downloadCsv(): void {
         </section>
 
         <div class="toolbar">
-          <button v-if="!stale" type="button" class="tool-btn touch-target" data-testid="place-rerun" :disabled="loading" @click="run(true)">Run again</button>
+          <button v-if="!stale" type="button" class="tool-btn touch-target" data-testid="place-rerun" :disabled="loading" @click="run(true)">Update the numbers</button>
           <button type="button" class="tool-btn touch-target" data-testid="place-save-note" :disabled="savingNote || !!savedNote" @click="saveNote">
             {{ savingNote ? 'Saving…' : 'Save as note' }}
           </button>
@@ -653,7 +654,7 @@ function downloadCsv(): void {
           <!-- MW-2: a desktop opens the pane below, drawing the report's own
                county numbers rather than a bare frame; narrower than that the
                deep link stands, with a way back (MW-3). -->
-          <button v-if="map.canOpen.value" type="button" class="blo-act" data-testid="place-map-open" @click="map.toggle()">
+          <button v-if="map.canOpen.value" type="button" class="tool-btn touch-target" data-testid="place-map-open" @click="map.toggle()">
             Show on map
           </button>
           <RouterLink v-else :to="mapHrefNow" class="tool-btn touch-target" data-testid="place-map">Show on map</RouterLink>
@@ -787,7 +788,7 @@ function downloadCsv(): void {
 
               <p class="card-links">
                 <RouterLink v-if="row.section.cacheKey" :to="row.section.href" class="touch-target" data-testid="place-section-slice">
-                  Open the full slice
+                  See all rows
                 </RouterLink>
                 <RouterLink :to="`/library/${row.section.slug}`" class="touch-target" data-testid="place-section-about">
                   About this source
@@ -1590,7 +1591,7 @@ function downloadCsv(): void {
     font-size: 15px;
   }
 
-  /* "Open the full slice" and its neighbours are buttons down here. */
+  /* "See all rows" and its neighbours are buttons down here. */
   .card-links {
     flex-wrap: wrap;
     gap: 8px;

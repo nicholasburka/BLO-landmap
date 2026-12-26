@@ -47,7 +47,7 @@ async function submit(): Promise<void> {
     : null
   if (isSource.value && !source) {
     failed.value = true
-    message.value = 'A data source needs a provider — who publishes it.'
+    message.value = 'An external source needs a publisher — who puts it out.'
     return
   }
   busy.value = true
@@ -66,12 +66,12 @@ async function submit(): Promise<void> {
     })
     message.value =
       result.kind === 'source'
-        ? `Data source registered: “${result.title}”.`
+        ? `External source added: “${result.title}”.`
         : result.status === 'needs-cataloging'
-          ? `Link dropped: “${result.title}” is in the to-file queue.`
-          : `Link filed: “${result.title}”.`
+          ? `Link added: “${result.title}” is under “To file” in Docs until someone describes it.`
+          : `Link saved to the library: “${result.title}”.`
     if (result.fetch === 'queued') {
-      message.value += ' Reading it now — open the entry in a moment for a suggested filing.'
+      message.value += ' Reading it now — open its page in a moment for suggestions.'
     }
     if (result.dropped?.length) message.value += ` We could not use: ${result.dropped.join(', ')}.`
     url.value = ''
@@ -84,7 +84,7 @@ async function submit(): Promise<void> {
     emit('dropped', result)
   } catch (err: unknown) {
     failed.value = true
-    message.value = friendlyError(err, 'That link could not be dropped. Try again.')
+    message.value = friendlyError(err, 'That link could not be added. Try again.')
   } finally {
     busy.value = false
   }
@@ -100,7 +100,7 @@ async function submit(): Promise<void> {
       aria-label="Link URL"
       required
     />
-    <input v-model="title" type="text" placeholder="Title (optional — leave blank to file it later)" aria-label="Link title" />
+    <input v-model="title" type="text" placeholder="Title (optional — leave blank to describe it later)" aria-label="Link title" />
     <textarea
       v-model="note"
       rows="2"
@@ -110,16 +110,16 @@ async function submit(): Promise<void> {
     <TaxonomyFields v-model:category="category" v-model:tags="tags" :disabled="busy" label="Link" />
     <label class="check">
       <input v-model="isSource" type="checkbox" data-testid="link-is-source" />
-      This is a data source — a dataset we point at rather than hold
+      This is an external source — data someone else hosts, which we look up when asked
     </label>
     <SourceFields v-if="isSource" v-model="sourceForm" :disabled="busy" />
     <div class="actions">
       <button type="submit" class="primary" :disabled="busy">
-        {{ busy ? 'Dropping…' : isSource ? 'Register source' : 'Drop link' }}
+        {{ busy ? 'Adding…' : isSource ? 'Add source' : 'Add link' }}
       </button>
     </div>
     <p v-if="pointerOnly" class="hint" data-testid="pointer-only-hint">
-      This registers a pointer. It cannot run in a place report until it has an endpoint.
+      This adds the link only. A place report cannot use it until it has a data service or download address.
     </p>
     <p v-if="message" class="note" :class="{ error: failed }" data-testid="link-drop-note">{{ message }}</p>
   </form>
@@ -162,7 +162,7 @@ async function submit(): Promise<void> {
   padding: 9px 16px;
   border: none;
   border-radius: 6px;
-  background: var(--blo-green, #2f5d3a);
+  background: var(--blo-green-deep, #1f7a2e);
   color: #fff;
   font: inherit;
   font-weight: 600;

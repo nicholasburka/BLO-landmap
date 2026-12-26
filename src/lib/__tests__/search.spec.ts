@@ -119,7 +119,7 @@ describe('searchEverything (P6-6)', () => {
     const { groups } = await searchEverything('org')
     const dataset = groups.find(g => g.name === 'Datasets')!.items[0]
     expect(dataset.badge).toBe('dataset')
-    expect(dataset.verdict).toBe('Ready as: a table we hold · Place report: runs · county column')
+    expect(dataset.verdict).toBe('Ready as: a table in our archive · Place report: runs · county column')
     expect(dataset.href).toBe('/library/organizations')
     // A page opens at its own route, and its filing says nothing about a page.
     const page = groups.find(g => g.name === 'Pages')!.items[0]
@@ -314,7 +314,7 @@ describe('chips', () => {
       { id: 'epa', label: 'US EPA', count: 2 },
       { id: 'usgs', label: 'USGS', count: 1 },
     ])
-    expect(facets.kind.map(f => `${f.label}:${f.count}`)).toEqual(['dataset:2', 'note:1', 'source:1'])
+    expect(facets.kind.map(f => `${f.label}:${f.count}`)).toEqual(['dataset:2', 'external source:1', 'note:1'])
     expect(facets.type).toEqual([
       { id: 'points', label: 'Sites and points', count: 2 },
       { id: 'areas', label: 'Areas and boundaries', count: 1 },

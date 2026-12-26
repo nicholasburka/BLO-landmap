@@ -20,6 +20,7 @@
  */
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { fetchCatalog, type CatalogEntry } from '@/lib/libraryCatalog'
+import { kindLabel } from '@/lib/kb'
 
 const emit = defineEmits<{
   select: [{ kind: 'entry' | 'view' | 'map'; slug: string }]
@@ -80,11 +81,6 @@ onBeforeUnmount(() => clearTimeout(debounce))
  *  fence keyword differs; every other catalog kind is an `entry`. */
 function embedKindOf(entry: CatalogEntry): 'entry' | 'view' {
   return entry.kind === 'view' ? 'view' : 'entry'
-}
-
-/** "view" is the catalog's word; "saved view" is the one people here use. */
-function kindLabel(entry: CatalogEntry): string {
-  return entry.kind === 'view' ? 'saved view' : entry.kind
 }
 
 function choose(entry: CatalogEntry): void {
@@ -151,7 +147,7 @@ function canEmbedAsMap(entry: CatalogEntry): boolean {
           @click="choose(entry)"
         >
           <span class="result-title">{{ entry.title }}</span>
-          <span class="result-kind" data-testid="embed-kind">{{ kindLabel(entry) }}</span>
+          <span class="result-kind" data-testid="embed-kind">{{ kindLabel(entry.kind) }}</span>
         </button>
         <!-- The same view, as a canvas rather than a summary (P7-4). -->
         <button

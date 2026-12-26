@@ -222,7 +222,7 @@ describe('grouping (P6-3)', () => {
       'Memphis Horticulture Society · 1 dataset',
       'NCED partnership · 1 dataset',
       // Two of them, and still last: "nobody said" is housekeeping, not a publisher.
-      'No organization · 2 datasets',
+      'No publisher · 2 datasets',
     ])
   })
 
@@ -367,7 +367,7 @@ describe('the filters, each as a URL key (P6-3)', () => {
     expect(toggle.text()).toBe('Show details')
     await toggle.trigger('click')
     expect(toggle.text()).toBe('Hide details')
-    expect(w.get('[data-testid="row-line"]').text()).toBe('Ready as: a table we hold · Place report: runs')
+    expect(w.get('[data-testid="row-line"]').text()).toBe('Ready as: a table in our archive · Place report: runs')
     const queue = await mountAt('/datasets?attention=needs-a-look')
     expect(queue.get('[data-testid="details-toggle"]').attributes('aria-pressed')).toBe('true')
   })
@@ -379,7 +379,7 @@ describe('the filters, each as a URL key (P6-3)', () => {
     const chosen = await mountAt('/datasets?organization=none')
     const none = chosen.get('[data-testid="organization-chips"] [data-chip="none"]')
     expect(none.attributes('aria-pressed')).toBe('true')
-    expect(none.text()).toMatch(/^No organization \d+$/)
+    expect(none.text()).toMatch(/^No publisher \d+$/)
   })
 
   it('organization narrows to one publisher, and `none` to the ones with no publisher', async () => {
@@ -417,7 +417,7 @@ describe('the rows (P6-3)', () => {
     expect(row.get('[data-testid="row-topic"]').text()).toBe('Environment')
     expect(row.get('[data-testid="row-organization"]').text()).toBe('US EPA')
     await openDetails(w)
-    expect(row.get('[data-testid="row-line"]').text()).toBe('Ready as: a table we hold · Place report: runs')
+    expect(row.get('[data-testid="row-line"]').text()).toBe('Ready as: a table in our archive · Place report: runs')
     expect(row.attributes('href')).toBe('/library/epa-sites')
   })
 
@@ -478,7 +478,7 @@ describe('"+N measures" on the row (DW-1)', () => {
     const row = w.findAll('[data-testid="dataset-row"]').find(r => r.text().includes('CEJST county burden'))!
     const meta = row.get('.row-meta-line')
     expect(meta.get('[data-testid="row-measures"]').text()).toBe('+9 measures')
-    // No organization and no coverage on this fixture, so the meta line is
+    // No publisher and no coverage on this fixture, so the meta line is
     // exactly Type, then measures, then Topic — measures sits right after
     // the Type segment, as the ticket asks.
     expect(meta.findAll('span').map(s => s.attributes('data-testid'))).toEqual(['row-type', 'row-measures', 'row-topic'])
@@ -539,7 +539,7 @@ describe('one attention queue, opened from the landing (P6-5)', () => {
     // id, so it is on the queue too — somebody has to add the alias, which is
     // exactly what the row is for. (Rows keep the page's own grouping order.)
     expect(rowTitles(w)).toEqual(['Community gardens', 'Parcel notes A', 'Parcel notes B', 'A table nobody filed'])
-    expect(w.get('[data-testid="datasets-queue-note"]').text()).toContain('Datasets with no organization')
+    expect(w.get('[data-testid="datasets-queue-note"]').text()).toContain('Datasets with no publisher')
   })
 
   it('answers the topic queue with the datasets that say nothing about what they are', async () => {
@@ -596,7 +596,7 @@ describe('the needs-a-look queue (P6-33, P6-34)', () => {
     const w = await mountAt('/datasets?attention=needs-a-look')
     const lines = w.findAll('[data-testid="row-needs-a-look"]').map(p => p.text())
     // "A table nobody filed" is missing all six — one row, six fields named.
-    expect(lines).toContain('no topic · no organization · no coverage · no answers line · no period covered · no published date')
+    expect(lines).toContain('no topic · no publisher · no coverage · no answers line · no period covered · no published date')
     expect(w.findAll('[data-testid="needs-a-look-field"]').length).toBeGreaterThan(0)
   })
 

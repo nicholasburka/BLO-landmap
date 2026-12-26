@@ -4,7 +4,7 @@
        so nothing on screen about where it runs — that is our problem, not the
        reader's. -->
   <section v-if="choices.length" class="analysis" data-testid="layer-analysis">
-    <h2 class="blo-type-section a-title">Look at a layer</h2>
+    <h2 class="blo-type-section a-title">Layer statistics</h2>
 
     <p class="a-pick">
       <label class="a-label" for="layer-analysis-pick">Layer</label>
