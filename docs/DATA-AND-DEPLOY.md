@@ -267,13 +267,16 @@ Three things to know about the automatic deploy:
   once the new one answers. Measured 2026-12-25: new container listening at
   07:48:19 UTC, old one stopped at 07:48:25. A build or boot that never
   answers fails the deployment and leaves the old one running.
-- **Check that the API actually deployed.** On 2026-12-26 a rebase-merge of
-  fourteen commits, many under `server/`, deployed nothing: the last commit of
-  the push touched only client files. It looks as though the watch pattern is
-  tested against the tip commit, not the whole push (not confirmed with
-  Railway). After a merge with server changes, look for a new deployment; if
-  there is none, use "Deploy latest commit" in the Railway dashboard. A squash
-  merge avoids it, because the one commit carries every changed file.
+- **The API has not been deploying by itself.** Since the service was
+  connected to GitHub on 2026-12-25, three merges that changed `server/` (a
+  rebase-merge on 2026-12-26 and two squash merges after it) produced no
+  deployment and no skipped one; each was deployed by hand with "Deploy
+  latest commit". The watch pattern is as Railway documents it, so the likely
+  cause is that autodeploy is not enabled on the service, or the Railway
+  GitHub App has a pending permission request for this repository — check
+  Service → Settings → Source, and GitHub → Settings → Applications → Railway.
+  Until that is fixed, **after every merge that touches `server/`, deploy the
+  latest commit from the Railway dashboard and confirm a new deployment.**
 - **A library login for testing exists:** `claude-test`, role `internal`,
   created 2026-12-26 for automated checks of the live site. Its password is
   not in this repository. Disable it with `npm run users -- disable claude-test`.
