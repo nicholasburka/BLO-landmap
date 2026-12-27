@@ -932,6 +932,23 @@ describe('county_values', () => {
     expect(result.found).toBe(2)
   })
 
+  it('reads a blank and a zero the way the layer says to (LayerDefinition.missing)', async () => {
+    // Kidder County, ND is on the map and has no row in the site counts, which
+    // list only counties with a site: that is 0 sites, said as a number.
+    // 09110 is one of Connecticut's 2022 planning regions, which the counts
+    // never covered: the layer says nothing about it.
+    const sites = (await countyValues({ layerId: 'contamination', geoids: ['38043', '47157', '09110'] })) as any
+    expect(sites.counties[0]).toMatchObject({ geoid: '38043', value: 0, note: expect.stringContaining('0 sites') })
+    expect(sites.counties[1].value).toBeGreaterThan(0)
+    expect(sites.counties[1].note).toBeUndefined()
+    expect(sites.counties[2]).toMatchObject({ value: null, note: expect.stringContaining('newer than the data') })
+    expect(sites.found).toBe(2)
+    // Kalawao County, HI carries a $0 weekly wage in the source: no figure.
+    const wage = (await countyValues({ layerId: 'avg_weekly_wage', geoids: ['15005', '47157'] })) as any
+    expect(wage.counties[0]).toMatchObject({ value: null, note: expect.stringContaining('no figure') })
+    expect(typeof wage.counties[1].value).toBe('number')
+  })
+
   it('has a resolvable value column in every layer file — a registry edit cannot ship broken', async () => {
     // Reads only the header (or the first record) of each file: this is a
     // drift guard on `npm run export:layers`, not a parse test.

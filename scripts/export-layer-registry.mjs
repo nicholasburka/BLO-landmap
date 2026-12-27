@@ -18,7 +18,7 @@
  * A stale export fails CI: src/lib/__tests__/publicLayers.spec.ts asserts the
  * exported ids equal the registry's public ids.
  */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { LAYER_REGISTRY } from '../src/config/layerRegistry.ts'
@@ -31,6 +31,8 @@ const OUT = fileURLToPath(new URL('../server/src/prompt/publicLayers.generated.j
 const TAXONOMY_OUT = fileURLToPath(new URL('../server/src/prompt/taxonomy.generated.json', import.meta.url))
 const SITES_OUT = fileURLToPath(new URL('../server/src/prompt/siteLayers.generated.json', import.meta.url))
 const ORGS_OUT = fileURLToPath(new URL('../server/src/prompt/organizations.generated.json', import.meta.url))
+const COUNTIES_OUT = fileURLToPath(new URL('../server/src/prompt/drawnCounties.generated.json', import.meta.url))
+const OUTLINES = fileURLToPath(new URL('../public/datasets/geographic/counties.geojson', import.meta.url))
 
 // Prose the server can quote, plus (P5-50) where the numbers live: the MCP
 // `county_values` tool reads the same file the map reads, so `dataPath` and
@@ -115,3 +117,14 @@ const organizations = ORGANIZATIONS.map(org => ({
 
 writeFileSync(ORGS_OUT, `${JSON.stringify(organizations, null, 2)}\n`, 'utf8')
 console.log(`export:layers wrote ${organizations.length} organizations → ${ORGS_OUT}`)
+
+// The counties the map draws, by GEOID. A layer that reads a county it leaves
+// out as a real 0 (`LayerDefinition.missing.absent`) means the counties of the
+// outlines' vintage, and the deployed server has no copy of the outlines — it
+// is built from `server/` alone — so the list travels the way the registry
+// does. Stale-export test: src/lib/__tests__/publicLayers.spec.ts.
+const drawn = JSON.parse(readFileSync(OUTLINES, 'utf8'))
+  .features.map(feature => String(feature.properties.GEOID))
+  .sort()
+writeFileSync(COUNTIES_OUT, `${JSON.stringify(drawn)}\n`, 'utf8')
+console.log(`export:layers wrote ${drawn.length} drawn counties → ${COUNTIES_OUT}`)

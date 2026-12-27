@@ -4,6 +4,7 @@ import Papa from 'papaparse'
 import { z } from 'zod'
 import { refTo } from './reference.js'
 import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { type: 'json' }
+import drawnCounties from '../prompt/drawnCounties.generated.json' with { type: 'json' }
 import { isLibraryEnabled } from './libraryDb.js'
 import { getFile, isBucketEnabled } from './libraryBucket.js'
 import { entryHref } from './kbConfig.js'
@@ -1605,7 +1606,19 @@ export async function countyValues(args: { layerId: string; geoids: string[] }):
     // The layer's own reading of a stored 0 (`missing.zero`): a $0 wage is no
     // figure, and is reported as null like any other gap.
     const stored = geoid === null ? null : (layer.values[geoid] ?? null)
-    const value = missing?.zero === 'not_reported' && Number(stored) === 0 ? null : stored
+    if (geoid !== null && stored === null && missing?.absent === 'zero') {
+      // The layer reads a county it leaves out as a real 0 — for a county of
+      // its own vintage, which is the map's outlines'. Said as a number, with
+      // the reason beside it: handed a null and a sentence about nulls, the
+      // model called a county with no listed site "a data gap".
+      return DRAWN_COUNTIES.has(geoid)
+        ? { geoid, value: 0, note: missing.note ?? 'Not in the file, which lists only counties with something to count: 0.' }
+        : { geoid, value: null, note: 'This county code is newer than the data, so the layer says nothing about it.' }
+    }
+    if (geoid !== null && missing?.zero === 'not_reported' && Number(stored) === 0) {
+      return { geoid, value: null, note: missing.note ?? 'The source has 0 here, which means no figure was published.' }
+    }
+    const value = stored
     return {
       geoid: geoid ?? String(raw),
       value,
@@ -1620,19 +1633,13 @@ export async function countyValues(args: { layerId: string; geoids: string[] }):
     source: layer.source,
     year: layer.year,
     ...(layer.held ? { held: true } : {}),
-    // How to read a null here, when the layer says. For the site counts a
-    // county the file leaves out has no listed site, which is a real 0 for a
-    // county that existed when the counts were made — said in words rather
-    // than filled in, because this tool cannot tell an old county from a code
-    // the file never had (Connecticut's 2022 planning regions).
-    ...(missing?.absent === 'zero'
-      ? { howToReadNull: `${missing.note ?? 'A county not in this file counts as 0.'} A null here means that, unless the county code is newer than the data.` }
-      : {}),
-    ...(missing?.zero === 'not_reported' ? { howToReadNull: missing.note ?? 'A 0 in the source means no figure was published, so it is reported as null.' } : {}),
     counties: rows,
     found: rows.filter(r => r.value !== null).length,
   }
 }
+
+/** The counties the map draws (`npm run export:layers`). */
+const DRAWN_COUNTIES: ReadonlySet<string> = new Set(drawnCounties as string[])
 
 /** The registry's `LayerDefinition.missing`, as exported to the server. */
 interface MissingValues {
