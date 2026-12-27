@@ -289,6 +289,14 @@ describe('publicLayers — the server copy of the registry', () => {
     const publicIds = getAllLayerIds().filter(id => isPublicLayerId(id))
     expect(exported.map(l => l.id)).toEqual(publicIds)
   })
+
+  it('carries the counties the map draws, for the rule that a county a file leaves out is a real 0', () => {
+    const exported = JSON.parse(readFileSync(resolve(process.cwd(), 'server/src/prompt/drawnCounties.generated.json'), 'utf8')) as string[]
+    const outlines = JSON.parse(readFileSync(resolve(process.cwd(), 'public/datasets/geographic/counties.geojson'), 'utf8')) as {
+      features: { properties: { GEOID: string } }[]
+    }
+    expect(exported).toEqual(outlines.features.map(f => String(f.properties.GEOID)).sort())
+  })
 })
 
 /**

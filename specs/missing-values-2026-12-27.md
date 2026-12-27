@@ -37,9 +37,13 @@ Absent means the plain reading. `countyValueOf(layerId, raw, inCoverage)` in
 `src/lib/noData.ts` is the one place the rule is applied, and the map's "No
 data" hatch, the legend count, a county's numbers, the scoring and its
 filters all go through it. The note is shown with the layer's description.
-`npm run export:layers` carries the rule to the server, where the assistant's
-`county_values` tool reports a $0 wage as null and says how to read a null in
-the site counts.
+`npm run export:layers` carries the rule to the server, along with the list
+of counties the map draws (`drawnCounties.generated.json` — the deployed
+server is built from `server/` alone and has no outlines). The assistant's
+`county_values` tool returns 0 for a drawn county the site counts leave out,
+with the reason beside it, and null for a $0 wage. It returns a number and
+not a null with an explanation: on 2026-12-27 the live assistant, given the
+null and the sentence, called a county with no listed site "a data gap".
 
 **Declare a rule only on evidence, and write the evidence beside it.**
 
@@ -59,6 +63,11 @@ outlines and the site counts carry its eight old counties. A planning region
 is absent from the site counts because nobody asked about it, which is no
 data. So the scoring applies `absent: 'zero'` only to a county the map draws
 (`DataMaps.knownCounties`), and to none when it is not told which those are.
+
+The scoring also visits every county the map draws, not only the codes the
+files mention: 24 Puerto Rico municipios have no listed site and appear in no
+other file, so a combined score never reached them and they were hatched
+beside neighbours that have sites.
 
 ## What changed for a reader
 
