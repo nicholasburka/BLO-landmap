@@ -77,61 +77,70 @@ describe('usePersonalizedScore with internal layers', () => {
  */
 describe('scoring reads each layer’s own rule for blanks and zeros', () => {
   const SHELBY = '47157' // has sites
-  const LOVING = '48301' // drawn, and in the site file not at all
+  const KIDDER = '38043' // Kidder County, ND: drawn, and in the site file not at all
   const CT_REGION = '09110' // a 2022 planning region: no file of the old vintage has it
   const wage = LAYER_REGISTRY.avg_weekly_wage.dataKey
 
   function world(known?: string[]): DataMaps {
     return {
-      ...maps({}, { [SHELBY]: 54, [LOVING]: 1, [CT_REGION]: 12 }),
+      ...maps({}, { [SHELBY]: 54, [KIDDER]: 1, [CT_REGION]: 12 }),
       countyContaminationCounts: { [SHELBY]: { total: 250 } } as any,
-      economicData: ref({ [SHELBY]: { [wage]: 1100 }, [LOVING]: { [wage]: 0 } } as any),
+      economicData: ref({ [SHELBY]: { [wage]: 1100 }, [KIDDER]: { [wage]: 0 } } as any),
       ...(known ? { knownCounties: { value: new Set(known) } } : {}),
     }
   }
   const sites: ScoringQuery = [{ layerId: 'contamination', weight: 5, direction: 'lower_better' }]
 
   it('scores a county the site file leaves out as having no sites — the best mark, not a gap', () => {
-    const scores = computeScores(sites, world([SHELBY, LOVING]))
-    const loving = scores.get(LOVING)!
-    expect(loving.missingLayers).toEqual([])
-    expect(loving.components[0]).toMatchObject({ rawValue: 0, normalizedValue: 1 })
-    expect(loving.score).toBe(100)
+    const scores = computeScores(sites, world([SHELBY, KIDDER]))
+    const kidder = scores.get(KIDDER)!
+    expect(kidder.missingLayers).toEqual([])
+    expect(kidder.components[0]).toMatchObject({ rawValue: 0, normalizedValue: 1 })
+    expect(kidder.score).toBe(100)
     expect(scores.get(SHELBY)!.score).toBeLessThan(100)
   })
 
   it('does not extend that to a code the file’s counties never included', () => {
-    const scores = computeScores(sites, world([SHELBY, LOVING]))
+    const scores = computeScores(sites, world([SHELBY, KIDDER]))
     expect(scores.get(CT_REGION)!.score).toBeNull()
     expect(scores.get(CT_REGION)!.missingLayers).toEqual(['contamination'])
   })
 
   it('applies no "absent means 0" at all when nobody says which counties are known', () => {
     const scores = computeScores(sites, world())
-    expect(scores.get(LOVING)!.score).toBeNull()
+    expect(scores.get(KIDDER)!.score).toBeNull()
+  })
+
+  it('scores a drawn county that is in no file at all, when a layer reads its absence as 0', () => {
+    const NOWHERE = '72001' // drawn, and mentioned by no data file
+    const scores = computeScores(sites, world([SHELBY, KIDDER, NOWHERE]))
+    expect(scores.get(NOWHERE)!.score).toBe(100)
+    // …and it is still no data for a layer that says nothing about it.
+    const black = computeScores([{ layerId: 'pct_Black', weight: 5, direction: 'higher_better' }], world([SHELBY, KIDDER, NOWHERE]))
+    expect(black.get(NOWHERE)!.score).toBeNull()
   })
 
   it('treats a $0 weekly wage as no figure: no score from wage alone, and a gap in a combined one', () => {
-    const alone = computeScores([{ layerId: 'avg_weekly_wage', weight: 5, direction: 'higher_better' }], world([SHELBY, LOVING]))
-    expect(alone.get(LOVING)!.score).toBeNull()
+    const alone = computeScores([{ layerId: 'avg_weekly_wage', weight: 5, direction: 'higher_better' }], world([SHELBY, KIDDER]))
+    expect(alone.get(KIDDER)!.score).toBeNull()
     expect(alone.get(SHELBY)!.score).not.toBeNull()
     const both = computeScores(
       [
         { layerId: 'avg_weekly_wage', weight: 5, direction: 'higher_better' },
         { layerId: 'pct_Black', weight: 5, direction: 'higher_better' },
       ],
-      world([SHELBY, LOVING]),
+      world([SHELBY, KIDDER]),
     )
-    expect(both.get(LOVING)!.missingLayers).toEqual(['avg_weekly_wage'])
+    expect(both.get(KIDDER)!.missingLayers).toEqual(['avg_weekly_wage'])
   })
 
   it('lets a filter on the site count keep a county with no sites', () => {
     const scores = computeScores(
       [{ layerId: 'pct_Black', weight: 5, direction: 'higher_better' }],
-      world([SHELBY, LOVING]),
+      world([SHELBY, KIDDER]),
       [{ layerId: 'contamination', operator: 'less_than', value: 5 }],
     )
-    expect(scores.get(LOVING)!.filteredOut).toBeUndefined()
+    expect(scores.get(KIDDER)!.filteredOut).toBeUndefined()
     expect(scores.get(SHELBY)!.filteredOut).toBe(true)
   })
 })

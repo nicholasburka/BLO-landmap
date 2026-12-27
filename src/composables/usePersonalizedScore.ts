@@ -207,6 +207,11 @@ function getAllGeoIds(dataMaps: DataMaps): Set<string> {
   for (const layer of Object.values(dataMaps.internalLayerValues.value)) {
     for (const id of Object.keys(layer)) ids.add(id)
   }
+  // A county the map draws and no file mentions still has a value in a layer
+  // that reads absence as 0 — 24 Puerto Rico municipios have no listed site
+  // and are in no other file. Leaving them out hatched the places with no
+  // sites beside coloured neighbours that have some.
+  for (const id of dataMaps.knownCounties?.value ?? []) ids.add(id)
   return ids
 }
 
