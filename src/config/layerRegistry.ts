@@ -32,6 +32,24 @@ export interface LayerGradient {
   highLabel: string
 }
 
+/** See `LayerDefinition.missing`. */
+export interface MissingValues {
+  /**
+   * What a stored 0 means. `'not_reported'`: the source writes 0 where it has
+   * no figure, so a 0 is treated as no data — never drawn as the lowest value
+   * and never scored. Default `'value'`.
+   */
+  zero?: 'value' | 'not_reported'
+  /**
+   * What it means for a county not to be in the file. `'zero'`: the file
+   * lists only the counties with something to count, so a missing county is
+   * a real 0. Default `'no_data'`.
+   */
+  absent?: 'no_data' | 'zero'
+  /** One sentence for a reader, shown with the layer's description. */
+  note?: string
+}
+
 export interface LayerDefinition {
   id: string
   name: string
@@ -74,6 +92,18 @@ export interface LayerDefinition {
    * carry the block, folded off their entry's own manifest.
    */
   dates?: DataDates
+  /**
+   * How to read this layer's blanks and zeros — the two things a file can
+   * mean differently from what it says.
+   *
+   * Absent from a definition means the plain reading, which is right for most
+   * layers: a stored 0 is a real 0, and a county that is not in the file has
+   * no data. A layer says otherwise here, once, and the map's "No data"
+   * state, the legend, the county's numbers and the scoring all follow it
+   * (`@/lib/noData`). Declare a rule only on evidence from the file or its
+   * generator, and say what the evidence is beside it.
+   */
+  missing?: MissingValues
   /** Path to dataset file in public/datasets/ */
   dataPath: string
   /** Field name in the loaded data map (used by scoring engine to look up raw values) */
@@ -274,6 +304,9 @@ export const LAYER_REGISTRY: Record<string, LayerDefinition> = {
     source: 'US Bureau of Labor Statistics (BLS)',
     sourceUrl: 'https://www.bls.gov/cew/',
     year: 2023,
+    // Ten rows of the file carry 0 (Kalawao, HI and Connecticut's nine planning
+    // regions); nobody's average weekly wage is $0.
+    missing: { zero: 'not_reported', note: 'A wage of $0 in the source means no figure was published.' },
     dataPath: '/datasets/economic/avg_weekly_wages.csv',
     dataKey: 'avg_weekly_wage',
     gradient: {
@@ -297,6 +330,9 @@ export const LAYER_REGISTRY: Record<string, LayerDefinition> = {
     source: 'Urban Institute - Diversity Data Kids',
     sourceUrl: 'https://data.diversitydatakids.org/',
     year: 2022,
+    // A median income of $0 is not a figure anyone earns; the file leaves these
+    // blank today, and a 0 from a future refresh must read the same way.
+    missing: { zero: 'not_reported' },
     dataPath: '/datasets/economic/median_income_by_race.csv',
     dataKey: 'median_income_black',
     gradient: {
@@ -321,6 +357,8 @@ export const LAYER_REGISTRY: Record<string, LayerDefinition> = {
     source: 'Urban Institute - Diversity Data Kids',
     sourceUrl: 'https://data.diversitydatakids.org/',
     year: 2022,
+    // As with income: $0 is never a home value.
+    missing: { zero: 'not_reported' },
     dataPath: '/datasets/housing/median_home_value.csv',
     dataKey: 'median_home_value',
     valueColumn: 'median_home_value_with_mortgage',
@@ -510,6 +548,10 @@ export const LAYER_REGISTRY: Record<string, LayerDefinition> = {
     source: 'Environmental Protection Agency (EPA)',
     sourceUrl: 'https://www.epa.gov/enviro',
     year: 2024,
+    // scripts/precompute_contamination_counts.cjs makes a row for a county the
+    // first time a site falls inside it, so the file never holds a 0 (2,482
+    // rows, smallest total 1) and a county it leaves out has no listed site.
+    missing: { absent: 'zero', note: 'A county with no listed site counts as 0 sites.' },
     dataPath: '/datasets/epa-contamination/contamination_counts.json',
     dataKey: 'total',
     gradient: {

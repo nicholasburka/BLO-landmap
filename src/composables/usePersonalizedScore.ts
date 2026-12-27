@@ -8,6 +8,7 @@
 
 import { computed, type Ref, type ComputedRef } from 'vue'
 import { LAYER_REGISTRY, getLayer } from '@/config/layerRegistry'
+import { countyValueOf } from '@/lib/noData'
 import type {
   ScoringQuery,
   ScoringFilter,
@@ -36,13 +37,43 @@ export interface DataMaps {
   /** P5-18: internal library layers, keyed by layer id → { GEOID → value }.
    *  Registered at runtime after login; empty (and unused) on the public map. */
   internalLayerValues: Ref<Record<string, Record<string, number>>>
+  /**
+   * The counties the map draws, when the caller knows them. The scoring runs
+   * over every code any file mentions, and those are not one vintage: most
+   * files carry Connecticut's nine planning regions, the outlines and the
+   * site counts its eight old counties. A layer that says "a county I leave
+   * out is a real 0" means the counties of its own vintage, which is the
+   * outlines'. Without this set the rule is not applied at all — an absent
+   * county stays no data, which is the reading that cannot flatter a score.
+   */
+  knownCounties?: { readonly value: ReadonlySet<string> }
 }
 
 /**
- * Look up the raw numeric value for a layer from the appropriate data map.
- * Returns undefined if the county or field is missing.
+ * A county's value in a layer, as the LAYER means it — which is not always
+ * what the file holds. A layer may say that a county it leaves out is a real
+ * 0 (the site counts list only counties with a site) or that a stored 0 is no
+ * figure at all (nobody's weekly wage is $0); `countyValueOf` applies that
+ * rule, the same one the map's "No data" state reads, so a county is never
+ * hatched on the map and scored as the worst in the ranking.
  */
 function getRawValue(
+  geoId: string,
+  layerId: string,
+  dataKey: string,
+  dataMaps: DataMaps
+): number | undefined {
+  const known = dataMaps.knownCounties?.value
+  const inCoverage = !!known && known.size > 0 && known.has(geoId)
+  const value = countyValueOf(layerId, storedValue(geoId, layerId, dataKey, dataMaps), inCoverage)
+  return typeof value === 'number' ? value : undefined
+}
+
+/**
+ * What the data map holds for a layer and a county: the number, or undefined
+ * if the county or field is not there. Not yet read through the layer's rule.
+ */
+function storedValue(
   geoId: string,
   layerId: string,
   dataKey: string,

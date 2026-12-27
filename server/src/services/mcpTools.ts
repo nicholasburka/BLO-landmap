@@ -1529,6 +1529,8 @@ interface CountyValueSource {
   values: Record<string, number | string>
   /** `true` for a held layer, so the result says which library it came from. */
   held: boolean
+  /** How the layer reads its blanks and zeros, when it says (public layers). */
+  missing?: MissingValues
 }
 
 /**
@@ -1592,15 +1594,21 @@ export async function countyValues(args: { layerId: string; geoids: string[] }):
         year: publicLayer.year,
         values: await layerValues(publicLayer),
         held: false,
+        missing: (publicLayer as { missing?: MissingValues }).missing,
       }
     : await heldCountyValues(args.layerId)
   // A county with no value is reported as null rather than dropped: "we have
   // no number for this one" is the answer to half the questions asked here.
+  const missing = layer.missing
   const rows = args.geoids.map(raw => {
     const geoid = normalizeGeoid(raw)
+    // The layer's own reading of a stored 0 (`missing.zero`): a $0 wage is no
+    // figure, and is reported as null like any other gap.
+    const stored = geoid === null ? null : (layer.values[geoid] ?? null)
+    const value = missing?.zero === 'not_reported' && Number(stored) === 0 ? null : stored
     return {
       geoid: geoid ?? String(raw),
-      value: geoid === null ? null : (layer.values[geoid] ?? null),
+      value,
       ...(geoid === null ? { note: 'not a 5-digit county GEOID' } : {}),
     }
   })
@@ -1612,9 +1620,25 @@ export async function countyValues(args: { layerId: string; geoids: string[] }):
     source: layer.source,
     year: layer.year,
     ...(layer.held ? { held: true } : {}),
+    // How to read a null here, when the layer says. For the site counts a
+    // county the file leaves out has no listed site, which is a real 0 for a
+    // county that existed when the counts were made — said in words rather
+    // than filled in, because this tool cannot tell an old county from a code
+    // the file never had (Connecticut's 2022 planning regions).
+    ...(missing?.absent === 'zero'
+      ? { howToReadNull: `${missing.note ?? 'A county not in this file counts as 0.'} A null here means that, unless the county code is newer than the data.` }
+      : {}),
+    ...(missing?.zero === 'not_reported' ? { howToReadNull: missing.note ?? 'A 0 in the source means no figure was published, so it is reported as null.' } : {}),
     counties: rows,
     found: rows.filter(r => r.value !== null).length,
   }
+}
+
+/** The registry's `LayerDefinition.missing`, as exported to the server. */
+interface MissingValues {
+  zero?: 'value' | 'not_reported'
+  absent?: 'no_data' | 'zero'
+  note?: string
 }
 
 // --- Saved views ---------------------------------------------------------------------

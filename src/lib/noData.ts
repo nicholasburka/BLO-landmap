@@ -11,25 +11,46 @@
  * to one value, and what "no data" looks and reads like.
  */
 
+import { LAYER_REGISTRY, type MissingValues } from '@/config/layerRegistry'
+
 export const NO_DATA_SENTENCE = 'No data for this area in this layer'
 
-/** Files that write 0 for "not reported": nobody's median income is $0. */
-const ZERO_IS_NOT_REPORTED: ReadonlySet<string> = new Set([
-  'avg_weekly_wage',
-  'median_income_by_race',
-  'median_home_value',
-  'homeownership_by_race',
-  'poverty_by_race',
-])
+/**
+ * How a layer says its blanks and zeros should be read. The rule itself lives
+ * on the layer (`LayerDefinition.missing`); a layer the registry does not
+ * know — every held one — reads plainly: 0 is a value, absent is no data.
+ */
+function missingRuleOf(layerId: string): MissingValues {
+  return LAYER_REGISTRY[layerId]?.missing ?? {}
+}
 
-/** The site counts list only the counties that have a site in them. */
-const ABSENT_IS_ZERO: ReadonlySet<string> = new Set(['contamination'])
+function isBlank(raw: unknown): boolean {
+  return raw == null || raw === '' || (typeof raw === 'number' && Number.isNaN(raw))
+}
+
+/**
+ * A county's value in a layer as the layer means it: the number (or the
+ * category), or `undefined` when the layer says nothing about the county.
+ *
+ * This is the ONE reading. The map's "No data" state, the county's numbers
+ * and the scoring all go through it, so a county cannot be hatched on the map
+ * and scored as the worst in the ranking, or the other way round.
+ */
+export function countyValueOf(layerId: string, raw: unknown, inCoverage = true): number | string | undefined {
+  const rule = missingRuleOf(layerId)
+  // "Absent means 0" is a statement about the counties the file's maker
+  // looked at. A code it never had — Connecticut's 2022 planning regions, in a
+  // file drawn up on the old counties — is absent because it was not asked
+  // about, and that is no data. The caller says which; the map's own counties
+  // are in coverage by construction.
+  if (isBlank(raw)) return rule.absent === 'zero' && inCoverage ? 0 : undefined
+  if (rule.zero === 'not_reported' && Number(raw) === 0) return undefined
+  return raw as number | string
+}
 
 /** Does this layer say anything about this area? */
 export function hasCountyValue(layerId: string, raw: unknown): boolean {
-  if (ABSENT_IS_ZERO.has(layerId)) return true
-  if (raw == null || raw === '' || (typeof raw === 'number' && Number.isNaN(raw))) return false
-  return !(ZERO_IS_NOT_REPORTED.has(layerId) && Number(raw) === 0)
+  return countyValueOf(layerId, raw) !== undefined
 }
 
 /** The county fill under the hatch, faint enough that a layer covering a third
