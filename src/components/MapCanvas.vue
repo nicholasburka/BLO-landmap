@@ -62,11 +62,16 @@ import type { ContaminationData } from "@/types/mapTypes";
 import { LAYER_REGISTRY, type LayerDefinition } from "@/config/layerRegistry";
 import {
   addCountyOverlayLayers,
+  fillAnchor,
   geoIdFilter,
   HOVER_OUTLINE_LAYER,
+  INSPECT_HALO_LAYER,
+  INSPECT_OUTLINE_LAYER,
   MARKED_CASING_LAYER,
   MARKED_OUTLINE_LAYER,
+  selectedWidths,
 } from "@/lib/countyOverlays";
+import { hasCountyValue, noDataPattern, NO_DATA_FILL, NO_DATA_SENTENCE } from "@/lib/noData";
 import { recordUrl, rowUrl, type MapFocus } from "@/lib/mapDeepLinks";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
 import type { EntityRef } from "@/lib/entityRail";
@@ -111,6 +116,10 @@ import {
   buildFeaturePopup,
 } from "@/lib/internalFeatureLayers";
 
+/** Room to leave round a frame: one number, or a side at a time for a host
+ *  with a panel over the map. */
+export type MapPadding = number | { top: number; right: number; bottom: number; left: number };
+
 /** Where to put the map: a set of counties, a bounding box, or a viewport. */
 export interface MapFitRequest {
   /** Frame the union of these counties' polygons. */
@@ -129,8 +138,7 @@ export interface MapFitRequest {
    */
   center?: [number, number];
   zoom?: number;
-  /** One number, or a side at a time for a host with a panel over the map. */
-  padding?: number | { top: number; right: number; bottom: number; left: number };
+  padding?: MapPadding;
   maxZoom?: number;
   duration?: number;
 }
@@ -177,8 +185,13 @@ const props = withDefaults(
     /** Counties to draw a line around, whatever colour they are: a set's
      *  marked places. The host decides whose, and says what the line means. */
     outlined?: readonly string[];
+    /** The county the host has selected, drawn with a green outline and halo. */
+    selectedGeoId?: string | null;
+    /** Open on the whole contiguous US inside this padding, rather than at the
+     *  fixed zoom that a map this size may be too small for. */
+    home?: MapPadding | null;
   }>(),
-  { focusGeoId: null, focus: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false, controlInset: null, outlined: () => [] },
+  { selectedGeoId: null, home: null, focusGeoId: null, focus: null, fit: null, data: undefined, hoverTooltip: true, exposeHandle: false, controlInset: null, outlined: () => [] },
 );
 
 const emit = defineEmits<{
@@ -250,6 +263,7 @@ const {
   pointData: internalFeatureData,
   pointCountyFilters,
   activeEntity,
+  noData: noDataGeoIds,
   viewport: mapViewport,
   all: allSelectedLayers,
 } = props.layers;
@@ -460,6 +474,7 @@ const updateChoroplethVisibility = () => {
       : "none";
 
   map.value.setLayoutProperty("county-choropleth", "visibility", visibility);
+  updateNoData();
 
   if (visibility === "visible") {
     updateChoroplethColors();
@@ -594,7 +609,7 @@ const addDiversityLayer = async (map: mapboxgl.Map) => {
       layout: {
         visibility: "none",
       },
-    });
+    }, fillAnchor(map));
 
     debugLog("Added diversity layer");
   } catch (error) {
@@ -636,7 +651,20 @@ const addCountyChoroplethLayer = () => {
       layout: {
         visibility: "none", // Set initial visibility to none
       },
-    });
+    }, fillAnchor(map.value));
+  }
+
+  if (!map.value.getLayer(NO_DATA_LAYER)) {
+    if (!map.value.hasImage(NO_DATA_LAYER)) {
+      map.value.addImage(NO_DATA_LAYER, noDataPattern(), { pixelRatio: 2 });
+    }
+    map.value.addLayer({
+      id: NO_DATA_LAYER,
+      type: "fill",
+      source: "counties",
+      paint: { "fill-pattern": NO_DATA_LAYER },
+      filter: geoIdFilter([]) as mapboxgl.FilterSpecification,
+    }, fillAnchor(map.value));
   }
 
   debugLog(
@@ -717,6 +745,28 @@ const updateShowAllCheckbox = () => {
     contaminationLayers.length > 0 && contaminationLayers.every((l) => l.visible);
 };
 
+// ========== areas with no data ==========
+/** A hatch over a grey county fill, under the same labels. The fill is the
+ *  one every county has, so hover and click are unchanged. */
+const NO_DATA_LAYER = "county-no-data";
+
+const updateNoData = (): void => {
+  if (!map.value?.getLayer(NO_DATA_LAYER)) return;
+  const drawn = map.value.getLayer("county-choropleth")
+    && map.value.getLayoutProperty("county-choropleth", "visibility") === "visible";
+  const ids = drawn ? [...noDataGeoIds.value] : [];
+  map.value.setFilter(NO_DATA_LAYER, geoIdFilter(ids) as mapboxgl.FilterSpecification);
+  // Outside a top-N or a chosen subset it recedes with everything else there.
+  const topN = [...topNGeoIds.value];
+  map.value.setPaintProperty(NO_DATA_LAYER, "fill-opacity",
+    topN.length ? ["case", geoIdFilter(topN), 1, dimAlpha()] : 1);
+};
+
+/** How far a county outside the answer recedes. A top-N is read against the
+ *  rest, so the rest stays readable. A subset somebody chose IS the map, and
+ *  the rest is only where it sits. */
+const dimAlpha = (): number => (props.query.only.value ? 0.1 : 0.35);
+
 // ========== colours ==========
 const updateChoroplethColors = () => {
   debugLog("Updating choropleth colors:", {
@@ -757,18 +807,24 @@ const updateChoroplethColors = () => {
     // user asked for ("top 5") is visually prominent on the map.
     const topN = topNGeoIds.value;
     const dimActive = topN.size > 0;
-    // A top-N is read against the rest, so the rest stays readable. A subset
-    // somebody chose IS the map, and the rest is only where it sits.
-    const DIM_ALPHA = props.query.only.value ? 0.1 : 0.35;
+    const DIM_ALPHA = dimAlpha();
+    const blank = noDataGeoIds.value;
+    // Every polygon, not every row of one file: Connecticut's counties are in
+    // the life expectancy, site count and progress files and not in the
+    // population one, so those three were never drawn there.
+    const drawn = new Set((countiesData.value?.features ?? []).map((f) => f.properties.GEOID as string));
 
     expression = [
       "match",
       ["get", "GEOID"],
-      ...Object.entries(preCalculatedColors.value).flatMap(
-        ([geoID, colors]) => {
-          let finalColor: [number, number, number, number];
+      ...[...drawn].flatMap(
+        (geoID) => {
+          const colors = preCalculatedColors.value[geoID];
+          let finalColor: [number, number, number, number] = [0, 0, 0, 0];
 
-          if (useMultiLayerScoring) {
+          if (blank.has(geoID)) {
+            finalColor = NO_DATA_FILL;
+          } else if (useMultiLayerScoring) {
             // Multi-layer: use dynamic scoring engine
             const countyScore = personalizedScores.value.get(geoID);
             if (countyScore?.filteredOut) {
@@ -782,23 +838,21 @@ const updateChoroplethColors = () => {
             const layer = selectedDemographicLayers.value[0];
             switch (layer) {
               case "diversity_index":
-                finalColor = colors.diversityColor;
+                if (colors) finalColor = colors.diversityColor;
                 break;
               case "pct_Black":
-                finalColor = colors.blackPctColor;
+                if (colors) finalColor = colors.blackPctColor;
                 break;
               case "life_expectancy":
-                finalColor = colors.lifeExpectancyColor;
+                if (colors) finalColor = colors.lifeExpectancyColor;
                 break;
               case "combined_scores":
-                finalColor = colors.combinedScoreColor;
+                if (colors) finalColor = colors.combinedScoreColor;
                 break;
               case "combined_scores_v2":
                 // Get BLO v2.0 score and convert to color
                 finalColor = getColorForBLOV2(geoID);
                 break;
-              default:
-                finalColor = [0, 0, 0, 0];
             }
           } else if (selectedEconomicLayers.value.length === 1) {
             finalColor = getColorForEconomicLayer(geoID, selectedEconomicLayers.value[0]);
@@ -812,9 +866,7 @@ const updateChoroplethColors = () => {
             finalColor = getColorForInternalLayer(geoID, selectedInternalCountyLayers.value[0]);
           } else if (showContaminationChoropleth.value && allSelectedLayers.value.length === 1) {
             // Single contamination layer selected
-            finalColor = colors.contaminationColor;
-          } else {
-            finalColor = [0, 0, 0, 0];
+            if (colors) finalColor = colors.contaminationColor;
           }
 
           // Phase 4c: dim non-top-N counties (preserves filtered-out greying).
@@ -836,6 +888,7 @@ const updateChoroplethColors = () => {
   }
 
   map.value.setPaintProperty("county-choropleth", "fill-color", expression);
+  updateNoData();
 };
 
 const getColorForBLOV2 = (geoID: string): [number, number, number, number] => {
@@ -864,7 +917,7 @@ const getColorForBLOV2 = (geoID: string): [number, number, number, number] => {
 
 // Color calculation for dynamic personalized scores (0-100 range)
 const getColorForDynamicScore = (score: number | null): [number, number, number, number] => {
-  if (score === null || score === 0) return [0, 0, 0, 0];
+  if (score === null) return [0, 0, 0, 0];
 
   // Score is 0-100, normalize to 0-1
   const normalized = Math.max(0, Math.min(1, score / 100));
@@ -1478,6 +1531,26 @@ const updateOutlined = (): void => {
 };
 watch(() => props.outlined.join(), updateOutlined);
 
+/** The selected county: an outline in a rim, and a lighter fill so the roads
+ *  and towns inside it show through. Gated the way `updateOutlined` is. */
+const updateSelected = (): void => {
+  const id = props.selectedGeoId;
+  const widths = selectedWidths(!!id && props.outlined.includes(id));
+  for (const [layer, width] of [
+    [INSPECT_HALO_LAYER, widths.halo],
+    [INSPECT_OUTLINE_LAYER, widths.outline],
+  ] as const) {
+    if (!map.value?.getLayer(layer)) return;
+    map.value.setPaintProperty(layer, "line-width", width as Expression);
+    if (id) map.value.setFilter(layer, ["==", ["get", "GEOID"], id]);
+    map.value.setLayoutProperty(layer, "visibility", id ? "visible" : "none");
+  }
+  if (!map.value?.getLayer("county-choropleth")) return;
+  map.value.setPaintProperty("county-choropleth", "fill-opacity",
+    id ? ["case", ["==", ["get", "GEOID"], id], 0.4, 0.7] : 0.7);
+};
+watch(() => [props.selectedGeoId, props.outlined.join()], updateSelected);
+
 // ========== recolour watchers ==========
 // Recolor choropleth when scoring query or filters change
 let recolorTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -1488,6 +1561,9 @@ watch([scoringQuery, activeFilters], () => {
     updateChoroplethColors();
   }, 100);
 }, { deep: true });
+
+// The score's own blanks settle a tick after the toggle that repainted.
+watch(noDataGeoIds, updateNoData);
 
 // Phase 4c: re-render choropleth when the top-N set changes (limit toggled,
 // limit value changed, or scoring query changed in a way that reorders ranks).
@@ -1707,6 +1783,7 @@ const addTooltip = () => {
         const reg = LAYER_REGISTRY[layerId];
         if (!reg) return '?';
         const raw = getRawLayerValue(layerId);
+        if (!hasCountyValue(layerId, raw)) return NO_DATA_SENTENCE;
         return reg.formatValue(raw);
       };
 
@@ -1729,13 +1806,13 @@ const addTooltip = () => {
       let combinedScoreHTML = '';
       if (allSelectedLayers.value.length >= 2) {
         const countyScore = personalizedScores.value.get(countyId);
-        const scoreDisplay = countyScore?.score != null ? countyScore.score.toFixed(1) : '?';
+        const scoreDisplay = countyScore?.score != null ? `${countyScore.score.toFixed(1)} / 100` : 'no data';
         const missingCount = countyScore?.missingLayers?.length || 0;
         const missingNote = missingCount > 0 ? ` (${missingCount} layer${missingCount > 1 ? 's' : ''} unavailable)` : '';
         combinedScoreHTML = `
           <div style="background-color: #f0f8ff; padding: 8px; border-radius: 4px; margin-bottom: 8px;">
             <p style="margin: 0; font-size: 14px; font-weight: bold; color: #2c5f2d;">
-              Your score: ${scoreDisplay} / 100
+              Your score: ${scoreDisplay}
             </p>
             <p style="margin: 4px 0 0 0; font-size: 11px; color: #555;">
               ${allSelectedLayers.value.length} layers weighted${missingNote}
@@ -1771,8 +1848,8 @@ const addTooltip = () => {
         <h3>${escapeHtml(countyLabel)}</h3>
         ${combinedScoreHTML}
         ${activeLayersHTML}
-        <p>Total Population: ${countyDiversityData?.totalPopulation ? countyDiversityData.totalPopulation.toLocaleString() : "?"}</p>
-        <p>Percent Black: ${pctBlackValue != null ? pctBlackValue.toFixed(2) + "%" : "?"}</p>
+        <p>Total Population: ${countyDiversityData?.totalPopulation ? countyDiversityData.totalPopulation.toLocaleString() : "no data"}</p>
+        <p>Percent Black: ${pctBlackValue != null ? pctBlackValue.toFixed(2) + "%" : "no data"}</p>
       `;
 
       tooltip.setLngLat(e.lngLat).setHTML(tooltipContent).addTo(map.value!);
@@ -2547,6 +2624,10 @@ onMounted(async () => {
     style: "mapbox://styles/mapbox/light-v10",
     center: MAP_CONFIG.DEFAULT_CENTER,
     zoom: MAP_CONFIG.DEFAULT_ZOOM,
+    ...(props.home == null ? {} : {
+      bounds: MAP_CONFIG.HOME_BOUNDS,
+      fitBoundsOptions: { padding: props.home, maxZoom: MAP_CONFIG.DEFAULT_ZOOM },
+    }),
   });
   // A handle for dev tools and for the e2e build (`VITE_E2E=1`, set by
   // `npm run test:e2e`): the deep-link specs read the map's layers and
@@ -2590,6 +2671,7 @@ onMounted(async () => {
 
     addCountyOverlayLayers(map.value!);
     updateOutlined();
+    updateSelected();
 
     // Add diversity layer
     await addDiversityLayer(map.value!);

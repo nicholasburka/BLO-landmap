@@ -232,6 +232,24 @@ export class StubMap {
     if (name === 'visibility') layer.visibility = String(value)
   }
 
+  getLayoutProperty(id: string, name: string): unknown {
+    return name === 'visibility' ? this.layers.get(id)?.visibility : undefined
+  }
+
+  getStyle(): { layers: object[] } {
+    return { layers: [...this.layers.values()] }
+  }
+
+  images = new Set<string>()
+
+  hasImage(id: string): boolean {
+    return this.images.has(id)
+  }
+
+  addImage(id: string): void {
+    this.images.add(id)
+  }
+
   setFilter(id: string, filter: unknown): void {
     const layer = this.layers.get(id)
     if (layer) layer.filter = filter

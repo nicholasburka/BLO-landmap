@@ -12,8 +12,9 @@
   >
     <!-- STATE 3 (first, because it is the narrowest): no set, but this
          surface has a map with something on it. The scratch IS the context,
-         so the bar names it rather than pretending there is none. -->
-    <p v-if="showScratch" class="csb-line" :data-testid="`${testid}-scratch`">
+         so the bar names it rather than pretending there is none. Over a
+         map there is one line for all of it, and saving is in the picker. -->
+    <p v-if="showScratch && !compact" class="csb-line" :data-testid="`${testid}-scratch`">
       <span class="csb-label">This map, not saved to a set</span>
       <span class="csb-sep" aria-hidden="true"> · </span>
       <span class="csb-holds" :data-testid="`${testid}-count`">{{ scratchHolds }}</span>
@@ -127,7 +128,7 @@
     </p>
 
     <!-- STATE 2: no set and nothing to start one from. -->
-    <p v-else class="csb-line" :data-testid="`${testid}-none`">
+    <p v-else class="csb-line" :data-testid="`${testid}-none`" :title="compact ? why : undefined">
       <span class="csb-label">Not working in a set</span>
       <span class="csb-sep" aria-hidden="true"> · </span>
       <button
@@ -140,7 +141,7 @@
       <!-- Only where there IS something to start from: a dataset page, a map
            with layers on. A button that would make an empty set is a button
            that teaches a reader the feature does nothing. -->
-      <template v-if="startFrom">
+      <template v-if="startFrom && !compact">
         <span class="csb-sep" aria-hidden="true"> · </span>
         <button
           type="button"
@@ -153,7 +154,7 @@
     </p>
 
     <!-- What being in a set changes, and what choosing one is for. -->
-    <p v-if="why && !(compact && current)" class="csb-why blo-type-meta" :data-testid="`${testid}-why`">{{ why }}</p>
+    <p v-if="why && !compact" class="csb-why blo-type-meta" :data-testid="`${testid}-why`">{{ why }}</p>
 
     <!-- The picker. One per surface, shared by every Add control on it — see
          `useCurrentSet`'s `openPicker`. Published sets and the reader's own
@@ -269,7 +270,8 @@ const props = withDefaults(
      * either way — see `useScratch`.
      */
     scratchLayers?: number
-    /** Two lines while working in a set, for a panel that covers a map. */
+    /** Two lines while working in a set and one while not, for a panel that
+     *  covers a map: the rest is on hover. */
     compact?: boolean
     testid?: string
   }>(),
@@ -326,6 +328,7 @@ const scratchHolds = computed(
 
 const why = computed(() => {
   if (current.value) return 'Anything you add goes into this set.'
+  if (props.compact && props.startFrom) return 'Choose a set to collect datasets and layers as you go, or start one from this map.'
   return showScratch.value ? '' : 'Choose a set to collect datasets and layers as you go.'
 })
 

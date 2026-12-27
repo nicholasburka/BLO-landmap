@@ -173,8 +173,11 @@ export function useColorCalculation(
 
     // Pre-calculate colors for each county
     const table: Record<string, ColorBlend> = {}
-    for (const geoID of Object.keys(diversity)) {
-      const data = diversity[geoID]
+    // The files do not cover the same counties: Connecticut's eight are in the
+    // other two and not in the population one.
+    const everyCounty = new Set([diversity, lifeExpectancy, contamination].flatMap(file => Object.keys(file)))
+    for (const geoID of everyCounty) {
+      const data: Partial<DiversityData[string]> = diversity[geoID] ?? {}
 
       // Check if diversity data exists, return 0 alpha if missing
       const diversityValue =

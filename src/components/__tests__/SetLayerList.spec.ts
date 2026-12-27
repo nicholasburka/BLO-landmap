@@ -161,8 +161,10 @@ describe('SetLayerList — waiting for the manifest (DP-A3)', () => {
     const { wrapper } = mountList(['pct_Black', 'internal-cejst'], [], { loading: true })
     expect(wrapper.text()).toContain('Loading layers…')
     expect(wrapper.findAll('[data-testid="set-layer-skeleton"]')).toHaveLength(1)
-    // The registry layer's own row, swatch and all.
-    expect(wrapper.findAll('[data-testid="layer-row-swatch"]').length).toBe(1)
+    // The registry layer's own row, with no swatch: a county layer is a ramp,
+    // and the grey square it used to have was no colour on the map.
+    expect(wrapper.findAll('[data-testid="layer-row"], .layer-row')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="layer-row-swatch"]').exists()).toBe(false)
   })
 
   it('says nothing at all once every row has a name', () => {

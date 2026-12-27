@@ -57,7 +57,7 @@
         @click="emit('close')"
       >✕</button>
     </header>
-    <div class="pane-map">
+    <div ref="mapBox" class="pane-map">
       <MapCanvas
         :layers="layers"
         :query="query"
@@ -66,6 +66,8 @@
         :focus="focus"
         :focus-geo-id="focusGeoId"
         :outlined="outlined"
+        :selected-geo-id="selectedGeoId || railGeoId || null"
+        :home="home"
         @ready="onReady"
         @county-click="onCountyClick"
         @counties-ready="emit('counties-ready')"
@@ -147,10 +149,10 @@
  * gzipped). A host can therefore import this component normally — it costs
  * its own markup and nothing more until it renders.
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import type { MapLayerState, MapQueryState, MapDataStore } from '@/composables/useMapState'
 import { countyScoreOf, countyStatsOf } from '@/composables/useMapState'
-import type { MapFitRequest } from '@/components/MapCanvas.vue'
+import type { MapFitRequest, MapPadding } from '@/components/MapCanvas.vue'
 import type { MapFocus } from '@/lib/mapDeepLinks'
 import type { ToolContext } from '@/lib/mapTools'
 import MapAddressSearch from '@/components/MapAddressSearch.vue'
@@ -228,6 +230,11 @@ const props = withDefaults(
     placeHref?: (geoId: string) => string
     /** Counties to outline on the map: a set's marked places. */
     outlined?: readonly string[]
+    /** The county the host has selected, highlighted on the map. The rail's
+     *  own county is highlighted without it. */
+    selectedGeoId?: string | null
+    /** The room to leave when the map opens on the whole country. */
+    home?: MapPadding
   }>(),
   {
     data: undefined,
@@ -244,6 +251,8 @@ const props = withDefaults(
     countyRail: false,
     placeHref: undefined,
     outlined: () => [],
+    selectedGeoId: null,
+    home: 16,
   },
 )
 
@@ -388,7 +397,18 @@ watch(
   { immediate: true },
 )
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+/** And whenever a host gives the pane a different height: mapbox-gl only
+ *  watches the window, which has not re-laid the pane out yet when it asks. */
+const mapBox = ref<HTMLElement | null>(null)
+const boxSizes = new ResizeObserver(() => tools.value?.map?.resize())
+onMounted(() => {
+  if (mapBox.value) boxSizes.observe(mapBox.value)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  boxSizes.disconnect()
+})
 </script>
 
 <style scoped>

@@ -45,6 +45,37 @@ describe('LensLegend with internal layers', () => {
   })
 })
 
+describe('LensLegend’s scale', () => {
+  const scale = (w: ReturnType<typeof mount>) => w.find('[data-testid="legend-scale"]')
+
+  it('says what a layer is measured in, and when lower is the good end', () => {
+    const home = mount(LensLegend, { props: { ...base, selectedHousingLayers: ['median_home_value'] } })
+    expect(scale(home).text()).toBe('dollars · lower is better')
+    const life = mount(LensLegend, { props: { ...base, selectedDemographicLayers: ['life_expectancy'] } })
+    expect(scale(life).text()).toBe('years')
+    // Its end labels already say percent, and the index has no unit.
+    expect(scale(mount(LensLegend, { props: { ...base, selectedDemographicLayers: ['pct_Black'] } })).exists()).toBe(false)
+    expect(scale(mount(LensLegend, { props: base })).exists()).toBe(false)
+  })
+
+  it('compact, swaps the breakdown for the layers that count the other way', () => {
+    const props = { ...base, selectedHousingLayers: ['median_home_value'], selectedDemographicLayers: ['life_expectancy'] }
+    const w = mount(LensLegend, { props: { ...props, compact: true } })
+    expect(scale(w).text()).toBe('Score out of 100 · higher is better')
+    expect(w.get('[data-testid="legend-lower-better"]').text()).toBe('Lower is better for Median Home Value')
+    expect(w.text()).not.toContain('in this score')
+    expect(mount(LensLegend, { props }).text()).toContain('in this score')
+  })
+
+  it('has a "No data" row only when an area has none', () => {
+    const row = (noDataCount?: number) => mount(LensLegend, { props: { ...base, noDataCount } }).find('[data-testid="legend-no-data"]')
+    expect(row(87).text()).toBe('No data (87 areas)')
+    expect(row(1).text()).toBe('No data (1 area)')
+    expect(row(0).exists()).toBe(false)
+    expect(row().exists()).toBe(false)
+  })
+})
+
 /**
  * P7-10: a layer says when it is from, in the one place a reader is looking at
  * it — the legend. This is the whole point of the ticket: a date that only

@@ -14,10 +14,19 @@
         <span>{{ primaryLegend.lowLabel }}</span>
         <span>{{ primaryLegend.highLabel }}</span>
       </div>
+      <div v-if="primaryScale" class="lens-legend-scale" data-testid="legend-scale">{{ primaryScale }}</div>
+      <div v-if="compact && lowerIsBetter" class="lens-legend-scale" data-testid="legend-lower-better">
+        Lower is better for {{ lowerIsBetter }}
+      </div>
     </div>
 
+    <p v-if="noDataCount" class="lens-legend-no-data" data-testid="legend-no-data">
+      <span class="lens-legend-no-data-swatch" :style="{ background: NO_DATA_SWATCH }" aria-hidden="true"></span>
+      No data ({{ noDataCount.toLocaleString() }} {{ noDataCount === 1 ? 'area' : 'areas' }})
+    </p>
+
     <!-- Multi-layer (composite) score: BLO custom-index gradient + breakdown -->
-    <div v-if="scoringBreakdown.length > 0" class="lens-legend-breakdown">
+    <div v-if="!compact && scoringBreakdown.length > 0" class="lens-legend-breakdown">
       <div class="lens-legend-breakdown-label">What's in this score</div>
       <ul class="lens-legend-breakdown-list">
         <li
@@ -50,6 +59,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
+import { NO_DATA_SWATCH } from '@/lib/noData'
 import { coversLabel, dataDateLabel, layerDatesOf, publishedLabel } from '@/lib/dataDates'
 
 interface LayerLegendInfo {
@@ -61,6 +71,8 @@ interface LayerLegendInfo {
   /** P7-10: the one sentence saying when this layer's data is from. */
   when: string
 }
+
+const UNIT_WORDS: Record<string, string> = { '%': 'percent', '$': 'dollars', index: '', score: '', category: '' }
 
 interface ScoringBreakdownRow {
   id: string
@@ -86,6 +98,10 @@ const props = defineProps<{
   layerDirections: Record<string, string>
   layerWeights: Record<string, number>
   hasActiveFilters: boolean
+  /** How many drawn areas have no value in what is shaded. */
+  noDataCount?: number
+  /** Without the breakdown, for a panel that already lists the layers. */
+  compact?: boolean
 }>()
 
 function getLegend(id: string): LayerLegendInfo | null {
@@ -177,6 +193,18 @@ const primaryWhen = computed(() => {
   return primaryLegend.value?.when ?? ''
 })
 
+/** What the ramp is measured in, and which end is the good one where the
+ *  colours would otherwise be read the wrong way round. */
+const primaryScale = computed(() => {
+  if (scoringIds.value.length >= 2) return 'Score out of 100 · higher is better'
+  const reg = LAYER_REGISTRY[scoringIds.value[0] ?? 'combined_scores_v2']
+  if (!reg) return ''
+  // Some end labels already carry it ("Lower %"), and an index has none.
+  const word = UNIT_WORDS[reg.unit] ?? reg.unit
+  const unit = reg.gradient.lowLabel.includes('%') ? '' : word
+  return [unit, reg.direction === 'lower_better' ? 'lower is better' : ''].filter(Boolean).join(' · ')
+})
+
 /** Breakdown rendered only in composite (≥2 layer) mode. */
 const scoringBreakdown = computed<ScoringBreakdownRow[]>(() => {
   const ids = scoringIds.value
@@ -195,6 +223,11 @@ const scoringBreakdown = computed<ScoringBreakdownRow[]>(() => {
     }
   })
 })
+
+/** Compact, a score still says which of its layers count the other way. */
+const lowerIsBetter = computed(() =>
+  scoringBreakdown.value.filter(row => row.directionClass === 'dir-lower').map(row => row.name).join(', '),
+)
 </script>
 
 <style scoped>
@@ -232,6 +265,29 @@ const scoringBreakdown = computed<ScoringBreakdownRow[]>(() => {
   text-transform: uppercase;
   color: var(--blo-stone, #6b6560);
   font-feature-settings: "tnum";
+}
+
+.lens-legend-scale {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--blo-stone, #6b6560);
+}
+
+.lens-legend-no-data {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--blo-stone, #6b6560);
+}
+
+.lens-legend-no-data-swatch {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 12px;
+  border: 1px solid rgba(17, 17, 17, 0.12);
+  border-radius: 3px;
 }
 
 /* Breakdown — what's in the composite score */

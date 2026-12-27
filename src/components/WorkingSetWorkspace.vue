@@ -51,6 +51,7 @@ import SetPlaces from '@/components/SetPlaces.vue'
 import PlaceToggle from '@/components/PlaceToggle.vue'
 import PlaceUndo from '@/components/PlaceUndo.vue'
 import MarkedKey from '@/components/MarkedKey.vue'
+import LensLegend from '@/components/LensLegend.vue'
 import IndexCompareCard from '@/components/IndexCompareCard.vue'
 import LayerAnalysisCard from '@/components/LayerAnalysisCard.vue'
 import IndexWeightEditor from '@/components/IndexWeightEditor.vue'
@@ -104,6 +105,9 @@ import {
   type HeldDataset,
 } from '@/lib/workingSets'
 import type { ScoringQueryLayer } from '@/types/mapTypes'
+import { MAP_CONFIG } from '@/config/constants'
+import { NO_DATA_SENTENCE } from '@/lib/noData'
+import { scoredLayerIdsOf } from '@/composables/useMapState'
 
 const props = defineProps<{
   /** The working set this is. Everything else is read off it. */
@@ -977,10 +981,63 @@ watch(onlyPlaces, on => {
  * of the layer list over the bottom-left corner, and never so close that one
  * county fills the map with nothing around it to say where it is.
  */
+/** Room for the layer list on the left, whatever the map is framing. */
+const HOME_FRAME = { padding: { top: 16, right: 60, bottom: 16, left: 310 } }
 const PLACES_FRAME = { padding: { top: 50, right: 70, bottom: 50, left: 320 }, maxZoom: 7 }
+
+/**
+ * Where "Show every county" goes back to: where the map was when the filter
+ * went on, or, if it had not been open yet, the whole country. Held only until
+ * something else asks to be framed or the map closes, so it is a way back and
+ * never a standing instruction.
+ */
+const beforeFilter = ref<MapFitRequest | null>(null)
+let heldView: MapFitRequest | null = null
+watch(placesFilter, on => {
+  if (on) {
+    heldView = map.state.layers.viewport.value
+    beforeFilter.value = null
+  } else {
+    beforeFilter.value = heldView ?? { bbox: MAP_CONFIG.HOME_BOUNDS, padding: HOME_FRAME.padding, maxZoom: MAP_CONFIG.DEFAULT_ZOOM }
+  }
+})
+watch([map.isOpen, map.focus, focusCounty], ([open], [was]) => {
+  if ((was && !open) || map.focus.value || focusCounty.value) beforeFilter.value = null
+})
 const paneFit = computed<MapFitRequest | null>(() =>
-  placesFilter.value && !map.focus.value ? { geoIds: places.value, ...PLACES_FRAME } : map.fit.value,
+  placesFilter.value && !map.focus.value
+    ? { geoIds: places.value, ...PLACES_FRAME }
+    : beforeFilter.value ?? map.fit.value,
 )
+
+/**
+ * How tall the map is: what the window has left below the heading, so the
+ * whole of it and the panel over it are on screen without scrolling. Never so
+ * short that it is not a map, nor taller than the country is wide.
+ */
+const MAP_HEIGHT = { min: 340, max: 860, below: 12 }
+const mapHeight = ref(560)
+const mapSection = ref<HTMLElement | null>(null)
+const workspaceHead = ref<HTMLElement | null>(null)
+
+function measureMap(): void {
+  if (!mapSection.value || iface.value !== 'map') return
+  const top = mapSection.value.getBoundingClientRect().top + window.scrollY
+  const left = window.innerHeight - top - MAP_HEIGHT.below
+  mapHeight.value = Math.round(Math.min(MAP_HEIGHT.max, Math.max(MAP_HEIGHT.min, left)))
+}
+
+const headSizes = new ResizeObserver(measureMap)
+watch([workspaceHead, mapSection, iface], ([head]) => {
+  headSizes.disconnect()
+  if (head) headSizes.observe(head)
+  measureMap()
+}, { flush: 'post' })
+onMounted(() => window.addEventListener('resize', measureMap))
+onBeforeUnmount(() => {
+  headSizes.disconnect()
+  window.removeEventListener('resize', measureMap)
+})
 
 /** DP-A4: which layer the free analyses should open on, set by "Look at a
  *  layer" on that layer's own column header. */
@@ -1563,7 +1620,7 @@ onMounted(async () => {
     </div>
 
     <template v-else-if="set">
-      <header class="workspace-head">
+      <header ref="workspaceHead" class="workspace-head">
         <h1 data-testid="workspace-title">{{ set.name }}</h1>
         <!-- P11-2 left this saying "Over <set name>" under an h1 that is now
              the set's own name — the page introduced itself twice. What it is
@@ -1692,7 +1749,7 @@ onMounted(async () => {
       <!-- MAP. `v-if` on the pane, never `v-show`: a reader who stays on the
            table must not download a county file, and a hidden canvas must not
            hold a WebGL context. -->
-      <section v-show="iface === 'map'" class="interface" data-testid="interface-map">
+      <section v-show="iface === 'map'" ref="mapSection" class="interface" :style="{ '--set-map-height': `${mapHeight}px` }" data-testid="interface-map">
         <template v-if="readyToDraw">
           <!-- The pane and everything that reads against it are ONE branch.
                They were siblings until P9-6, which left the `v-else` below
@@ -1717,6 +1774,8 @@ onMounted(async () => {
               :title="paneTitle"
               :note="paneNote"
               :outlined="places"
+              :selected-geo-id="clickedGeoId"
+              :home="HOME_FRAME.padding"
               :address-search="true"
               label="This set on the map"
               @close="show('counties')"
@@ -1737,6 +1796,9 @@ onMounted(async () => {
               </template>
               <template v-if="clickedCounty" #county>
                 <strong data-testid="map-clicked-county">{{ clickedCounty.name }}</strong>
+                <span v-if="map.state.layers.noData.value.has(clickedCounty.geoId)" class="blo-type-meta" data-testid="map-clicked-no-data">
+                  {{ map.state.layers.all.value.length > 1 ? 'No data for this area in these layers' : NO_DATA_SENTENCE }}
+                </span>
                 <PlaceToggle :geo-id="clickedCounty.geoId" :name="clickedCounty.name" testid="map-place-toggle" />
               </template>
               <template #overlay>
@@ -1747,7 +1809,25 @@ onMounted(async () => {
                   :ids="setLayerIds"
                   :readonly="!!previewQuery"
                   :loading="!manifestReady"
-                />
+                >
+                  <LensLegend
+                    v-if="scoredLayerIdsOf(map.state.layers).length"
+                    class="map-legend"
+                    data-testid="set-map-legend"
+                    compact
+                    :selected-demographic-layers="map.state.layers.demographic.value"
+                    :selected-economic-layers="map.state.layers.economic.value"
+                    :selected-housing-layers="map.state.layers.housing.value"
+                    :selected-equity-layers="map.state.layers.equity.value"
+                    :selected-transportation-layers="map.state.layers.transportation.value"
+                    :selected-internal-layers="map.state.layers.internal.value"
+                    :show-contamination-choropleth="map.state.layers.contaminationChoropleth.value"
+                    :layer-directions="map.state.query.directions.value"
+                    :layer-weights="map.state.query.weights.value"
+                    :has-active-filters="map.state.query.filters.value.length > 0"
+                    :no-data-count="map.state.layers.noData.value.size"
+                  />
+                </SetLayerList>
               </template>
             </MapPane>
             <!-- P9-2: once a set's layers actually draw (P9-1, P9-1b) the map
@@ -2159,10 +2239,40 @@ onMounted(async () => {
   min-width: 0;
 }
 
-/* The pane is the whole interface here, not a column beside something else,
-   so it takes a readable amount of height rather than the table's share. */
+/* What the window has left under the tabs (`measureMap`). */
 .workspace-pane {
-  height: min(70vh, 640px);
+  height: var(--set-map-height);
+}
+
+/* A short window: the page's own heading gives the map some room. */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .set-workspace {
+    position: relative;
+    padding-top: 10px;
+  }
+
+  .back-link {
+    margin-bottom: 2px;
+  }
+
+  .workspace-head h1 {
+    font-size: 1.35rem;
+  }
+
+  .workspace-head .set-line {
+    margin-top: 2px;
+  }
+
+  .workspace-head .set-scoped {
+    position: absolute;
+    top: 10px;
+    right: 20px;
+    margin: 0;
+  }
+
+  .tab-row {
+    margin-top: 6px;
+  }
 }
 
 .state-note {
@@ -2189,7 +2299,16 @@ onMounted(async () => {
   text-decoration: none;
 }
 
+.map-legend {
+  flex: none;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--blo-cream-divider, #e0d9ca);
+}
+
 .map-key {
+  flex: none;
   margin-bottom: 6px;
   padding: 5px 10px;
   background: var(--blo-cream, #f7f4ee);

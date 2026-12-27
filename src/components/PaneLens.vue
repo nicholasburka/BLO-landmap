@@ -81,6 +81,7 @@
       :layer-directions="query.directions.value"
       :layer-weights="query.weights.value"
       :has-active-filters="query.filters.value.length > 0"
+      :no-data-count="layers.noData.value.size"
     />
 
     <!-- DP-D2 (review move 4): one verb for keeping a weighting, in both the

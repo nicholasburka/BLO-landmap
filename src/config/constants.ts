@@ -20,6 +20,8 @@ export const MAP_CONFIG = {
   // Phase 4d cleanup: tighten initial framing so the user sees the CONUS,
   // not an oceans-and-Greenland world view.
   DEFAULT_ZOOM: 3.5,
+  /** The contiguous US, for a map too small to hold it at the zoom above. */
+  HOME_BOUNDS: [-124.8, 24.4, -66.9, 49.4] as [number, number, number, number],
   GEOCODER_COUNTRIES: 'us',
 } as const
 

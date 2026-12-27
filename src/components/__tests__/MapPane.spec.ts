@@ -109,6 +109,16 @@ describe('MapPane (P6-14)', () => {
     expect(lastStubMap().getLayer('marked-places-outline')!.visibility).toBe('visible')
   })
 
+  it('highlights the county its host has selected, and opens on the whole country', async () => {
+    const w = paneWith({ selectedGeoId: '13121' })
+    await settleCanvas()
+    const map = lastStubMap()
+    expect(map.getLayer('inspect-outline')!.filter).toEqual(['==', ['get', 'GEOID'], '13121'])
+    expect(map.options.bounds).toBeTruthy()
+    await w.setProps({ selectedGeoId: null })
+    expect(map.getLayer('inspect-outline')!.visibility).toBe('none')
+  })
+
   it('has no county line without one', () => {
     expect(paneWith().find('.pane-county').exists()).toBe(false)
   })

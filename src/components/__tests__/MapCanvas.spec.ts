@@ -26,6 +26,7 @@ import { resetCountyDataCache } from '@/composables/useMapData'
 import { executeTool } from '@/lib/mapTools'
 import { clearInternalLayerCache, registerInternalLayers, type InternalLayerManifestEntry } from '@/lib/internalLayers'
 import { clearStateOutlines } from '@/lib/stateGeometry'
+import { NO_DATA_FILL, NO_DATA_SENTENCE } from '@/lib/noData'
 import DATASETS from '@/config/datasetsManifest.generated.json'
 
 /**
@@ -256,6 +257,128 @@ describe('MapCanvas — two maps in one page (the P6-9 blocker)', () => {
     expect(chosen[1]).toBeCloseTo(full)
     expect(alphaOf('13121')).toBe(chosen[1])
     wrapper.unmount()
+  })
+
+  describe('an area with no data', () => {
+    /** Connecticut as it really is: an old county in the outlines, in the life
+     *  expectancy file, and in none of the files keyed by planning region. */
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (url: string) =>
+        url === DATASETS.counties
+          ? ok({ ...GEOMETRY, features: [...GEOMETRY.features, polygon('09001', 'Fairfield', -73.4, 41.2)] })
+          : ok({
+              ...BUNDLE,
+              diversity: { ...BUNDLE.diversity, '09190': { ...BUNDLE.diversity['28033'], countyName: 'Western Connecticut' } },
+              lifeExpectancy: { ...BUNDLE.lifeExpectancy, '09001': { lifeExpectancy: 81.5 } },
+            }))
+    })
+    const hatched = (map: StubMap) => (map.getLayer('county-no-data')!.filter as any[])[2]
+    const colourOf = (map: StubMap, geoId: string) => {
+      const paint = map.getLayer('county-choropleth')!.paint['fill-color'] as any[]
+      return paint[paint.indexOf(geoId) + 1]
+    }
+    const show = async (state: ReturnType<typeof useMapState>, ...ids: string[]) => {
+      state.query.apply({ layers: ids.map(layerId => ({ layerId, weight: 5 })) } as never)
+      await flushPromises()
+    }
+
+    it('is hatched, counted, and not in the list of what is drawn under another code', async () => {
+      const { wrapper, state, map } = await mountCanvas()
+      expect(hatched(map)).toEqual(['09001'])
+      expect([...state.layers.noData.value]).toEqual(['09001'])
+      expect(colourOf(map, '09001')).toEqual(['rgba', ...NO_DATA_FILL])
+      expect(map.getLayer('county-choropleth')!.paint['fill-color']).not.toContain('09190')
+      wrapper.unmount()
+    })
+
+    it('says so on hover', async () => {
+      const { wrapper, map } = await mountCanvas()
+      const { StubPopup } = await import('@/testing/mapboxStub')
+      await map.fireLayer('mousemove', 'county-choropleth', {
+        lngLat: { lng: -73, lat: 41 }, features: [{ properties: { GEOID: '09001', NAME: 'Fairfield' } }],
+      })
+      const html = StubPopup.instances.map(p => p.html).filter(Boolean).pop()
+      expect(html).toContain(NO_DATA_SENTENCE)
+      expect(html).not.toContain('?')
+      wrapper.unmount()
+    })
+
+    it('is coloured by a layer that does cover it', async () => {
+      const { wrapper, state, map } = await mountCanvas()
+      await show(state, 'life_expectancy')
+      expect(hatched(map)).toEqual(['__none__'])
+      expect(colourOf(map, '09001')).toEqual(['rgba', 0, 128, 0, 1])
+      wrapper.unmount()
+    })
+
+    it('has a score when any of the layers covers it, and none when none does', async () => {
+      const { wrapper, state, map } = await mountCanvas()
+      await show(state, 'median_home_value', 'poverty_by_race')
+      expect(hatched(map)).toEqual(['09001'])
+      await show(state, 'median_home_value', 'life_expectancy')
+      expect(hatched(map)).toEqual(['__none__'])
+      wrapper.unmount()
+    })
+
+    it('goes with the county fill, and recedes outside a chosen subset', async () => {
+      const { wrapper, state, map } = await mountCanvas()
+      state.query.apply({ layers: [{ layerId: 'median_home_value', weight: 5 }], only: ['13121'] } as never)
+      await flushPromises()
+      expect(map.getLayer('county-no-data')!.paint['fill-opacity']).toEqual(
+        ['case', ['match', ['get', 'GEOID'], ['13121'], true, false], 1, 0.1],
+      )
+      state.query.applyBare({ points: [] })
+      await flushPromises()
+      expect(hatched(map)).toEqual(['__none__'])
+      wrapper.unmount()
+    })
+  })
+
+  it('puts every county fill under the basemap’s borders and labels, and the outlines over them', async () => {
+    const state = useMapState()
+    const wrapper = mount(MapCanvas, { props: { layers: state.layers, query: state.query, data: state.data, outlined: ['13121'] } })
+    await flushPromises()
+    const map = lastStubMap()
+    // A settled style fires `styledata` before `load`; start from the basemap alone.
+    map.layers.clear()
+    map.addLayer({ id: 'road-primary', type: 'line' })
+    map.addLayer({ id: 'settlement-label', type: 'symbol' })
+    await map.fire('load')
+    await flushPromises()
+    const stack = [...map.layers.keys()]
+    const at = (id: string) => stack.indexOf(id)
+    expect(at('road-primary')).toBeLessThan(at('county-choropleth'))
+    expect(at('county-choropleth')).toBeLessThan(at('county-no-data'))
+    expect(at('county-no-data')).toBeLessThan(at('settlement-label'))
+    for (const line of ['inspect-outline', 'marked-places-outline', 'county-hover-outline']) {
+      expect(at(line)).toBeGreaterThan(at('settlement-label'))
+    }
+    wrapper.unmount()
+  })
+
+  it('outlines the selected county and lets go of it, wider round one that is marked', async () => {
+    const { wrapper, map } = await mountCanvas({ selectedGeoId: '28033' })
+    const line = map.getLayer('inspect-outline')!
+    expect(line.visibility).toBe('visible')
+    expect(line.filter).toEqual(['==', ['get', 'GEOID'], '28033'])
+    expect(map.getLayer('inspect-halo')!.visibility).toBe('visible')
+    const alone = JSON.stringify(line.paint['line-width'])
+    await wrapper.setProps({ outlined: ['28033'] })
+    expect(JSON.stringify(line.paint['line-width'])).not.toBe(alone)
+    await wrapper.setProps({ selectedGeoId: null })
+    expect(line.visibility).toBe('none')
+    expect(map.getLayer('county-choropleth')!.paint['fill-opacity']).toBe(0.7)
+    wrapper.unmount()
+  })
+
+  it('opens on the whole country only when the host asks', async () => {
+    const plain = await mountCanvas()
+    expect(plain.map.options.bounds).toBeUndefined()
+    const framed = await mountCanvas({ home: 16 })
+    expect(framed.map.options.bounds).toEqual([-124.8, 24.4, -66.9, 49.4])
+    expect(framed.map.options.fitBoundsOptions).toEqual({ padding: 16, maxZoom: 3.5 })
+    plain.wrapper.unmount()
+    framed.wrapper.unmount()
   })
 
   it('publishes window.__bloMap only for the canvas that claims it', async () => {
@@ -1539,15 +1662,18 @@ describe('MapCanvas — a point layer by county (RU-3)', () => {
   })
 
   /** Nick, 2026-12-09: *"important that blank is not zero"*. */
-  it('paints a county outside the roll-up’s coverage transparent, and a true zero as a number', async () => {
+  it('paints a county outside the roll-up’s coverage as no data, and a true zero as a number', async () => {
     const { map, state } = await withHospitals({ ...COUNT_VALUES, values: { '13121': 0 } })
     state.layers.toggle.drawnRowView('internal-hospitals', 'county')
     state.layers.toggle.drawnRow('internal-hospitals')
     await settle()
 
-    // DeSoto is not in `values` at all: no fill.
-    expect(paintFor(map, '28033')).toBe(JSON.stringify(['rgba', 0, 0, 0, 0]))
+    // DeSoto is not in `values` at all: the no-data grey, and its hatch.
+    const noData = JSON.stringify(['rgba', ...NO_DATA_FILL])
+    expect(paintFor(map, '28033')).toBe(noData)
+    expect(map.getLayer('county-no-data')!.filter).toEqual(['match', ['get', 'GEOID'], ['28033'], true, false])
     // Fulton is in `values` with a 0 — a real number, and painted as one.
+    expect(paintFor(map, '13121')).not.toBe(noData)
     expect(paintFor(map, '13121')).not.toBe(JSON.stringify(['rgba', 0, 0, 0, 0]))
   })
 

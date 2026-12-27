@@ -254,7 +254,7 @@ export const LAYER_REGISTRY: Record<string, LayerDefinition> = {
     dataKey: 'lifeExpectancy',
     valueColumn: 'e(0)',
     gradient: {
-      css: 'linear-gradient(to right, rgb(255, 100, 100), rgb(100, 200, 100))',
+      css: 'linear-gradient(to right, rgba(0, 128, 0, 0), rgb(0, 128, 0))',
       lowLabel: 'Lower',
       highLabel: 'Higher',
     },
