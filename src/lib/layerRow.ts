@@ -149,7 +149,9 @@ export function toRowLayer(def: LayerDefinition): RowLayer {
     // definition leaves it absent.
     geometry: def.geometry ?? 'county',
     ...rowDatesOf(def),
-    description: def.description,
+    // What a blank or a 0 means in this layer goes with what the layer is:
+    // a reader deciding whether to trust a low number needs both at once.
+    description: [def.description, def.missing?.note].filter(Boolean).join(' '),
     source: def.source,
     aboutHref: internal ? `/library/${slug}` : PUBLIC_ABOUT_HREFS[def.id],
     dataHref: internal ? `/library/${slug}?tab=data` : undefined,

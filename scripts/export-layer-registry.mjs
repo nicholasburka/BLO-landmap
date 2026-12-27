@@ -54,6 +54,9 @@ const layers = Object.values(LAYER_REGISTRY)
     // `dataKey` is the field name AFTER the client's loader reshapes a row;
     // `valueColumn` overrides it wherever the raw file spells it differently.
     valueColumn: layer.valueColumn ?? layer.dataKey,
+    // How the layer reads its blanks and zeros, when it says: the assistant
+    // must not call a county with no listed site "no data".
+    ...(layer.missing ? { missing: layer.missing } : {}),
   }))
 
 writeFileSync(OUT, `${JSON.stringify(layers, null, 2)}\n`, 'utf8')

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { hasCountyValue, noDataPattern } from '../noData'
+import { countyValueOf, hasCountyValue, noDataPattern } from '../noData'
+import { LAYER_REGISTRY } from '@/config/layerRegistry'
 
 describe('hasCountyValue', () => {
   it('is a value, zero included', () => {
@@ -20,6 +21,39 @@ describe('hasCountyValue', () => {
 
   it('reads a county missing from the site counts as none, not as unknown', () => {
     expect(hasCountyValue('contamination', undefined)).toBe(true)
+  })
+})
+
+describe('the rule is the layer’s own (LayerDefinition.missing)', () => {
+  it('is declared on the layer, not kept in a list here', () => {
+    expect(LAYER_REGISTRY.contamination.missing).toMatchObject({ absent: 'zero' })
+    expect(LAYER_REGISTRY.avg_weekly_wage.missing).toMatchObject({ zero: 'not_reported' })
+    expect(LAYER_REGISTRY.median_income_by_race.missing).toMatchObject({ zero: 'not_reported' })
+    expect(LAYER_REGISTRY.median_home_value.missing).toMatchObject({ zero: 'not_reported' })
+  })
+
+  it('leaves a rate of 0% a real value: no household in poverty is something a county can report', () => {
+    expect(LAYER_REGISTRY.poverty_by_race.missing).toBeUndefined()
+    expect(LAYER_REGISTRY.homeownership_by_race.missing).toBeUndefined()
+    expect(countyValueOf('poverty_by_race', 0)).toBe(0)
+    expect(countyValueOf('homeownership_by_race', 0)).toBe(0)
+  })
+
+  it('gives the value the layer means: 0 for a county the site counts leave out, nothing for a $0 wage', () => {
+    expect(countyValueOf('contamination', undefined)).toBe(0)
+    expect(countyValueOf('contamination', 12)).toBe(12)
+    expect(countyValueOf('avg_weekly_wage', 0)).toBeUndefined()
+    expect(countyValueOf('avg_weekly_wage', 950)).toBe(950)
+  })
+
+  it('reads "absent means 0" only for a county the file could have listed', () => {
+    expect(countyValueOf('contamination', undefined, false)).toBeUndefined()
+    expect(hasCountyValue('contamination', undefined)).toBe(true)
+  })
+
+  it('reads a layer the registry does not know plainly', () => {
+    expect(countyValueOf('internal-anything', 0)).toBe(0)
+    expect(countyValueOf('internal-anything', undefined)).toBeUndefined()
   })
 })
 

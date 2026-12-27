@@ -87,7 +87,11 @@
     "sourceUrl": "https://www.bls.gov/cew/",
     "year": 2023,
     "dataPath": "/datasets/economic/avg_weekly_wages.csv",
-    "valueColumn": "avg_weekly_wage"
+    "valueColumn": "avg_weekly_wage",
+    "missing": {
+      "zero": "not_reported",
+      "note": "A wage of $0 in the source means no figure was published."
+    }
   },
   {
     "id": "median_income_by_race",
@@ -105,7 +109,10 @@
     "sourceUrl": "https://data.diversitydatakids.org/",
     "year": 2022,
     "dataPath": "/datasets/economic/median_income_by_race.csv",
-    "valueColumn": "median_income_black"
+    "valueColumn": "median_income_black",
+    "missing": {
+      "zero": "not_reported"
+    }
   },
   {
     "id": "median_home_value",
@@ -123,7 +130,10 @@
     "sourceUrl": "https://data.diversitydatakids.org/",
     "year": 2022,
     "dataPath": "/datasets/housing/median_home_value.csv",
-    "valueColumn": "median_home_value_with_mortgage"
+    "valueColumn": "median_home_value_with_mortgage",
+    "missing": {
+      "zero": "not_reported"
+    }
   },
   {
     "id": "median_property_tax",
@@ -267,6 +277,10 @@
     "sourceUrl": "https://www.epa.gov/enviro",
     "year": 2024,
     "dataPath": "/datasets/epa-contamination/contamination_counts.json",
-    "valueColumn": "total"
+    "valueColumn": "total",
+    "missing": {
+      "absent": "zero",
+      "note": "A county with no listed site counts as 0 sites."
+    }
   }
 ]

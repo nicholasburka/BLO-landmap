@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { ref } from 'vue'
-import { usePersonalizedScore, type DataMaps } from '../usePersonalizedScore'
+import { usePersonalizedScore, computeScores, type DataMaps } from '../usePersonalizedScore'
 import { registerInternalLayers, unregisterInternalLayers, applyLayerRange } from '@/lib/internalLayers'
 import type { ScoringQuery } from '@/types/mapTypes'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
@@ -68,5 +68,70 @@ describe('usePersonalizedScore with internal layers', () => {
     const query = ref<ScoringQuery>([{ layerId: 'internal-ghost', weight: 5, direction: 'higher_better' }])
     const { rankedCounties } = usePersonalizedScore(query, maps({}, { '01001': 1 }))
     expect(rankedCounties.value).toEqual([])
+  })
+})
+
+/**
+ * What a blank and a zero MEAN is the layer's to say (`LayerDefinition.missing`),
+ * and the scoring reads the same rule the map's "No data" state does.
+ */
+describe('scoring reads each layer’s own rule for blanks and zeros', () => {
+  const SHELBY = '47157' // has sites
+  const LOVING = '48301' // drawn, and in the site file not at all
+  const CT_REGION = '09110' // a 2022 planning region: no file of the old vintage has it
+  const wage = LAYER_REGISTRY.avg_weekly_wage.dataKey
+
+  function world(known?: string[]): DataMaps {
+    return {
+      ...maps({}, { [SHELBY]: 54, [LOVING]: 1, [CT_REGION]: 12 }),
+      countyContaminationCounts: { [SHELBY]: { total: 250 } } as any,
+      economicData: ref({ [SHELBY]: { [wage]: 1100 }, [LOVING]: { [wage]: 0 } } as any),
+      ...(known ? { knownCounties: { value: new Set(known) } } : {}),
+    }
+  }
+  const sites: ScoringQuery = [{ layerId: 'contamination', weight: 5, direction: 'lower_better' }]
+
+  it('scores a county the site file leaves out as having no sites — the best mark, not a gap', () => {
+    const scores = computeScores(sites, world([SHELBY, LOVING]))
+    const loving = scores.get(LOVING)!
+    expect(loving.missingLayers).toEqual([])
+    expect(loving.components[0]).toMatchObject({ rawValue: 0, normalizedValue: 1 })
+    expect(loving.score).toBe(100)
+    expect(scores.get(SHELBY)!.score).toBeLessThan(100)
+  })
+
+  it('does not extend that to a code the file’s counties never included', () => {
+    const scores = computeScores(sites, world([SHELBY, LOVING]))
+    expect(scores.get(CT_REGION)!.score).toBeNull()
+    expect(scores.get(CT_REGION)!.missingLayers).toEqual(['contamination'])
+  })
+
+  it('applies no "absent means 0" at all when nobody says which counties are known', () => {
+    const scores = computeScores(sites, world())
+    expect(scores.get(LOVING)!.score).toBeNull()
+  })
+
+  it('treats a $0 weekly wage as no figure: no score from wage alone, and a gap in a combined one', () => {
+    const alone = computeScores([{ layerId: 'avg_weekly_wage', weight: 5, direction: 'higher_better' }], world([SHELBY, LOVING]))
+    expect(alone.get(LOVING)!.score).toBeNull()
+    expect(alone.get(SHELBY)!.score).not.toBeNull()
+    const both = computeScores(
+      [
+        { layerId: 'avg_weekly_wage', weight: 5, direction: 'higher_better' },
+        { layerId: 'pct_Black', weight: 5, direction: 'higher_better' },
+      ],
+      world([SHELBY, LOVING]),
+    )
+    expect(both.get(LOVING)!.missingLayers).toEqual(['avg_weekly_wage'])
+  })
+
+  it('lets a filter on the site count keep a county with no sites', () => {
+    const scores = computeScores(
+      [{ layerId: 'pct_Black', weight: 5, direction: 'higher_better' }],
+      world([SHELBY, LOVING]),
+      [{ layerId: 'contamination', operator: 'less_than', value: 5 }],
+    )
+    expect(scores.get(LOVING)!.filteredOut).toBeUndefined()
+    expect(scores.get(SHELBY)!.filteredOut).toBe(true)
   })
 })

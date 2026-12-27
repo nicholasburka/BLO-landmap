@@ -553,6 +553,7 @@ export function useMapState(init: MapStateInit = {}) {
     equityData,
     transportationData,
     internalLayerValues,
+    knownCounties: drawnGeoIds,
   }
 
   const {
