@@ -567,6 +567,19 @@ describe('useShowOnMap — a focused record is the frame (DP-A9)', () => {
     expect(map.fit.value).toBeNull()
   })
 
+  it('leaves a map with county fills on the whole country, whatever points are drawn over them', async () => {
+    // A set with a hospitals layer opened on the hospitals' own box, which
+    // threw away the pane's opening view (`home`) and the room it leaves for
+    // the layer list. No fit is what leaves that view alone.
+    mockedManifest.mockResolvedValue([POINT_LAYER])
+    const map = await host({ layers: () => ['pct_Black', 'internal-orgs'] })
+    map.state.layers.pointData.value = { 'internal-orgs': points([[-165, 64], [-66, 18]]) }
+    map.open()
+    await flushPromises()
+    expect(map.state.layers.points.value).toEqual(['internal-orgs'])
+    expect(map.fit.value).toBeNull()
+  })
+
   it('keeps an unchanged point extent the SAME object, so the canvas does not re-frame', async () => {
     mockedManifest.mockResolvedValue([POINT_LAYER])
     const shown = ref(['13121'])
