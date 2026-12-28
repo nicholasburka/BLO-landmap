@@ -187,8 +187,8 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
 </script>
 
 <template>
-  <div class="search-view">
-    <div class="search-panel">
+  <div class="search-view blo-page">
+    <div class="search-panel blo-page-reading">
       <header class="search-header">
         <h1>Search</h1>
         <p class="search-sub">
@@ -237,7 +237,7 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
             :data-testid="`search-chip-${row.key}-${facet.id}`"
             @click="toggleFilter(row.key, facet.id)"
           >
-            {{ facet.label }}<span v-if="facet.count" class="chip-count">{{ facet.count }}</span>
+            {{ facet.label }} <span v-if="facet.count" class="chip-count">{{ facet.count }}</span>
           </button>
         </div>
         <button v-if="activeFilters.length" type="button" class="clear-btn" data-testid="search-clear" @click="clearFilters">
@@ -307,22 +307,12 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
 </template>
 
 <style scoped>
-.search-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-}
-
-.search-panel {
-  width: 100%;
-  max-width: 860px;
-}
 
 .search-header h1 {
-  margin: 18px 0 4px;
-  font-size: 26px;
+  margin: 0 0 4px;
+  font-family: var(--blo-font-display);
+  font-size: 1.7rem;
+  font-weight: 500;
   color: var(--blo-ink, #111);
 }
 
@@ -551,10 +541,6 @@ const nothingMatched = computed(() => !loading.value && !error.value && !!search
 /* --- P5-60 (phone) --------------------------------------------------------
    One column, bigger type, and every chip a real touch target. */
 @media (max-width: 640px) {
-  .search-view {
-    padding: 16px 12px 40px;
-  }
-
   .search-input {
     min-height: 44px;
   }

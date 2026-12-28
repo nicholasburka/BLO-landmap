@@ -378,6 +378,35 @@ nav a.router-link-exact-active {
   font-weight: 600;
 }
 
+/* The site header on a phone: the title keeps to one line and every link to
+   its own. The logged-in header has its own rules (`InternalMobileStyles`). */
+@media (max-width: 640px) {
+  .app-container > header nav:not([data-internal-nav]) {
+    gap: 2px;
+  }
+
+  .app-container > header nav:not([data-internal-nav]) .logo-link {
+    padding: 0;
+  }
+
+  .app-container > header nav:not([data-internal-nav]) .site-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 1.05rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-container > header nav:not([data-internal-nav]) a:not(.logo-link) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 7px;
+    white-space: nowrap;
+  }
+}
+
 /* Unobtrusive internal entry: quieter than the public nav links until
    hovered, so logged-out visitors barely register it. */
 nav a.internal-entry {

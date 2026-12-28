@@ -117,8 +117,8 @@ const marked = computed(() => {
 </script>
 
 <template>
-  <div class="sets-view">
-    <div class="sets-panel">
+  <div class="sets-view blo-page">
+    <div class="sets-panel blo-page-reading">
       <header class="sets-header">
         <h1>Sets</h1>
         <p class="blo-type-body blo-type-body--measure lede">
@@ -188,19 +188,6 @@ const marked = computed(() => {
 </template>
 
 <style scoped>
-.sets-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-}
-
-.sets-panel {
-  width: 100%;
-  min-width: 0;
-  max-width: 900px;
-}
 
 .sets-header h1 {
   margin: 0 0 4px;
@@ -336,12 +323,6 @@ const marked = computed(() => {
 }
 
 @media (max-width: 640px) {
-  .sets-view {
-    padding: 20px 12px 40px;
-  }
-
-  .sets-view,
-  .sets-panel,
   .sets-header {
     min-width: 0;
     max-width: 100%;

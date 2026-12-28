@@ -281,8 +281,7 @@ meta = {
         "name": "Primary care shortage score (HRSA HPSA)",
         "description": ("HRSA's Health Professional Shortage Area score for primary care, 0-25: the worst "
                         "(highest) score of any Designated primary-care HPSA touching the county. Higher "
-                        "means a more severe shortage. Blank means no Designated primary-care HPSA was found "
-                        "in the county, not a shortage score of zero."),
+                        "means a more severe shortage."),
         "source": f"HRSA Data Warehouse, HPSA designations, {FETCHED}",
         "year": 2026,
     },
@@ -290,11 +289,11 @@ meta = {
         {"valueKey": "dental_hpsa_score", "name": "Dental shortage score (HRSA HPSA)",
          "description": ("HRSA's Health Professional Shortage Area score for dental care, 0-26 (one point "
                          "above the primary-care/mental-health scale — dental's own ceiling). Higher means a "
-                         "more severe shortage; blank means no Designated dental HPSA was found."),
+                         "more severe shortage."),
          "unit": "HPSA score", "direction": "lower_better", "dataType": "index", "range": {"min": 0, "max": 26}},
         {"valueKey": "mental_health_hpsa_score", "name": "Mental health shortage score (HRSA HPSA)",
          "description": ("HRSA's Health Professional Shortage Area score for mental health, 0-25. Higher means "
-                         "a more severe shortage; blank means no Designated mental-health HPSA was found."),
+                         "a more severe shortage."),
          "unit": "HPSA score", "direction": "lower_better", "dataType": "index", "range": {"min": 0, "max": 25}},
         {"valueKey": "primary_care_hpsa_count", "name": "Primary care shortage areas (count)",
          "description": "Number of distinct Designated primary-care HPSAs touching the county.",
@@ -319,6 +318,16 @@ STAGING_ROOT = os.environ.get("BLO_STAGING") or os.path.join(
     os.path.dirname(os.path.dirname(REPO_ROOT)), "library-staging"
 )
 # ---------------------------------------------------------------------------
+
+# What a gap means. Evidence: the docstring's rule that every score and count is
+# blank, not zero, where HRSA has no Designated row, because a county we have
+# not shown a designation for is unscreened and not in the clear.
+for block in [meta["layer"], *meta["measures"]]:
+    block["missing"] = {
+        "zero": "value",
+        "absent": "no_data",
+        "note": "A county with no number has no designated shortage area of this kind on record. That is not a score of 0.",
+    }
 
 json.dump(meta, open(os.path.join(DEST, "meta.json"), "w"), indent=2, ensure_ascii=False)
 print("staged:", DEST)

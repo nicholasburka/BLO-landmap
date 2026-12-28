@@ -185,6 +185,24 @@ afterEach(async () => {
 })
 
 describe('holdSetAsDataset (DP-D1)', () => {
+  it('writes the 0 a layer counts an absent county as, and blanks the 0 that is no figure', async () => {
+    const meta = countyMeta('Well violations', 'wells.csv', 'violations', 'water', { coverage: { counties: ['47157', '47167'] } })
+    ;(meta as any).layer.missing = { absent: 'zero' }
+    fake.seed('library/datasets/wells/meta.json', JSON.stringify(meta))
+    fake.seed('library/datasets/wells/wells.csv', 'GEOID,violations\n47157,9\n')
+    const lead = countyMeta('Lead exceedances', 'lead.csv', 'lead_pct', 'water')
+    ;(lead as any).layer.missing = { zero: 'not_reported' }
+    fake.seed('library/datasets/lead/meta.json', JSON.stringify(lead))
+    fake.seed('library/datasets/lead/lead.csv', 'GEOID,lead_pct\n47157,0\n47167,5\n')
+    await reindexCatalog()
+
+    const slug = await aSet({ datasets: ['wells', 'lead'], layers: ['internal-wells', 'internal-lead'] })
+    const held = await holdSetAsDataset({ set: slug, name: 'Read by the rule', whatItAnswers: 'x', columns: 'all', primary: 'internal-wells', by: 'maria', byId: 1 } as any)
+    const rows = await heldCsv(held.dataset)
+    expect(rows.find(r => r.startsWith('47157'))).toMatch(/,9,$/)
+    expect(rows.find(r => r.startsWith('47167'))).toMatch(/,0,5$/)
+  })
+
   it('writes a dataset whose manifest says where it came from and how', async () => {
     const slug = await aSet()
     await withIndex(slug)

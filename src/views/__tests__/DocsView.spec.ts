@@ -400,13 +400,7 @@ describe('the page’s states (P6-4)', () => {
 })
 
 describe('phone layout (P5-60 guards)', () => {
-  const css = readStyles('src/views/DocsView.vue')
-  const phone = mediaBlock(css, 640)
-
-  it('keeps the page from setting its own width off a long title', () => {
-    expect(ruleFor(css, '.docs-view')).toContain('min-width: 0')
-    expect(ruleFor(phone, '.docs-view')).toContain('max-width: 100%')
-  })
+  const phone = mediaBlock(readStyles('src/views/DocsView.vue'), 640)
 
   it('gives the search box a thumb-sized target that does not zoom iOS', () => {
     expect(ruleFor(phone, '.search-input')).toContain('min-height: 44px')

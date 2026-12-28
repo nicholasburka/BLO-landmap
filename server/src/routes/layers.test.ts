@@ -294,6 +294,21 @@ describe('GET /api/layers/internal (manifest)', () => {
     warn.mockRestore()
   })
 
+  it('sends each layer’s own rule for blanks and zeros, and only where one is declared', async () => {
+    fake.seed('library/datasets/listed/d.csv', 'GEOID,sites,rate\n47157,3,1\n')
+    fake.seed('library/datasets/listed/meta.json', meta({
+      title: 'Listed', status: 'published', coverage: 'Tennessee',
+      layer: { ...LAYER, name: 'Listed', valueKey: 'sites', missing: { absent: 'zero', note: 'No row means none.' } },
+      measures: [{ valueKey: 'rate' }],
+    }))
+    const auth = await ready()
+    const res = await request(app).get('/api/layers/internal').set('Cookie', auth.cookie)
+    const byId = Object.fromEntries(res.body.layers.map((l: any) => [l.id, l]))
+    expect(byId['internal-listed'].missing).toEqual({ absent: 'zero', note: 'No row means none.', within: ['47'] })
+    expect(byId['internal-listed~rate']).not.toHaveProperty('missing')
+    expect(byId['internal-target-index']).not.toHaveProperty('missing')
+  })
+
   // P6-1: the datasets browser lists internal layers beside everything else,
   // grouped by publisher — so the row has to say who published it, read off
   // the DATASET's manifest rather than the layer block's prose.

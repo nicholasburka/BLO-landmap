@@ -1,3 +1,4 @@
+import { lineNames, namedCalls } from '../services/toolLineNames.js'
 import { Router } from 'express'
 import type { Response } from 'express'
 import { requireInternalUser } from '../middleware/requireInternalUser.js'
@@ -150,7 +151,12 @@ router.get(`${PATH_PREFIX}/:id`, requireInternalUser, internalRateLimit, private
   const chat = chatId === null ? null : await getChat(chatId, userOf(res).id)
   if (!chat) return notFound(res)
   const messages = await listMessages(chat.id)
-  res.json({ chat: publicChat(chat), messages: messages.map(publicMessage) })
+  // Lines written before they carried names get them here, not in the store.
+  const names = lineNames()
+  const named = await Promise.all(
+    messages.map(async message => ({ ...message, toolCalls: await namedCalls(message.toolCalls, names) })),
+  )
+  res.json({ chat: publicChat(chat), messages: named.map(publicMessage) })
 })
 
 router.patch(`${PATH_PREFIX}/:id`, requireInternalUser, internalRateLimit, async (req, res) => {

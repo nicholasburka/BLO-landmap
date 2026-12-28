@@ -4,10 +4,11 @@
  *
  * One compact table: a row per topic (taxonomy order), a column per
  * geometry a held layer can draw as, and an inline data-years bar per row. It
- * answers "what do we actually have, and in what shape" before a reader has
- * typed anything — and once they have (a search, any chip), it steps back to
- * one line, because the grid is an orientation device, not something to read
- * past on every visit.
+ * answers "what do we actually have, and in what shape", behind "Browse by
+ * subject": the list is what most visits are for, so the grid is one press
+ * away and the browser remembers whether this reader keeps it open. It shows
+ * every subject at once. A search or a filter puts it away for as long as it
+ * is on, because by then the list is the answer.
  *
  * `DatasetsView` owns the data (`rows`, built off the same `DatasetRow[]`
  * the rest of the page filters) and the facets a click applies — this
@@ -20,7 +21,7 @@
  * bar, whose segments are pressable like the counts.
  */
 import { computed, ref, watch } from 'vue'
-import { NONE_VALUE } from '@/lib/browse'
+import { NONE_VALUE, readStoredChoice, writeStoredChoice } from '@/lib/browse'
 import {
   buildArchiveSpread,
   spreadVintageBuckets,
@@ -41,9 +42,7 @@ const props = defineProps<{
   /** The current year — read once by the caller, so a test is not tied to
    *  the day it runs (the Covers facet's own rule). */
   now: number
-  /** Shown as one line instead of the grid while a search or a filter is
-   *  active — the finder's own job, not this component's; it just reads the
-   *  verdict. */
+  /** A search or a filter is on, so the grid starts away. */
   collapsed: boolean
 }>()
 
@@ -56,19 +55,23 @@ const emit = defineEmits<{
 
 const spread = computed<SpreadTopicRow[]>(() => buildArchiveSpread(props.rows, props.now))
 
-/** A press on the collapsed line peeks at the grid without clearing
- *  whatever narrowed the list — pressing again puts it away. Resets the
- *  moment a fresh narrowing collapses the grid again, so re-entering this
- *  state always starts collapsed. */
-const peeking = ref(false)
+const OPEN_KEY = 'blo:datasets-subjects'
+
+const showGrid = ref(!props.collapsed && readStoredChoice(OPEN_KEY, ['open'], '') === 'open')
+
+function toggle(): void {
+  showGrid.value = !showGrid.value
+  writeStoredChoice(OPEN_KEY, showGrid.value ? 'open' : 'closed')
+}
+
+/** Narrowed, the grid gets out of the list's way; cleared, it is as the
+ *  reader keeps it. Neither is their choice, so neither is remembered. */
 watch(
   () => props.collapsed,
-  (now, before) => {
-    if (now && !before) peeking.value = false
+  now => {
+    showGrid.value = !now && readStoredChoice(OPEN_KEY, ['open'], '') === 'open'
   },
 )
-
-const showGrid = computed(() => !props.collapsed || peeking.value)
 
 function cellLabel(topic: SpreadTopicRow, geometry: { id: SpreadGeometry; label: string }): string {
   const count = topic.cells[geometry.id]
@@ -111,19 +114,18 @@ const segmentColors = computed<Record<string, string>>(() => {
 <template>
   <section class="archive-spread" data-testid="archive-spread">
     <button
-      v-if="collapsed"
       type="button"
-      class="spread-toggle"
+      class="blo-act spread-toggle"
       :aria-expanded="showGrid"
       aria-controls="archive-spread-grid"
       data-testid="spread-toggle"
-      @click="peeking = !peeking"
+      @click="toggle"
     >
       {{ SPREAD_COLLAPSED_LABEL }}
       <span class="spread-caret" aria-hidden="true">{{ showGrid ? '▴' : '▾' }}</span>
     </button>
 
-    <div v-if="showGrid" id="archive-spread-grid">
+    <div v-if="showGrid" id="archive-spread-grid" class="spread-body">
       <p class="spread-caption" data-testid="spread-caption">{{ SPREAD_CAPTION }}</p>
       <div class="spread-scroll" data-testid="spread-grid">
         <div class="spread-grid" role="table" aria-label="Datasets by subject and dataset type, with the years their data covers">
@@ -216,26 +218,22 @@ const segmentColors = computed<Record<string, string>>(() => {
 </template>
 
 <style scoped>
+/* The toggle sits in the finder's row of tools and the grid opens under the
+   whole row, so the box around them draws nothing itself. */
 .archive-spread {
-  margin: 0 0 14px;
+  display: contents;
 }
 
 .spread-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 0;
-  font: inherit;
-  font-size: 13px;
-  color: var(--blo-stone, #6b6560);
-  background: none;
-  border: none;
-  cursor: pointer;
+  gap: 0.35em;
 }
 
-.spread-toggle:hover,
-.spread-toggle:focus-visible {
-  color: var(--blo-green-deep, #1f7a2e);
+.spread-body {
+  order: 2;
+  flex: 1 1 100%;
+  min-width: 0;
 }
 
 .spread-caption {
@@ -248,13 +246,8 @@ const segmentColors = computed<Record<string, string>>(() => {
   font-size: 11px;
 }
 
-/* DP-C6: "under ~120 px tall on desktop" — fourteen topic rows are taller
-   than that stacked flat, so the grid scrolls inside a fixed-height box
-   rather than pushing the page down; the header row stays put while it
-   does. */
+/* Every subject shows; only a narrow window scrolls it, sideways. */
 .spread-scroll {
-  max-height: 120px;
-  overflow-y: auto;
   overflow-x: auto;
   border: 1px solid var(--blo-cream-divider, #e0d9ca);
   border-radius: var(--blo-radius-panel, 8px);

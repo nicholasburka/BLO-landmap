@@ -637,3 +637,11 @@ shell's routes). Type-check, `build-only` and the bundle-leak gate clean;
 entry bundle 551.23 kB. Verified in Chrome at 1440: `/new`, a document
 entry's badge, `/layers/pct_Black`, `/account`, the Data tab's toolbar, and
 the h1 count on `/`, `/new`, `/login` and four library pages.
+
+## Note, 2026-12-28: what changed on the owner's review
+
+- Two page layouts, in `base.css` only: a 920px reading column and a full-width workspace (`.blo-page`, `.blo-page-reading`, `.blo-page-workspace`). No view sets its own width.
+- `/datasets`: search first, the subject grid behind "Browse by subject" (remembered per browser, and no longer scrolling inside a box), one line of topics. The first card moved from y = 742 to y = 431 at 1440×900. On a phone the filters are behind one "Filters" button; `/docs` does the same.
+- A set's heading is three lines and its tabs moved from y = 492 to y = 304 at 1440×900.
+- The current-set line shares the title's row on `/datasets` and dataset pages (`slim`).
+- A dataset's Overview opens on what it answers, then period, area, publisher, dates and source, then its measures. Its chips are one line of text, and "Ready as: …" is a sentence.

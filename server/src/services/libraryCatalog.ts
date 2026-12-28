@@ -28,7 +28,7 @@ import {
   workingSetManifest,
 } from './workingSetMeta.js'
 import { deriveShape, isShapedKind, shapeFromManifest, type ShapeId } from './shape.js'
-import { coverageFromManifest, coverageMatches, deriveCoverage, asCoverage, type Coverage } from './coverage.js'
+import { coverageFromManifest, coverageMatches, deriveCoverage, asCoverage, hasStatedCoverage, statedGround, type Coverage } from './coverage.js'
 import { datesFromManifest, deriveDates, type DataDates } from './dataDates.js'
 
 /**
@@ -474,6 +474,10 @@ async function applyShapeAndCoverage(entry: CatalogEntryRow, readFile?: ShapeFil
   const read = readFile ? readOncePerEntry(entry, readFile) : undefined
   const shape: ShapeId = await deriveShape(input, read)
   const coverage = await deriveCoverage(input, read)
+  // Read off the manifest's own words before the row replaces them: whether a
+  // person said this, and which places they named (`Coverage.derived`).
+  const stated = hasStatedCoverage(entry.meta)
+  const ground = statedGround(entry.meta)
   // P7-10: the third question of the same file read (P6-19's rule — a 20 MB
   // table must not cross the wire twice to answer two questions about it, and
   // three is the same argument). Only `covers` can need the file; the other
@@ -481,7 +485,10 @@ async function applyShapeAndCoverage(entry: CatalogEntryRow, readFile?: ShapeFil
   // `storedDates`, so this write is the year column and nothing else.
   const dates = await deriveDates(input, read)
   entry.meta = { ...entry.meta, shape }
-  if (coverage) entry.meta = { ...entry.meta, coverage }
+  if (coverage) {
+    const marked: Coverage = { ...coverage, ...(stated ? {} : { derived: true as const }), ...(ground ? { ground } : {}) }
+    entry.meta = { ...entry.meta, coverage: marked }
+  }
   else if (entry.meta.coverage !== undefined) {
     const { coverage: _unplaceable, ...rest } = entry.meta
     entry.meta = rest

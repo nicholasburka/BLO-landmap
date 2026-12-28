@@ -279,6 +279,21 @@ describe('runComposite', () => {
     expect(meta.derived.map((c: any) => c.id)).toEqual(['political-efficacy', 'second'])
   })
 
+  it('reads a layer’s own rule for an absent county, off the raw manifest', async () => {
+    const turnout = countyLayer('Local election turnout', 'turnout.csv', 'turnout_pct')
+    await write(
+      'library/datasets/turnout/meta.json',
+      JSON.stringify({ ...turnout, coverage: 'Tennessee', layer: { ...(turnout.layer as object), missing: { absent: 'zero' } } }),
+    )
+    const report = await runComposite(parsed('--apply'), dir, () => {})
+    // Tipton County, TN is in neither file and inside what the layer covers.
+    expect(report.values['47167']).toBe(0)
+    expect('38043' in report.values).toBe(false)
+    expect(report.scales.find(s => s.layer === 'internal-turnout')).toMatchObject({ min: 0 })
+    const { inputs } = (await setMeta()).derived[0].analysis
+    expect(inputs.find((i: any) => i.slug === 'turnout').keys).toContain('absent=zero:47')
+  })
+
   it('reads a public registry layer off public/datasets with no network', async () => {
     // The workbook's class and race indicators are registry layers, so the
     // local pass has to reach them too — from the checkout, which is where

@@ -314,8 +314,8 @@ function lastUsedLabel(token: ApiTokenSummary): string {
 </script>
 
 <template>
-  <div class="account-view">
-    <div v-if="internalUser" class="account-stack">
+  <div class="account-view blo-page">
+    <div v-if="internalUser" class="account-stack blo-page-reading">
       <div class="account-card">
         <h1>Account</h1>
         <dl>
@@ -540,18 +540,8 @@ function lastUsedLabel(token: ApiTokenSummary): string {
 </template>
 
 <style scoped>
-.account-view {
-  flex-grow: 1;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 12vh 20px 40px;
-  background-color: var(--blo-cream);
-}
 
 .account-stack {
-  width: 100%;
-  max-width: 520px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -844,10 +834,6 @@ function lastUsedLabel(token: ApiTokenSummary): string {
    the one thing you came for below the fold. Token and grant rows stack so
    the name, its meta and the Revoke button each get a full line. */
 @media (max-width: 640px) {
-  .account-view {
-    padding: 20px 12px 40px;
-  }
-
   /* The same guard every internal page carries; token and app names are
      user-supplied, so their content must not be able to widen the page. */
   .account-view,

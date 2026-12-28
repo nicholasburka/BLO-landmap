@@ -94,3 +94,12 @@ describe('useAddressSearch (DW-4)', () => {
     expect(search.fit.value).toEqual({ center: [0.5, 0.5], zoom: 9, duration: 800 })
   })
 })
+
+describe('an absent county in a layer that counts it as 0', () => {
+  it('answers 0 at the address, as the map does', () => {
+    state.data.countyContaminationCounts['22222'] = { total: 4 } as never
+    state.layers.contaminationChoropleth.value = true
+    const result = useAddressSearch(state).resolve([0.5, 0.5])
+    expect(result.values).toMatchObject([{ id: 'contamination', value: 0 }])
+  })
+})

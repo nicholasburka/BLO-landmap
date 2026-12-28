@@ -96,6 +96,8 @@ export interface ChatToolCall {
   status: ChatToolStatus
   /** One line, already written for a reader. */
   summary: string
+  /** The id of the thing the line names, when it names one: for the hover. */
+  ref?: string
   /** Writes: what would run / did run. Client tools: what to run here. */
   args?: Record<string, unknown>
   /** Writes: what running it returned. */
@@ -137,6 +139,49 @@ export interface ChatMessage {
    * every other role, and on an assistant message stored before P16-6.
    */
   served?: ChatServed
+}
+
+/** One tool line, and how many identical calls it stands for. */
+export interface ChatToolLine {
+  call: ChatToolCall
+  times: number
+}
+
+/** Calls worth one line: the same tool, saying the same thing, that ended the
+ *  same way. A running one is never folded: its clock is its own. */
+export function foldToolCalls(calls: readonly ChatToolCall[]): ChatToolLine[] {
+  const lines: ChatToolLine[] = []
+  const seen = new Map<string, ChatToolLine>()
+  for (const call of calls) {
+    const key = JSON.stringify([call.tool, call.status, call.summary, call.ref ?? ''])
+    const line = call.status === 'running' ? undefined : seen.get(key)
+    if (!line) {
+      const made = { call, times: 1 }
+      lines.push(made)
+      if (call.status !== 'running') seen.set(key, made)
+      continue
+    }
+    line.times += 1
+    line.call = { ...line.call, ...(joinResults(line.call.result, call.result) ?? {}) }
+  }
+  return lines
+}
+
+/** Two results of one query, as one table: the rows of both, each once. */
+function joinResults(
+  a: Record<string, unknown> | undefined,
+  b: Record<string, unknown> | undefined,
+): { result: Record<string, unknown> } | null {
+  if (!b) return null
+  if (!a) return { result: b }
+  if (JSON.stringify(a.columns) !== JSON.stringify(b.columns)) return null
+  const rowsOf = (r: Record<string, unknown>) => (Array.isArray(r.rows) ? (r.rows as unknown[]) : [])
+  const had = new Set(rowsOf(a).map(row => JSON.stringify(row)))
+  const added = rowsOf(b).filter(row => !had.has(JSON.stringify(row)))
+  const total = (r: Record<string, unknown>) => (typeof r.total === 'number' ? r.total : rowsOf(r).length)
+  return {
+    result: { ...a, rows: [...rowsOf(a), ...added], total: added.length ? total(a) + total(b) - (rowsOf(b).length - added.length) : total(a) },
+  }
 }
 
 // --- The stream's events (docs/CHAT.md §3) ---------------------------------

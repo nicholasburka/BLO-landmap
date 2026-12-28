@@ -2039,7 +2039,6 @@ function openRowHref(row: DatasetRow): string | null {
 }
 
 .dataset-header {
-  max-width: 1400px;
   width: 100%;
   min-width: 0;
   margin: 0 auto 12px;
@@ -2390,7 +2389,6 @@ function openRowHref(row: DatasetRow): string | null {
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  max-width: 1400px;
   width: 100%;
   min-width: 0;
   margin: 0 auto;

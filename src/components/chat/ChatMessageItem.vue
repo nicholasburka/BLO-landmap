@@ -16,6 +16,7 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
 import { renderMarkdown, referenceAttributes } from '@/lib/renderMarkdown'
 import { kindLabel } from '@/lib/kb'
+import { foldToolCalls } from '@/lib/libraryChat'
 import { provenanceLine } from '@/lib/modelNames'
 import ChatToolLine from './ChatToolLine.vue'
 import ChatResultTable from './ChatResultTable.vue'
@@ -48,7 +49,7 @@ const html = computed(() => (props.message.text ? renderMarkdown(props.message.t
  *  the worst of the three outcomes: the map moves and the transcript is
  *  silent about why. */
 const reads = computed(() =>
-  props.message.toolCalls.filter(call => call.kind === 'read' || call.kind === 'client'),
+  foldToolCalls(props.message.toolCalls.filter(call => call.kind === 'read' || call.kind === 'client')),
 )
 const writes = computed(() => props.message.toolCalls.filter(call => call.kind === 'write'))
 
@@ -147,8 +148,8 @@ const thinkingText = computed(() => (stillWorking.value ? 'Still working…' : '
 
     <!-- An answer -->
     <template v-else>
-      <template v-for="call in reads" :key="call.id">
-        <ChatToolLine :call="call" />
+      <template v-for="{ call, times } in reads" :key="call.id">
+        <ChatToolLine :call="call" :times="times" />
         <!-- P14-5: the rows behind the line, for the two tools whose value
              IS the rows. The server decides which carry one. -->
         <ChatResultTable v-if="call.result" :result="call.result" />

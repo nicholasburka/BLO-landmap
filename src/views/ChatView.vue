@@ -469,7 +469,7 @@ onBeforeUnmount(() => chat.stop())
      min-content, and with the map pane open at 1280px that was 1312px — the
      page scrolled sideways and the pane's edge was off screen (2026-11-27). */
   min-width: 0;
-  padding: 16px 16px 12px;
+  padding: 16px var(--blo-page-gutter) 12px;
   background: var(--blo-cream, #f7f4ee);
 }
 
@@ -481,8 +481,6 @@ onBeforeUnmount(() => chat.stop())
   min-height: 0;
   gap: 20px;
   width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
 }
 
 .chat-threads {
@@ -592,7 +590,7 @@ onBeforeUnmount(() => chat.stop())
 
 @media (max-width: 640px) {
   .chat-view {
-    padding: 12px 12px 8px;
+    padding: 12px var(--blo-page-gutter) 8px;
   }
 
   .chat-cols {

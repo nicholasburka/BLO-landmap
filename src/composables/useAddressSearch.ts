@@ -118,6 +118,9 @@ export function useAddressSearch(state: AddressSearchState): {
           equityData: state.data.equityData,
           transportationData: state.data.transportationData,
           internalLayerValues: state.layers.internalValues,
+          // The polygon the address fell in is a county the map draws, so a
+          // layer that counts an absent county as 0 answers 0 here too.
+          knownCounties: { value: new Set(counties.map(f => String(f.properties?.GEOID ?? ''))) },
         }
         // What this PANE holds there — every layer it currently has switched
         // on, same as the question a clicked county already answers.

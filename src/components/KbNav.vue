@@ -24,7 +24,7 @@
  * Pages · Map layers · Compare · Ideas), every item of which either lives here
  * now, became a filter inside a browser, or became a tool card on Analysis.
  */
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import KbNavIcon from '@/components/KbNavIcon.vue'
 import { placesCount, placesSet } from '@/lib/selections'
@@ -75,10 +75,52 @@ const badgeLabel = computed(() => {
 
 const resources = computed(() => itemsFor(RESOURCES))
 const functions = computed(() => itemsFor(FUNCTIONS))
+
+// A phone fits four of the seven. The strip scrolls, and says so: it fades on
+// the side there is more on, with an arrow there to press.
+const strip = ref<HTMLElement | null>(null)
+const more = ref({ left: false, right: false })
+
+function measure(): void {
+  const el = strip.value
+  if (!el) return
+  more.value = { left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 }
+}
+
+function scrollOn(side: 1 | -1): void {
+  strip.value?.scrollBy({ left: side * strip.value.clientWidth * 0.7, behavior: 'smooth' })
+}
+
+/** The section the reader is in is never the one out of sight. */
+async function showActive(): Promise<void> {
+  await nextTick()
+  const el = strip.value
+  const link = el?.querySelector<HTMLElement>('.kb-nav-link.active')
+  if (el && link && el.scrollWidth > el.clientWidth) {
+    el.scrollLeft = link.offsetLeft - el.offsetLeft - (el.clientWidth - link.offsetWidth) / 2
+  }
+  measure()
+}
+
+const sizes = new ResizeObserver(measure)
+onMounted(() => {
+  if (strip.value) sizes.observe(strip.value)
+  void showActive()
+})
+onBeforeUnmount(() => sizes.disconnect())
+watch(() => route.path, () => void showActive())
 </script>
 
 <template>
-  <nav class="kb-nav strip" aria-label="Library" data-testid="kb-nav">
+  <div class="kb-nav-box">
+  <nav
+    ref="strip"
+    class="kb-nav strip"
+    :class="{ 'kb-nav--left': more.left, 'kb-nav--right': more.right }"
+    aria-label="Library"
+    data-testid="kb-nav"
+    @scroll.passive="measure"
+  >
     <RouterLink v-for="item in resources" :key="item.to" :to="item.to" class="kb-nav-link" :class="{ active: item.active }" :aria-current="item.active ? 'page' : undefined">
       <KbNavIcon :name="item.icon" />{{ item.label }}
       <span v-if="item.badge" class="kb-nav-badge" data-testid="shortlist-badge" :aria-label="badgeLabel" :title="badgeLabel">
@@ -92,9 +134,22 @@ const functions = computed(() => itemsFor(FUNCTIONS))
       <KbNavIcon :name="item.icon" />{{ item.label }}
     </RouterLink>
   </nav>
+  <!-- For a thumb. The links themselves are all in the tab order, and focusing
+       one scrolls it into view, so a keyboard needs neither. -->
+  <button v-if="more.left" type="button" class="kb-nav-more kb-nav-more--left" tabindex="-1" aria-hidden="true" @click="scrollOn(-1)">‹</button>
+  <button v-if="more.right" type="button" class="kb-nav-more kb-nav-more--right" tabindex="-1" aria-hidden="true" data-testid="kb-nav-more" @click="scrollOn(1)">›</button>
+  </div>
 </template>
 
 <style scoped>
+.kb-nav-box {
+  position: relative;
+}
+
+.kb-nav-more {
+  display: none;
+}
+
 .kb-nav {
   display: flex;
   gap: 4px;
@@ -169,6 +224,44 @@ const functions = computed(() => itemsFor(FUNCTIONS))
     overflow-x: auto;
     gap: 2px;
     margin-bottom: 12px;
+    --fade-left: 0px;
+    --fade-right: 0px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+  }
+
+  .kb-nav--left {
+    --fade-left: 64px;
+  }
+
+  .kb-nav--right {
+    --fade-right: 64px;
+  }
+
+  .kb-nav-more {
+    position: absolute;
+    top: 0;
+    bottom: 1px;
+    display: flex;
+    align-items: center;
+    width: 32px;
+    padding: 0;
+    font: inherit;
+    font-size: 24px;
+    line-height: 1;
+    color: var(--blo-green-deep, #1f7a2e);
+    background: none;
+    border: 0;
+  }
+
+  .kb-nav-more--left {
+    left: -6px;
+    justify-content: flex-start;
+  }
+
+  .kb-nav-more--right {
+    right: -6px;
+    justify-content: flex-end;
   }
 
   /* Seven items scroll where three fitted; the divider keeps its own margins

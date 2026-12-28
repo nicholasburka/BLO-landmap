@@ -28,6 +28,8 @@ import {
   STREAM_CUT_TEXT,
   type ChatEvent,
   type ChatMessage,
+  foldToolCalls,
+  type ChatToolCall,
 } from '@/lib/libraryChat'
 
 const mockedFetch = vi.mocked(internalFetch)
@@ -556,5 +558,32 @@ describe('openTargetFor and a restored reference (P16-26)', () => {
 
   it('still offers nothing for a restored reference to an ordinary page', () => {
     expect(openTargetFor({ ...base, text: 'See the [Water sources brief](/wiki/water-sources-brief).' })).toBeNull()
+  })
+})
+
+describe('foldToolCalls', () => {
+  const call = (over: Partial<ChatToolCall> = {}): ChatToolCall => ({
+    id: 'a', tool: 'query_dataset', kind: 'read', status: 'done', summary: 'Queried the “Sites” table · 1 row', ref: 'sites',
+    result: { columns: ['county', 'sites'], rows: [{ county: 'Kidder', sites: 0 }], total: 1 }, ...over,
+  })
+
+  it('makes one line of two that say the same thing, with the rows of both', () => {
+    const lines = foldToolCalls([
+      call(),
+      call({ id: 'b', result: { columns: ['county', 'sites'], rows: [{ county: 'Shelby', sites: 56 }], total: 1 } }),
+    ])
+    expect(lines).toHaveLength(1)
+    expect(lines[0].times).toBe(2)
+    expect(lines[0].call.result).toMatchObject({ rows: [{ county: 'Kidder', sites: 0 }, { county: 'Shelby', sites: 56 }], total: 2 })
+  })
+
+  it('does not count the same rows twice', () => {
+    expect(foldToolCalls([call(), call({ id: 'b' })])[0].call.result).toMatchObject({ rows: [{ county: 'Kidder', sites: 0 }], total: 1 })
+  })
+
+  it('keeps apart lines that differ in what they say, how they ended, or are still running', () => {
+    expect(foldToolCalls([call(), call({ id: 'b', summary: 'Queried the “Sites” table · 5 rows' })])).toHaveLength(2)
+    expect(foldToolCalls([call(), call({ id: 'b', status: 'failed' })])).toHaveLength(2)
+    expect(foldToolCalls([call({ status: 'running' }), call({ id: 'b', status: 'running' })])).toHaveLength(2)
   })
 })

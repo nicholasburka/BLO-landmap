@@ -45,6 +45,8 @@ export interface ChatToolCall {
   status: 'done' | 'failed' | 'proposed' | 'confirmed'
   /** One line for the reader: "Searched the library for … · 6 results". */
   summary: string
+  /** The id behind the name in `summary` (`toolLineNames.ts`), for the hover. */
+  ref?: string
   /**
    * Writes and client tools: what would run, and what the browser runs.
    * Reads carry none — a read's arguments are the model's business and its

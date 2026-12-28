@@ -302,9 +302,7 @@ meta = {
         "description": (
             "New housing units authorized by building permits in 2024, per 1,000 county residents — how much "
             "housing actually gets built, not a score of how permissive local regulation is. A revealed-"
-            "outcome measure: demand, land and capital all drive it as much as the rules do. Counties with no "
-            "row in the source file are blank (no reportable permits or no tracked permit office), never "
-            "zero."
+            "outcome measure: demand, land and capital all drive it as much as the rules do."
         ),
         "source": "US Census Bureau Building Permits Survey, county annual 2024",
         "year": 2024,
@@ -352,6 +350,18 @@ meta = {
         "keyColumn": "GEOID",
     },
 }
+# What a gap means. Evidence: the docstring's "County coverage is NOT
+# universal". A county with no row either issued nothing or has no permit office
+# the survey tracks, and the file cannot say which; a row of zeros is a reported
+# zero. Not on units_change_pct, which is also blank wherever 2023 was 0.
+for block in [meta["layer"], *meta["measures"]]:
+    if block["valueKey"] != "units_change_pct":
+        block["missing"] = {
+            "zero": "value",
+            "absent": "no_data",
+            "note": "A county with no number did not report: it issued no permits, or the survey tracks no permit office there.",
+        }
+
 with open(os.path.join(DEST, "meta.json"), "w") as fh:
     json.dump(meta, fh, indent=2, ensure_ascii=False)
     fh.write("\n")

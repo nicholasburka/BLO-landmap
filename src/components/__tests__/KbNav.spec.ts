@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import KbNav from '../KbNav.vue'
 import { shortlist } from '@/lib/compare'
@@ -224,5 +224,26 @@ describe('the strip cannot widen the page it sits on (P6-30)', () => {
 
   it('keeps the six items from shrinking into each other while it scrolls', () => {
     expect(ruleFor(phone(), '.strip > *')).toContain('flex: 0 0 auto')
+  })
+})
+
+describe('the strip says there is more of it (2026-12-28)', () => {
+  it('shows an arrow while something is past its edge, and scrolls on a press', async () => {
+    const scrollBy = vi.fn()
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(620)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(350)
+    HTMLElement.prototype.scrollBy = scrollBy as never
+    const w = await mountNav('/kb')
+    await flushPromises()
+    expect(w.get('[data-testid="kb-nav"]').classes()).toContain('kb-nav--right')
+    await w.get('[data-testid="kb-nav-more"]').trigger('click')
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: expect.closeTo(245) }))
+    vi.restoreAllMocks()
+  })
+
+  it('shows none when all seven fit', async () => {
+    const w = await mountNav('/kb')
+    await flushPromises()
+    expect(w.find('.kb-nav-more').exists()).toBe(false)
   })
 })

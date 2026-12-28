@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 /**
  * P5-18: internal layer manifest — pure validation + projection. The
@@ -1288,6 +1288,23 @@ describe('roll-ups, end to end through a reindex', () => {
     })
   })
 
+  it('declares no rule on a roll-up: its zeros are written out, and a county it leaves out is unknown', async () => {
+    const rollups = (await listInternalLayers()).filter(l => l.origin === 'rollup')
+    expect(rollups.length).toBeGreaterThan(0)
+    for (const rollup of rollups) expect(rollup.missing).toBeUndefined()
+    // Every kind: an explicit 0 where the coverage is national and nothing is there.
+    for (const kind of ['count', 'per_10k', 'sum_BEDS']) {
+      const read = (await readInternalLayerValues(`clinics-national~${kind}`)) as any
+      expect(read.values['41005'], kind).toBe(0)
+      expect(read.missing, kind).toBeUndefined()
+    }
+    // And why "absent means 0" would be false: Tipton has a clinic, and is
+    // left out of the rate (no population) and of the beds (none recorded).
+    for (const kind of ['per_10k', 'sum_BEDS']) {
+      expect(((await readInternalLayerValues(`clinics-national~${kind}`)) as any).values, kind).not.toHaveProperty('47167')
+    }
+  })
+
   it('reads ~count off the cache, 0 inside the coverage and blank outside it', async () => {
     const national = await readInternalLayerValues('clinics-national~count')
     expect(national).toMatchObject({
@@ -1557,5 +1574,92 @@ describe('boundsOf', () => {
     expect(boundsOf([[-90.31, 35.35], [-89.6, 34.99]])).toEqual([-90.31, 34.99, -89.6, 35.35])
     expect(boundsOf([[-157.8, 21.3], [-155.5, 19.6]])).toEqual([-157.8, 19.6, -155.5, 21.3])
     expect(boundsOf([])).toBeNull()
+  })
+})
+
+describe('a layer says what its blanks and zeros mean (`missing`)', () => {
+  let fake: InstanceType<typeof FakeS3>
+  let dataDir: string
+  const layer = (extra: Record<string, unknown> = {}) => ({
+    geometry: 'county', name: 'Sites', description: '', source: 'Fixture', year: 2026,
+    file: 'd.csv', geoKey: 'GEOID', valueKey: 'sites', dataType: 'count', ...extra,
+  })
+  const CSV = 'GEOID,sites,wage\n47157,3,900\n47167,1,0\n28033,2,700\n'
+
+  async function publish(meta: Record<string, unknown>, csv = CSV): Promise<void> {
+    fake.seed('library/datasets/d/d.csv', csv)
+    fake.seed('library/datasets/d/meta.json', JSON.stringify({ title: 'D', status: 'published', category: 'health', tags: [], ...meta }))
+    await reindexCatalog()
+  }
+  const entryOf = async (id: string) => (await listInternalLayers()).find(l => l.id === id)!
+
+  beforeEach(async () => {
+    clearTabularCache()
+    const { Pool } = newDb({ noAstCoverageCheck: true }).adapters.createPg()
+    expect(await initLibraryDb(new Pool() as never)).toBe(true)
+    fake = new FakeS3()
+    dataDir = mkdtempSync(join(tmpdir(), 'blo-missing-'))
+    await initLibraryBucket({ client: fake as never, bucket: 'test-bucket', dataDir })
+  })
+  afterEach(async () => {
+    await closeLibraryBucket()
+    await closeLibraryDb()
+    rmSync(dataDir, { recursive: true, force: true })
+  })
+
+  it('carries the rule on the entry and on the payload', async () => {
+    const rule = { absent: 'zero', note: 'No row means no site.' }
+    await publish({ coverage: { scope: 'national' }, layer: layer({ missing: rule }) })
+    expect((await entryOf('internal-d')).missing).toEqual(rule)
+    const read = (await readInternalLayerValues('d')) as any
+    expect(read.missing).toEqual(rule)
+    // The values stay the file's own; the scale is the reading's.
+    expect(read.values).toEqual({ '47157': 3, '47167': 1, '28033': 2 })
+    expect(read.range).toEqual({ min: 0, max: 3 })
+  })
+
+  it('never hands a measure its dataset’s rule: each says its own, or reads plainly', async () => {
+    await publish({
+      coverage: { scope: 'national' },
+      layer: layer({ missing: { absent: 'zero' } }),
+      measures: [{ valueKey: 'wage', missing: { zero: 'not_reported' } }],
+    })
+    expect((await entryOf('internal-d~wage')).missing).toEqual({ zero: 'not_reported' })
+    const wage = (await readInternalLayerValues('d~wage')) as any
+    expect(wage.missing).toEqual({ zero: 'not_reported' })
+    expect(wage.range).toEqual({ min: 700, max: 900 })
+
+    await publish({ coverage: { scope: 'national' }, layer: layer({ missing: { absent: 'zero' } }), measures: [{ valueKey: 'wage' }] })
+    expect((await entryOf('internal-d~wage')).missing).toBeUndefined()
+    expect(((await readInternalLayerValues('d~wage')) as any).range).toEqual({ min: 0, max: 900 })
+  })
+
+  it('resolves how far "absent means 0" reaches from the coverage the manifest states', async () => {
+    await publish({ coverage: { states: ['TN', 'MS'] }, layer: layer({ missing: { absent: 'zero' } }) })
+    expect((await entryOf('internal-d')).missing).toEqual({ absent: 'zero', within: ['28', '47'] })
+  })
+
+  it('does not guess that reach from the rows, and says the coverage is unstated', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await publish({ layer: layer({ missing: { absent: 'zero' } }) })
+    expect((await entryOf('internal-d')).missing).toEqual({ absent: 'zero' })
+    expect(warn.mock.calls.flat().join('\n')).toContain('states no coverage')
+    warn.mockRestore()
+  })
+
+  it('drops a malformed rule with a warning and keeps the layer', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const slug = 'bad-rule'
+    fake.seed(`library/datasets/${slug}/d.csv`, CSV)
+    fake.seed(`library/datasets/${slug}/meta.json`, JSON.stringify({
+      title: 'Bad', status: 'published', layer: layer({ missing: { absent: 'nothing' } }), measures: [{ valueKey: 'wage', missing: { zero: 'not_reported' } }],
+    }))
+    await reindexCatalog()
+    expect(await entryOf('internal-bad-rule')).toMatchObject({ name: 'Sites' })
+    expect((await entryOf('internal-bad-rule')).missing).toBeUndefined()
+    // The measure's own rule is a separate statement and survives.
+    expect((await entryOf('internal-bad-rule~wage')).missing).toEqual({ zero: 'not_reported' })
+    expect(warn.mock.calls.flat().join('\n')).toContain('missing.absent must be no_data or zero')
+    warn.mockRestore()
   })
 })

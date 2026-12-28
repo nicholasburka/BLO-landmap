@@ -526,7 +526,7 @@ describe('the filtered subset reaching the map (query.only, P6-10)', () => {
     // The blank GEOID is not a county, so the map says nothing about it.
     expect(paneOnly(w)).toEqual(['47157', '28033'])
     expect(w.get('[data-testid="set-map-pane-note"]').text()).toBe('2 counties from 3 rows')
-    expect(w.findComponent(MapPane).props('fit')).toEqual({ geoIds: ['47157', '28033'] })
+    expect(w.findComponent(MapPane).props('fit')).toMatchObject({ geoIds: ['47157', '28033'] })
   })
 
   it('shows THAT subset when a filter is applied in the data interface first', async () => {
@@ -745,9 +745,7 @@ describe('a derived column whose inputs have moved', () => {
     // The derived list lives inside the map pane. A caveat only the map shows
     // is not a caveat, so the count sits in the header, outside both panes.
     const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=datasets&open=memphis-sites')
-    const line = w.get('[data-testid="workspace-unsound"]').text()
-    expect(line).toContain('1 calculated column is out of date')
-    expect(line).toContain('Miles to nearest transmission line')
+    expect(w.get('[data-testid="workspace-unsound"]').text()).toBe('1 calculated column needs a look')
     // And the table still carries the numbers.
     expect(w.findAll('[data-testid="context-cell"]').map(td => td.text())).toEqual(['1.4 mi', '6.2 mi', '—'])
   })
@@ -802,7 +800,26 @@ describe('a derived column whose inputs have moved', () => {
     await settleMap()
     expect(w.get('[data-testid="derived-stale"]').text()).toBe('Unchecked')
     expect(w.find('[data-testid="derived-rerun"]').exists()).toBe(false)
-    expect(w.get('[data-testid="workspace-unsound"]').text()).toContain('cannot be checked')
+    expect(w.get('[data-testid="workspace-unsound"]').text()).toBe('1 calculated column needs a look')
+  })
+
+  it('names the column above the table it is in, says what that means, and can settle it', async () => {
+    mockedColumns.mockResolvedValue(
+      columnsBody({ columns: [{ ...COLUMN, freshness: 'unknown', staleNote: 'cannot be checked', rerun: null }] }),
+    )
+    const w = await mountAt(mapView())
+    await w.get('[data-testid="workspace-unsound"]').trigger('click')
+    await flushPromises()
+    // The pointer in the header leads to the table.
+    expect(router.currentRoute.value.query.tab).toBe('counties')
+    const notice = w.get('[data-testid="column-notice"]')
+    expect(notice.text()).toContain('Miles to nearest transmission line cannot be checked.')
+    expect(notice.text()).toContain('can’t tell if that data has changed since')
+    // Nothing on record to run again, so it is not offered.
+    expect(notice.find('[data-testid="column-notice-rerun"]').exists()).toBe(false)
+    // Removing asks first.
+    await notice.get('[data-testid="column-notice-remove"]').trigger('click')
+    expect(notice.find('[data-testid="column-notice-remove-confirm"]').exists()).toBe(true)
   })
 
   it('says the numbers are saved on the set', async () => {
@@ -1733,6 +1750,28 @@ describe('the Counties tab (P11-5)', () => {
     await flushPromises()
     const key = w.find('[data-testid="counties-key"]')
     if (key.exists()) expect(key.text()).toContain('measured-but-missing')
+  })
+
+  it('asks for the outlines only when a layer counts an absent county as 0, and then shows the 0', async () => {
+    const plain = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    expect(network.urls).not.toContain(DATASETS.counties)
+    plain.unmount()
+
+    // Opened straight on this tab there is no map to have loaded them, and
+    // the saved index had scored Fulton's 0 where this table said nothing.
+    network = stubCountyDataFetch({
+      'http://localhost:3001/api/layers/internal/sites': {
+        id: 'internal-sites', slug: 'sites', geometry: 'county', values: { '47157': 3 }, count: 1, range: { min: 0, max: 3 },
+      },
+    })
+    mockedManifest.mockResolvedValue([{ ...manifestEntry(), missing: { absent: 'zero' } }])
+    clearInternalLayerCache()
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    expect(network.urls).toContain(DATASETS.counties)
+    const fulton = w.findAll('[data-testid="county-row"]').find(row => /Fulton|13121/.test(row.text()))
+    expect(fulton?.text()).toMatch(/(?:13121|GA|Georgia)\s*0$/)
   })
 
   /**

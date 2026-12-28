@@ -32,6 +32,7 @@ import { renderWikiMarkdown } from '@/lib/renderMarkdown'
 import { hydrateEmbeds } from '@/lib/wikiEmbeds'
 import { askLibrary, askErrorMessage, recentQuestions, type RecentQuestion } from '@/lib/ask'
 import EmbedPicker from './EmbedPicker.vue'
+import { shortcut } from '@/lib/shortcut'
 
 const props = defineProps<{
   /** The markdown being edited. */
@@ -312,11 +313,11 @@ onBeforeUnmount(() => {
            strip instead of wrapping into three rows of 24 px targets. -->
       <div class="tool-group strip" data-testid="tb-format-group">
         <button type="button" class="tool" data-testid="tb-heading" title="Heading (H2 / H3)" @mousedown="keepSelection" @click="heading">Heading</button>
-        <button type="button" class="tool" data-testid="tb-bold" aria-label="Bold" title="Bold (⌘B)" @mousedown="keepSelection" @click="bold"><strong>B</strong></button>
-        <button type="button" class="tool" data-testid="tb-italic" aria-label="Italic" title="Italic (⌘I)" @mousedown="keepSelection" @click="italic"><em>I</em></button>
+        <button type="button" class="tool" data-testid="tb-bold" aria-label="Bold" :title="`Bold (${shortcut('B')})`" @mousedown="keepSelection" @click="bold"><strong>B</strong></button>
+        <button type="button" class="tool" data-testid="tb-italic" aria-label="Italic" :title="`Italic (${shortcut('I')})`" @mousedown="keepSelection" @click="italic"><em>I</em></button>
         <button type="button" class="tool" data-testid="tb-bullet" aria-label="Bulleted list" title="Bulleted list" @mousedown="keepSelection" @click="bulletList">• List</button>
         <button type="button" class="tool" data-testid="tb-number" aria-label="Numbered list" title="Numbered list" @mousedown="keepSelection" @click="numberList">1. List</button>
-        <button type="button" class="tool" data-testid="tb-link" title="Link (⌘K)" @mousedown="keepSelection" @click="openLink">Link</button>
+        <button type="button" class="tool" data-testid="tb-link" :title="`Link (${shortcut('K')})`" @mousedown="keepSelection" @click="openLink">Link</button>
         <button type="button" class="tool" data-testid="tb-table" title="Insert a table" @mousedown="keepSelection" @click="table">Table</button>
         <button type="button" class="tool" data-testid="tb-embed" title="Embed something from the library" @mousedown="keepSelection" @click="openEmbed">Embed</button>
         <button type="button" class="tool" data-testid="tb-cite" title="Quote a recent answer" @mousedown="keepSelection" @click="openCite">Insert citation</button>

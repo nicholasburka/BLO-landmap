@@ -122,8 +122,8 @@ function added(): void {
 </script>
 
 <template>
-  <div class="new-view">
-    <div class="panel">
+  <div class="new-view blo-page">
+    <div class="panel blo-page-reading">
 
       <div class="chooser" role="tablist" aria-label="What are you adding?" data-testid="new-chooser">
         <button
@@ -209,14 +209,6 @@ function added(): void {
 </template>
 
 <style scoped>
-.new-view {
-  padding: 16px;
-}
-
-.panel {
-  max-width: 820px;
-  margin: 0 auto;
-}
 
 /* --- The chooser ---------------------------------------------------------
    One pill, two halves, one click between them. */
@@ -323,10 +315,6 @@ function added(): void {
 /* P5-60: the chooser becomes two full-width 44 px targets, and nothing in the
    zone is below the 14 px floor. */
 @media (max-width: 640px) {
-  .new-view {
-    padding: 10px;
-  }
-
   .chooser {
     width: 100%;
   }

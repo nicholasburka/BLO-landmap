@@ -33,7 +33,7 @@ import {
   WORKING_SET_DATASETS_MAX,
   WORKING_SET_KIND,
   WORKING_SET_LAYERS_MAX,
-  WORKING_SET_PURPOSE_MAX,
+  clipPurpose,
   draftKey,
   draftOwnerPrefix,
   draftPrefix,
@@ -480,7 +480,7 @@ export async function createWorkingSet(input: WorkingSetInput): Promise<WorkingS
   for (let n = 2; await slugTaken(slug); n++) slug = `${base}-${n}`
 
   const sites = input.sites ? input.sites.trim() : null
-  const whatItAnswers = (input.whatItAnswers ?? '').trim().slice(0, WORKING_SET_PURPOSE_MAX)
+  const whatItAnswers = clipPurpose(input.whatItAnswers ?? '')
   const shareKey = status === 'draft' ? mintShareKey() : undefined
   const datasets = withAnchor(members(input.datasets, WORKING_SET_DATASETS_MAX), sites)
   // DP-A1: the caller's own layer list wins whenever there IS one. Passing
@@ -491,7 +491,7 @@ export async function createWorkingSet(input: WorkingSetInput): Promise<WorkingS
   const adoptedLayers = input.layers === undefined ? await adoptableLayers(datasets) : []
   const doc: WorkingSetDoc = {
     title: name,
-    purpose: (input.purpose ?? '').trim().slice(0, WORKING_SET_PURPOSE_MAX),
+    purpose: clipPurpose(input.purpose ?? ''),
     status,
     ...(whatItAnswers ? { whatItAnswers } : {}),
     ...(shareKey ? { shareKey } : {}),
@@ -643,10 +643,10 @@ export async function updateWorkingSet(
   const doc: WorkingSetDoc = {
     ...existing,
     ...(name ? { title: name } : {}),
-    ...(updates.purpose === undefined ? {} : { purpose: updates.purpose.trim().slice(0, WORKING_SET_PURPOSE_MAX) }),
+    ...(updates.purpose === undefined ? {} : { purpose: clipPurpose(updates.purpose) }),
     ...(updates.whatItAnswers === undefined
       ? {}
-      : { whatItAnswers: updates.whatItAnswers.trim().slice(0, WORKING_SET_PURPOSE_MAX) }),
+      : { whatItAnswers: clipPurpose(updates.whatItAnswers) }),
     datasets,
     layers,
     sites,
@@ -896,8 +896,8 @@ export async function publishWorkingSet(
   if (set.status !== 'draft') return { error: 'not-draft' }
   if (!mayManage(set, input.actor)) return { error: 'forbidden' }
 
-  const purpose = (input.purpose ?? set.purpose ?? '').trim().slice(0, WORKING_SET_PURPOSE_MAX)
-  const whatItAnswers = (input.whatItAnswers ?? set.whatItAnswers ?? '').trim().slice(0, WORKING_SET_PURPOSE_MAX)
+  const purpose = clipPurpose(input.purpose ?? set.purpose ?? '')
+  const whatItAnswers = clipPurpose(input.whatItAnswers ?? set.whatItAnswers ?? '')
   if (!purpose) return { error: 'no-purpose' }
   if (!whatItAnswers) return { error: 'no-what-it-answers' }
 

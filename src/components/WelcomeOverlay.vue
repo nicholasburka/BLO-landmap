@@ -343,6 +343,14 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
+/* The last door runs under the foot of the sheet: it fades, so it reads as
+   more to scroll to. The padding lets the end of the list clear the fade. */
+.welcome--sheet .welcome-doors {
+  padding-bottom: 24px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
 .welcome--sheet {
   width: 100%;
   max-width: none;

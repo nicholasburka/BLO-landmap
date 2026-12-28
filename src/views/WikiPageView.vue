@@ -201,8 +201,8 @@ function onContentClick(event: MouseEvent): void {
 </script>
 
 <template>
-  <div class="wiki-page-view">
-    <div class="wiki-page-panel" :class="{ editing }">
+  <div class="wiki-page-view blo-page">
+    <div class="wiki-page-panel" :class="editing ? 'blo-page-workspace' : 'blo-page-reading'">
       <RouterLink to="/docs?kind=wiki" class="back-link">← Pages</RouterLink>
 
       <p v-if="loading" class="state-note">Loading page…</p>
@@ -261,24 +261,6 @@ function onContentClick(event: MouseEvent): void {
 </template>
 
 <style scoped>
-.wiki-page-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-}
-
-.wiki-page-panel {
-  width: 100%;
-  max-width: 720px;
-}
-
-/* Side-by-side editing needs the room reading does not. */
-.wiki-page-panel.editing {
-  max-width: 1200px;
-}
-
 .back-link {
   display: inline-block;
   margin-bottom: 16px;
@@ -302,7 +284,7 @@ function onContentClick(event: MouseEvent): void {
 .title-row h1 {
   margin: 0;
   font-family: var(--blo-font-display);
-  font-size: 1.6rem;
+  font-size: 1.7rem;
   font-weight: 500;
   color: var(--blo-ink);
 }
@@ -391,18 +373,7 @@ function onContentClick(event: MouseEvent): void {
 
 /* P5-60: the page header wraps, and every editor control gets a real target. */
 @media (max-width: 640px) {
-  .wiki-page-view {
-    padding: 20px 12px 40px;
-  }
-
-  /* Editing widens this panel to 1200 px on a desktop, and `.wiki-page-view` is
-     a flex item of <main> whose default `min-width: auto` is the min-content
-     width of everything below it — including the editor's toolbar strip, which
-     does not wrap. Without these the page grew to fit the strip instead of the
-     strip scrolling inside the page. */
-  .wiki-page-view,
-  .wiki-page-panel,
-  .wiki-page-panel.editing,
+  /* The editor's toolbar does not wrap: it scrolls inside the page. */
   .editor {
     width: 100%;
     min-width: 0;
@@ -466,6 +437,11 @@ function onContentClick(event: MouseEvent): void {
   line-height: 1.6;
   color: var(--blo-ink);
   overflow-wrap: anywhere;
+}
+
+/* Text keeps a readable line; a table, a map or an embed takes the card. */
+.wiki-content > :is(p, ul, ol, blockquote) {
+  max-width: 78ch;
 }
 
 .wiki-content h1 {

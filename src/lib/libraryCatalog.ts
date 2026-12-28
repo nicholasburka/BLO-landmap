@@ -62,31 +62,39 @@ export interface Readiness {
   notes: string[]
 }
 
-/** What each verdict is called on screen. */
+/** What each verdict is called on screen, as a sentence. */
 export const READINESS_AS_LABELS: Record<Readiness['as'], string> = {
-  dataset: 'a table in our archive',
-  source: 'an external source',
-  collection: 'a document collection',
-  document: 'a document',
-  page: 'a web page',
-  link: 'a link',
+  dataset: 'A table in our archive.',
+  source: 'An external source, looked up when asked.',
+  collection: 'A collection of documents.',
+  document: 'A document.',
+  page: 'A web page.',
+  link: 'A link.',
 }
 
+/** Whether a place report looks at it. '' for "never", which is the ordinary
+ *  case for most of the library and nothing a reader can act on. */
 export const PLACE_REPORT_LABELS: Record<Readiness['placeReport'], string> = {
-  runs: 'runs',
-  'by-hand': 'by hand',
-  never: 'never',
-  candidate: 'could run if added as an external source',
+  runs: 'Place reports include it.',
+  'by-hand': 'A place report cannot look it up by itself.',
+  never: '',
+  candidate: 'Place reports could include it if it were added as an external source.',
 }
 
-/** The one line under an entry's title: what it is ready as, whether a place
- *  report can run on it, then the server's short reasons. */
+/** About how the server read the files, which is no help in using them. */
+const OPERATIONAL_NOTE = /^(text extracted from|served over http)/
+
+/** One line on what an entry is and what can use it, in sentences. */
 export function readinessLine(readiness: Readiness): string {
   return [
-    `Ready as: ${READINESS_AS_LABELS[readiness.as]}`,
-    `Place report: ${PLACE_REPORT_LABELS[readiness.placeReport]}`,
-    ...readiness.notes,
-  ].join(' · ')
+    READINESS_AS_LABELS[readiness.as],
+    PLACE_REPORT_LABELS[readiness.placeReport],
+    ...readiness.notes
+      .filter(note => note && !OPERATIONAL_NOTE.test(note))
+      .map(note => `${note.charAt(0).toUpperCase()}${note.slice(1).replace(/\.$/, '')}.`),
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 
 export interface CatalogEntry {

@@ -1,4 +1,4 @@
-import { COVERAGE_SCOPE_IDS, coverageScopeLabel, isCoverageScope, stateCodeFor, stateCodeForFips, stateNameForCode, US_STATES } from './taxonomy.js'
+import { COVERAGE_SCOPE_IDS, coverageScopeLabel, isCoverageScope, stateCodeFor, stateCodeForFips, stateFipsFor, stateNameForCode, US_STATES } from './taxonomy.js'
 import { isShapedKind } from './shape.js'
 
 /**
@@ -65,6 +65,16 @@ export interface Coverage {
    * is visible instead of silently flattened.
    */
   note?: string
+  /**
+   * On a catalog row only: this coverage was worked out from the entry's rows,
+   * and nobody stated it. The difference matters to one reader. "A county not
+   * in the file is 0" cannot be scoped by which counties the file has.
+   */
+  derived?: true
+  /** On a catalog row only: the places the manifest named, as GEOID prefixes
+   *  (`statedGround`). Kept because a list of 45 states or more reads as
+   *  `national` above, and the five it leaves out are the point of it. */
+  ground?: string[]
 }
 
 export const NATIONAL: Coverage = { scope: 'national', states: [], label: 'National' }
@@ -277,6 +287,60 @@ function fromList(text: string, scopeHint?: CoverageScopeId): Coverage | null {
   const codes = items.map(item => stateCodeFor(item))
   if (codes.some(code => !code)) return null
   return coverageFor(codes, [], scopeHint)
+}
+
+/**
+ * The places a manifest's OWN words limit a dataset to, as GEOID prefixes: a
+ * 2-digit state or a 5-digit county.
+ *
+ *  - `null`: nothing narrower than the country is stated. National, unstated,
+ *    or only derived from the rows (which counties happen to have rows says
+ *    nothing about which ones were looked at).
+ *  - `[]`: narrower, and it names no place ("Local area"). No county can be
+ *    shown to be inside it.
+ *
+ * Written `coverage: "TN, MS"`, or `coverage: { states: ["TN", "MS"] }`, or
+ * with `counties` for exact ones. `{ scope: "national", states: [...] }` is how
+ * a national program that skips a territory says so.
+ */
+export function statedGround(meta: Record<string, unknown>): string[] | null {
+  const own = groundOf(meta.coverage)
+  if (own !== undefined) return own
+  const source = sourceBlock(meta)
+  return source ? groundOf(source.coverage) ?? null : null
+}
+
+/** Did the manifest say how much ground this covers, in words of its own? A
+ *  coverage worked out from the rows, or from the publisher's name, is not
+ *  that. */
+export function hasStatedCoverage(meta: Record<string, unknown>): boolean {
+  return groundOf(meta.coverage) !== undefined || groundOf(sourceBlock(meta)?.coverage) !== undefined
+}
+
+/** One written coverage as prefixes; undefined when it says nothing at all. */
+function groundOf(raw: unknown): string[] | null | undefined {
+  if (typeof raw === 'string') {
+    const parsed = parseCoverage(raw)
+    if (!parsed) return undefined
+    // Read off the list itself where there is one: 45 states or more have
+    // become `national` by here, and more than a dozen counties their states.
+    const items = raw.slice(raw.indexOf(':') + 1).split(/\s*(?:,|;|\/|\band\b|\+)\s*/i).map(item => item.trim())
+    if (items.every(item => /^\d{5}$/.test(item))) return groundOf({ counties: items })
+    const listed = items.map(item => stateFipsFor(item)).filter(Boolean)
+    if (parsed.scope === 'national') return listed.length ? groundOf({ states: listed }) : null
+    return groundOf(parsed)
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const coverage = raw as Record<string, unknown>
+  if (coverage.derived === true) return undefined
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : [])
+  if (Array.isArray(coverage.ground)) return strings(coverage.ground)
+  const counties = strings(coverage.counties).filter(c => /^\d{4,5}$/.test(c)).map(c => c.padStart(5, '0'))
+  if (counties.length) return [...new Set(counties)].sort()
+  const states = [...new Set(strings(coverage.states).map(s => stateFipsFor(s)).filter(Boolean))].sort()
+  if (states.length) return states
+  if (!isCoverageScope(coverage.scope as string)) return undefined
+  return coverage.scope === 'national' ? null : []
 }
 
 const warnedCoverage = new Set<string>()

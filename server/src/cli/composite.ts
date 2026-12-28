@@ -25,8 +25,9 @@
 import { readFile, writeFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseTabular, type ParsedDataset } from '../services/libraryTabular.js'
-import { INTERNAL_LAYER_ID_PREFIX, countyValuesOf, parseLayerBlock } from '../services/internalLayers.js'
-import { fingerprintOf, layerKeysOf, type AnalysisInput } from '../services/analysisInputs.js'
+import { INTERNAL_LAYER_ID_PREFIX, countyValuesOf, missingRuleOf, parseLayerBlock } from '../services/internalLayers.js'
+import { fingerprintOf, inputKeysOf, type AnalysisInput } from '../services/analysisInputs.js'
+import { readCountyValues } from '../services/missingValues.js'
 import {
   isPublicLayerId,
   publicLayerKeys,
@@ -209,13 +210,14 @@ async function resolveTerm(localDir: string, term: CompositeTerm): Promise<Compo
   return {
     ...term,
     name: typeof entry.meta.title === 'string' && entry.meta.title ? entry.meta.title : slug,
-    values: countyValuesOf(table.parsed, block),
+    // The same reading the request tier and the live map apply.
+    values: readCountyValues(countyValuesOf(table.parsed, block), missingRuleOf(entry.meta, slug)),
     input: {
       slug,
       role: 'term',
       file: table.file,
       bytes: table.bytes,
-      keys: layerKeysOf(entry.meta),
+      keys: inputKeysOf(entry.meta, { slug, role: 'term' }),
       content: table.content,
       at: '',
     },

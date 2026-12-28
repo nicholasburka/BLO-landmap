@@ -1,6 +1,8 @@
 # What a blank and a zero mean, per layer
 
-Status: **public layers built 2026-12-27; held datasets not yet.** Nick,
+Status: **public layers built 2026-12-27; held datasets built 2026-12-28**
+(the datasets already in the bucket carry no rule until their scripts are
+re-run and pushed). Nick,
 2026-12-27: "it sounds like we might need metadata about what 0 means per
 dataset."
 
@@ -50,7 +52,7 @@ null and the sentence, called a county with no listed site "a data gap".
 | Layer | Rule | Evidence |
 |---|---|---|
 | `contamination` | absent → 0 | `scripts/precompute_contamination_counts.cjs` makes a row the first time a site falls in a county; 2,482 rows, smallest total 1, every state present |
-| `avg_weekly_wage` | 0 → not reported | 10 rows are $0: Kalawao, HI and Connecticut's nine planning regions |
+| `avg_weekly_wage` | 0 → not reported | 10 counties are $0 in the built file: Kalawao, HI and Connecticut's nine planning regions. The source has no row for them; `scripts/build-datasets.mjs` writes the 0 for a county that is only in the income file |
 | `median_income_by_race` | 0 → not reported | $0 is never a median income; the file is blank there today |
 | `median_home_value` | 0 → not reported | $0 is never a home value; blank today |
 | `poverty_by_race`, `homeownership_by_race` | none | 0% is something a county can report; the earlier hard-coded list treated it as missing, on no evidence |
@@ -79,29 +81,88 @@ beside neighbours that have sites.
 
 The published BLO Livability Index is a precomputed file and is not touched.
 
-## Not built: held datasets
+## Held datasets
 
-A held dataset's layers come from the library manifest, not the registry, and
-read plainly today (0 is a value, absent is no data). The same two questions
-arise there — most sharply for county roll-ups of point layers, where a
-county with no points may be absent rather than 0, and for "lower is better"
-layers generally.
+A held dataset's layers come from the library manifest, not the registry. The
+same rule is written there, and everything downstream reads it the same way.
 
-- **MV-1 Manifest field.** `missing: { zero, absent, note }` on a layer block
-  and on a measure, validated at reindex, defaulting to the plain reading;
-  carried on `InternalLayerManifestEntry` and the client's registered layer.
-  *(M)*
-- **MV-2 Roll-ups say what they are.** `pointRollup` declares `absent: 'zero'`
-  on a count when the point layer's coverage is national, and writes the
-  evidence (coverage, date) into the note. Check first whether roll-ups
-  already write explicit zeros. *(S)*
-- **MV-3 The import scripts declare it.** Each `library-imports/*` script
-  that suppresses, tops-codes or writes a sentinel says so in the manifest it
-  writes; a script that cannot say is flagged in the finder. *(M)*
-- **MV-4 The assistant reads it.** `get_layer` and `county_values` report a
-  held layer's rule the way they now report a public one's. *(S)*
-- **MV-5 Coverage.** "Absent means 0" needs the set of counties the file's
-  maker looked at. For public layers that is the map's outlines; a held
-  dataset should carry its own vintage (it already carries dates) so the rule
-  can stop at the right counties. Depends on the Connecticut work (RU-7).
-  *(M)*
+### The manifest
+
+```jsonc
+{
+  "coverage": { "states": ["TN", "MS"] },     // or "TN, MS", or { "counties": [...] }
+  "layer": {
+    "geometry": "county", "geoKey": "GEOID", "valueKey": "sites",
+    "missing": { "zero": "value", "absent": "zero", "note": "One sentence." }
+  },
+  "measures": [
+    { "valueKey": "wage", "missing": { "zero": "not_reported" } },
+    { "valueKey": "population" }              // reads plainly
+  ]
+}
+```
+
+Every part is optional. `zero` is `value` or `not_reported`, `absent` is
+`no_data` or `zero`, `note` is one sentence, cleaned and cut at 300 characters.
+A block that does not parse is dropped with a warning in the server log and the
+layer reads plainly. Only a county layer takes one: nothing would apply it to a
+state's number or a point, so there it is ignored, with a warning.
+
+### Tickets
+
+- **MV-1 Manifest field. Built.** `parseLayerBlock` and `parseMeasures`
+  validate it, `InternalLayerManifestEntry.missing` carries it, and the client
+  registers it as `LayerDefinition.missing`. A measure takes nothing from its
+  dataset: it says its own or reads plainly.
+- **MV-2 Roll-ups. Checked; no declaration needed.** A roll-up already writes
+  an explicit 0 for every covered county with no feature, for the count, the
+  rate and the sums. The counties it leaves out are the ones it cannot speak
+  for: outside the coverage, no known population (rate), or features that all
+  left the column blank (sum). So `absent: 'zero'` would be false for two of
+  the three kinds and would do nothing for the count. With no coverage stated
+  or worked out, only counties with a feature appear, and the description says
+  the rest are unknown.
+- **MV-3 Import scripts. Built.** The audit of all 43 is in
+  `missing-values-import-scripts-2026-12-28.md`. Six scripts write a block.
+- **MV-4 The assistant. Built.** `county_values` answers a held layer as it
+  answers a public one, through one function (`explainCountyValue`): the
+  number 0 with the reason beside it, or null with one. `get_layer` says the
+  rule and its note in words; `list_layers` says it only when the reading is
+  not the plain one, because that list has a length to keep. A layer that
+  declares `absent: 'no_data'` with a note gets that note beside its nulls.
+- **MV-5 Coverage. Built.** "Absent means 0" reaches the counties the map draws,
+  and no further than the coverage the manifest states. The server resolves the
+  stated states or counties onto the rule as `within`, a list of GEOID
+  prefixes, so a reader of the rule needs nothing else.
+
+### Decisions
+
+- **Stated coverage only.** The reindex works a coverage out from the rows when
+  the manifest gives none, and writes it over the same field. That is a guess
+  from which counties have rows, so the row now marks it `derived` and the rule
+  ignores it. A dataset with `absent: 'zero'` and no stated coverage reaches
+  every drawn county and earns a warning. A stated coverage that names no place
+  ("local") reaches none.
+- **No new coverage field.** `coverage` could already hold states and counties.
+  What it lost was a list of 45 states or more, which is read as national; the
+  row keeps the list as `ground`. A national program that skips Puerto Rico is
+  `{ "scope": "national", "states": [the 51] }`.
+- **The scale follows the reading.** A held layer's observed range is taken
+  after the rule: a 0 that is no figure is not the bottom of the scale, and a
+  county that counts as 0 is.
+- **Not landed is not none.** The rule is not applied to a held layer whose
+  numbers have not arrived or did not load, or the whole country would be 0.
+
+### The server's index
+
+The server read public and held files literally when it computed a set's saved
+index, so a saved index and the live map disagreed: a county with no listed site
+scored best on the map and was a gap in the saved column. Both now read through
+one rule (`server/src/services/missingValues.ts` and `src/lib/missingValues.ts`,
+held together by `src/lib/__tests__/missingValuesParity.spec.ts`).
+
+The rule is part of an index's recorded inputs. A saved index with a term whose
+layer declares a reading that can move a number (contamination, weekly wage,
+Black median income and median home value today) now reads as out of date and
+says that the way the layer reads a blank or a 0 has changed. For the last two
+the numbers will come out the same, because their files hold no $0.

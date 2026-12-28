@@ -1093,6 +1093,19 @@ describe('reindexCatalog — coverage (P6-19)', () => {
     expect((await getCatalogEntry('zones'))!.coverage).toMatchObject({ scope: 'state', states: ['AL'] })
   })
 
+  it('remembers whether a person said it, and the places they named', async () => {
+    seedDataset('stated', { title: 'Stated', coverage: 'TN, MS' }, { 'a.csv': 'GEOID,v\n47157,1\n' })
+    seedDataset('worked-out', { title: 'Worked out' }, { 'b.csv': 'GEOID,v\n47157,1\n' })
+    await reindexCatalog()
+    const stated = (await getCatalogEntry('stated'))!.meta.coverage as Record<string, unknown>
+    expect(stated.derived).toBeUndefined()
+    expect(stated.ground).toEqual(['28', '47'])
+    const derived = (await getCatalogEntry('worked-out'))!
+    expect(derived.meta.coverage).toMatchObject({ derived: true, states: ['TN'] })
+    // The row's own field, which the browser reads, is the coverage alone.
+    expect(derived.coverage).not.toHaveProperty('derived')
+  })
+
   it('leaves the field off entirely when nothing can place it — never "national"', async () => {
     seedDataset('people', { title: 'People' }, { 'people.csv': 'Name,Roles\nA,B\n' })
     await reindexCatalog()

@@ -417,11 +417,21 @@ def main():
             "description": (
                 f"Number of times a county has been designated under a presidential major disaster "
                 f"declaration (FEMA declarationType 'DR'), counted once per disaster, 2000 to "
-                f"{latest_year}. Higher counts mean more frequent federally-declared disaster impact; "
-                f"a county absent from the map has had no major disaster declaration in this period."
+                f"{latest_year}. Higher counts mean more frequent federally-declared disaster impact."
             ),
             "source": f"FEMA OpenFEMA Disaster Declarations Summaries v2, pulled {fetched_today}",
             "year": latest_year,
+            # The docstring's "Absence" section decides this: a county FEMA never
+            # named draws blank, and is not a measured 0. A 0 in the file is a
+            # county declared for something other than a major disaster.
+            "missing": {
+                "zero": "value",
+                "absent": "no_data",
+                "note": (
+                    "A county with no number has not been named in any declaration since 2000. "
+                    "Statewide declarations are not counted here."
+                ),
+            },
         },
         "rows": {
             "titleColumn": "county_name",

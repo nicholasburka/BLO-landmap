@@ -472,7 +472,7 @@ describe('the landing does not scroll sideways at 375 px (P5-60)', () => {
   const declarations = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 
   it('lets every box in the page chain shrink below its content', () => {
-    for (const selector of ['.kb-view', '.kb-panel', '.kb-header', '.kb-blocks', '.block', '.kb-admin']) {
+    for (const selector of ['.kb-header', '.kb-blocks', '.block', '.kb-admin']) {
       const rule = ruleFor(KB_PHONE, selector)
       expect(rule, selector).toContain('min-width: 0')
       expect(rule, selector).toContain('max-width: 100%')
@@ -503,27 +503,6 @@ describe('the landing does not scroll sideways at 375 px (P5-60)', () => {
     expect(ruleFor(mediaBlock(readStyles('src/components/ActivityFeed.vue'), 640), '.line')).toContain('min-width: 0')
   })
 
-  /**
-   * P6-5: the check that used to live in the retired WikiView's spec. The bug
-   * it caught was one view missing what the others had, so it has to survive
-   * the view that happened to host it.
-   */
-  it('has the guard on every internal page container, not just this one', () => {
-    const containers: Record<string, string> = {
-      'src/views/KnowledgeBaseView.vue': '.kb-view',
-      'src/views/DatasetsView.vue': '.datasets-view',
-      'src/views/DocsView.vue': '.docs-view',
-      'src/views/WikiPageView.vue': '.wiki-page-view',
-      'src/views/LibraryEntryView.vue': '.entry-view',
-      'src/views/AccountView.vue': '.account-view',
-      'src/views/LoginView.vue': '.login-view',
-    }
-    for (const [path, selector] of Object.entries(containers)) {
-      const rule = ruleFor(mediaBlock(readStyles(path), 640), selector)
-      expect(rule, `${path} ${selector}`).toContain('min-width: 0')
-      expect(rule, `${path} ${selector}`).toContain('max-width: 100%')
-    }
-  })
 })
 
 describe('keyboard hints are not shown to a reader who has no keyboard (P6-28)', () => {

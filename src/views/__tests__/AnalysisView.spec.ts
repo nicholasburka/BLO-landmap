@@ -412,13 +412,7 @@ describe('who ran it (P6-27)', () => {
 })
 
 describe('phone layout (P5-60 guards)', () => {
-  const css = readStyles('src/views/AnalysisView.vue')
-  const phone = mediaBlock(css, 640)
-
-  it('keeps the page from setting its own width', () => {
-    expect(ruleFor(css, '.analysis-view')).toContain('min-width: 0')
-    expect(ruleFor(phone, '.analysis-view')).toContain('max-width: 100%')
-  })
+  const phone = mediaBlock(readStyles('src/views/AnalysisView.vue'), 640)
 
   it('stacks the tool cards and gives Start a thumb-sized target', () => {
     expect(ruleFor(phone, '.tool-cards')).toContain('grid-template-columns: minmax(0, 1fr)')

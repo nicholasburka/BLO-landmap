@@ -169,6 +169,13 @@ block. Omit any and `parseLayerBlock` rejects the layer — and the symptom is a
 **empty map with no error**, which is near-impossible to debug from the UI. The
 dashboard's central dataset shipped this way and would not have drawn.
 
+`missing: { zero, absent, note }` is optional, on a county block and on each
+measure. It says what a stored 0 and an absent county mean when the plain
+reading (0 is a value, absent is no data) is wrong or needs a reason. A measure
+does not inherit it. `absent: "zero"` reaches only the states or counties the
+manifest's own `coverage` names, so state one. See
+`specs/missing-values-2026-12-27.md`.
+
 GeoJSON gets synthesised columns: **`_lat` / `_lng`** for points, **`_path`**
 for lines. Use those as `latKey`/`lngKey`/`pathKey`.
 

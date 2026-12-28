@@ -82,6 +82,7 @@ import {
   type CompositeTermValues,
   type MissingRule,
 } from './composite.js'
+import { readCountyValues } from './missingValues.js'
 import { isPublicLayerId, publicLayerBytes, publicLayerRecord, readPublicCountyLayer } from './publicLayerValues.js'
 
 /** Same three statuses the proximity service raises, for the same reasons:
@@ -352,7 +353,10 @@ async function resolveTerm(term: CompositeTerm): Promise<ResolvedTerm> {
   return {
     ...term,
     name: entry.title || slug,
-    values: layer.values,
+    // Read as the layer says to, which is how the live map scores it: a saved
+    // index that skipped the counties the map counts as 0 would be a second
+    // answer to the same formula.
+    values: readCountyValues(layer.values, layer.missing),
     // A held layer pins a range only when its manifest says so; most do not,
     // and fall back to their observed span.
     declaredRange: declaredRangeOf(entry.meta, slug),

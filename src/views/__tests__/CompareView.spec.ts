@@ -575,11 +575,6 @@ const COMPARE_PHONE = mediaBlock(COMPARE_SFC, 640)
 describe('CompareView — phone layout (P5-60)', () => {
   it('keeps the table’s width inside its scroll box, and off the page', () => {
     expect(ruleFor(COMPARE_SFC, '.table-scroll')).toContain('max-width: 100%')
-    expect(ruleFor(COMPARE_SFC, '.compare-panel')).toContain('min-width: 0')
-    // The one that actually fixed the audit's 403 px: this route root is a
-    // flex item of App.vue's `main`, so its automatic minimum size is the
-    // table's min-content width until it is told otherwise.
-    expect(ruleFor(COMPARE_SFC, '.compare-view')).toContain('min-width: 0')
   })
 
   it('scales the heading instead of cutting it off', () => {

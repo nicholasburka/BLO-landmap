@@ -24,6 +24,7 @@ import { kindLabel } from '@/lib/kb'
 import { CATEGORY_LABELS, publicLayers, searchLayers } from '@/lib/publicLayers'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock'
 import { friendlyError } from '@/lib/errors'
+import { shortcut } from '@/lib/shortcut'
 
 export interface SearchResult {
   key: string
@@ -327,14 +328,13 @@ onBeforeUnmount(() => {
   if (open.value) unlockBodyScroll()
 })
 
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 </script>
 
 <template>
   <button type="button" class="search-trigger" aria-label="Search the library" data-testid="search-trigger" @click="openPalette">
     <span class="search-trigger-icon" aria-hidden="true">⌕</span>
     <span class="search-trigger-text">Search</span>
-    <kbd class="search-trigger-kbd">{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd>
+    <kbd class="search-trigger-kbd">{{ shortcut('K') }}</kbd>
   </button>
 
   <div v-if="open" class="palette-backdrop" data-testid="search-palette" @click.self="closePalette">

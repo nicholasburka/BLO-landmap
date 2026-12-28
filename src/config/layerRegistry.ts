@@ -48,6 +48,13 @@ export interface MissingValues {
   absent?: 'no_data' | 'zero'
   /** One sentence for a reader, shown with the layer's description. */
   note?: string
+  /**
+   * How far `absent: 'zero'` reaches, as GEOID prefixes (a 2-digit state or a
+   * 5-digit county), for a held dataset that covers part of the country. The
+   * server resolves it from the dataset's stated coverage; left out means
+   * every county the map draws, which is every public layer.
+   */
+  within?: string[]
 }
 
 export interface LayerDefinition {
@@ -304,8 +311,10 @@ export const LAYER_REGISTRY: Record<string, LayerDefinition> = {
     source: 'US Bureau of Labor Statistics (BLS)',
     sourceUrl: 'https://www.bls.gov/cew/',
     year: 2023,
-    // Ten rows of the file carry 0 (Kalawao, HI and Connecticut's nine planning
-    // regions); nobody's average weekly wage is $0.
+    // Ten counties carry 0 in the built file (Kalawao, HI and Connecticut's nine
+    // planning regions): the source has no row for them, and build-datasets.mjs
+    // writes a 0 for a county only the income file has. Nobody's average weekly
+    // wage is $0.
     missing: { zero: 'not_reported', note: 'A wage of $0 in the source means no figure was published.' },
     dataPath: '/datasets/economic/avg_weekly_wages.csv',
     dataKey: 'avg_weekly_wage',

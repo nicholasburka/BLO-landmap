@@ -278,11 +278,15 @@ async function workHere(): Promise<void> {
     <p v-if="!compact" class="standing" data-testid="set-standing">
       <span class="pill" :class="`pill--${status}`" data-testid="set-status-pill">{{ statusLabel(set) }}</span>
       <span v-if="ownerLine(set)" class="standing-who" data-testid="set-owner-line">{{ ownerLine(set) }}</span>
+      <!-- What else the page says about the set in one line: its counts. -->
+      <slot name="standing" />
     </p>
     <!-- Its owner alone: to anybody else who can read this, it is not true. -->
     <p v-if="!compact && mayDelete && !deleted" class="blo-type-meta standing-private" data-testid="set-draft-private">
       Only you can see this set, unless you share its link.
     </p>
+
+    <slot name="about" />
 
     <!-- The two lines publishing requires. A save asks for neither; this is
          the claim that the team should use it, and nobody can judge that
@@ -507,6 +511,8 @@ async function workHere(): Promise<void> {
           @click="asking = 'unpublish'"
         >Unpublish</button>
       </template>
+      <!-- The page's own links, at the end of the same row. -->
+      <slot name="links" />
     </p>
 
     <p v-if="note" class="lifecycle-note" role="status" data-testid="set-lifecycle-note">{{ note }}</p>
@@ -518,7 +524,7 @@ async function workHere(): Promise<void> {
 .set-lifecycle {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -563,7 +569,7 @@ async function workHere(): Promise<void> {
 }
 
 .standing-who {
-  font-size: 12px;
+  font-size: var(--blo-text-meta);
   color: var(--blo-stone, #6b6560);
 }
 

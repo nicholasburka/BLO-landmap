@@ -12,7 +12,8 @@ import {
   TABULAR_MAX_BYTES,
   type ParsedDataset,
 } from './libraryTabular.js'
-import { asCoverage, type Coverage } from './coverage.js'
+import { asCoverage, hasStatedCoverage, statedGround, type Coverage } from './coverage.js'
+import { rangeOfValues, readCountyValues, readMissingBlock, type MissingValues } from './missingValues.js'
 import {
   countyIndex,
   countyPopulations,
@@ -118,6 +119,15 @@ export interface CountyLayerBlock extends LayerBlockCommon, LayerValueFields {
   geometry: 'county'
   geoKey: string
   valueKey: string
+  /**
+   * What a stored 0 and an absent county mean in this column. Absent is the
+   * plain reading: 0 is a value, a county not in the file has no data.
+   *
+   * On a county block alone. The rule is about counties, and nothing would
+   * apply it to a state's number or to a drawn point; a block that says it
+   * anyway is warned about rather than believed (`missingWarningOf`).
+   */
+  missing?: MissingValues
 }
 
 export interface PointLayerBlock extends LayerBlockCommon {
@@ -339,6 +349,18 @@ export interface InternalLayerManifestEntry {
    * always `'composite'`, set in `derivedLayersOf`.
    */
   topic: string | null
+  /**
+   * What a stored 0 and an absent county mean in THIS layer, when its manifest
+   * says. The client registers it as `LayerDefinition.missing`.
+   *
+   * Nothing inherits it, unlike every other field a measure takes from its
+   * dataset: a file whose deaths column suppresses small counts can carry a
+   * population column that does not. A roll-up never has one, because it needs
+   * none: `rollupValues` writes an explicit 0 for every covered county with no
+   * feature, and the counties it leaves out are the ones it cannot speak for
+   * (outside the coverage, no population, every value blank).
+   */
+  missing?: MissingValues
 }
 
 // --- Derived layers: a composite index IS a layer (P7-8) ---------------------
@@ -427,6 +449,9 @@ export function parseMeasures(
         direction: typeof item.direction === 'string' ? item.direction : base.direction,
         dataType: typeof item.dataType === 'string' ? item.dataType : base.dataType,
         range: item.range === undefined ? base.range : item.range,
+        // The one thing a measure does NOT inherit: what a blank or a 0 means
+        // is a fact about a column, so each says its own or reads plainly.
+        missing: item.missing,
       },
     })
     if ('error' in merged) return { error: `measures[${i}]: ${merged.error}` }
@@ -777,9 +802,13 @@ export interface InternalLayerValues {
   id: string
   slug: string
   geometry: 'county'
+  /** As the file holds them. Read them through `missing`. */
   values: Record<string, number>
   count: number
   range: { min: number; max: number } | null
+  /** The layer's own rule, so a server-side reader of the numbers has what
+   *  they mean in the same hand (`readCountyValues`). */
+  missing?: MissingValues
 }
 
 /**
@@ -996,6 +1025,11 @@ export function parseLayerBlock(meta: Record<string, unknown>): { block: LayerBl
   const values = parseValueFields(raw)
   if ('error' in values) return values
 
+  // A rule that does not parse costs the rule, never the layer: see
+  // `missingWarningOf`, which says so once per entry.
+  const read = readMissingBlock(raw.missing)
+  const missing = 'error' in read ? undefined : read.missing
+
   return {
     block: {
       ...common,
@@ -1003,8 +1037,55 @@ export function parseLayerBlock(meta: Record<string, unknown>): { block: LayerBl
       geoKey: raw.geoKey.trim(),
       valueKey: raw.valueKey.trim(),
       ...values,
+      ...(missing ? { missing } : {}),
     },
   }
+}
+
+/** What is wrong with an entry's `missing` rules, or ''. Each is dropped on
+ *  its own and the layer reads plainly. */
+function missingWarningOf(meta: Record<string, unknown>, geometry: LayerGeometry): string {
+  const layer = isPlainObject(meta.layer) ? meta.layer : {}
+  const measures = Array.isArray(meta.measures) ? meta.measures.filter(isPlainObject) : []
+  const said = [layer, ...measures].filter(block => block.missing !== undefined && block.missing !== null)
+  if (!said.length) return ''
+  if (geometry !== 'county') return `a ${geometry} layer has no counties to read, so its missing block is ignored`
+  for (const block of said) {
+    const read = readMissingBlock(block.missing)
+    if ('error' in read) return `${read.error} (on ${String(block.valueKey ?? 'the layer')}), so that rule is ignored`
+  }
+  const absentIsZero = said.some(block => (block.missing as { absent?: unknown }).absent === 'zero')
+  if (absentIsZero && !hasStatedCoverage(meta)) {
+    return 'an absent county counts as 0 but the manifest states no coverage, so that means every county the map draws'
+  }
+  return ''
+}
+
+/** A block's rule with the dataset's stated coverage resolved onto it: how far
+ *  "a county not in the file is 0" reaches. */
+function resolvedMissing(rule: MissingValues | undefined, meta: Record<string, unknown>): MissingValues | undefined {
+  if (rule?.absent !== 'zero') return rule
+  const within = statedGround(meta)
+  return within ? { ...rule, within } : rule
+}
+
+/**
+ * The rule for one layer slug of an entry: its primary layer (`<slug>`) or one
+ * of its measures (`<slug>~<column>`). Undefined for a layer that declares
+ * none, and for a roll-up or a set's index, which never do.
+ */
+export function missingRuleOf(meta: unknown, slug: string): MissingValues | undefined {
+  if (!isPlainObject(meta)) return undefined
+  const split = splitDerivedLayerSlug(slug)
+  if (split) {
+    const found = parseMeasures(meta)
+    if ('error' in found) return undefined
+    const block = found.measures.find(m => m.valueKey === split.column)
+    return block?.geometry === 'county' ? resolvedMissing(block.missing, meta) : undefined
+  }
+  const parsed = parseLayerBlock(meta)
+  if ('error' in parsed || parsed.block.geometry !== 'county') return undefined
+  return resolvedMissing(parsed.block.missing, meta)
 }
 
 /**
@@ -1018,10 +1099,15 @@ export function parseLayerBlock(meta: Record<string, unknown>): { block: LayerBl
  */
 export { normalizeGeoId }
 
-/** Project a parsed table to `{ GEOID → number }` for the choropleth. */
+/** Project a parsed table to `{ GEOID → number }` for the choropleth.
+ *
+ *  The values are the file's own; `missing` moves only the observed range,
+ *  which has to be the span of what a reader will see: a 0 that is no figure
+ *  is not the bottom of the scale, and a county that counts as 0 is. */
 export function projectCountyValues(
   ds: ParsedDataset,
   block: CountyLayerBlock,
+  missing: MissingValues | undefined = block.missing,
 ): { values: Record<string, number>; count: number; skipped: number; range: { min: number; max: number } | null } {
   const names = new Set(ds.columns.map(c => c.name))
   for (const key of [block.geoKey, block.valueKey]) {
@@ -1029,8 +1115,6 @@ export function projectCountyValues(
   }
   const values: Record<string, number> = {}
   let skipped = 0
-  let min = Infinity
-  let max = -Infinity
   for (const row of ds.rows) {
     const geoId = normalizeGeoId(row[block.geoKey] ?? '')
     const value = toNumber(row[block.valueKey] ?? '')
@@ -1044,12 +1128,7 @@ export function projectCountyValues(
   if (count > LAYER_MAX_VALUES) {
     throw new TabularError(413, `layer has ${count.toLocaleString()} values — over the ${LAYER_MAX_VALUES.toLocaleString()} cap for a county layer`)
   }
-  for (const v of Object.values(values)) {
-    if (v < min) min = v
-    if (v > max) max = v
-  }
-  const computed = count > 0 && min < max ? { min, max } : count > 0 ? { min, max: min + 1 } : null
-  return { values, count, skipped, range: block.range ?? computed }
+  return { values, count, skipped, range: block.range ?? rangeOfValues(readCountyValues(values, missing)) }
 }
 
 /** Project a parsed table to a GeoJSON FeatureCollection. Properties are the
@@ -1698,6 +1777,8 @@ function rollupEntriesOf(
       bbox: null,
       parent: entry.id,
       origin: 'rollup',
+      // Explicitly none (see `InternalLayerManifestEntry.missing`).
+      missing: undefined,
     })
   }
   return out
@@ -1748,6 +1829,12 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
     }
     warned.delete(row.slug)
     const b = parsed.block
+    const missingWarning = missingWarningOf(meta, b.geometry)
+    if (missingWarning && !warned.has(`missing:${row.slug}`)) {
+      warned.add(`missing:${row.slug}`)
+      console.warn(`[layers] "${row.slug}": ${missingWarning}`)
+    }
+    const missing = missingRuleOf(meta, row.slug)
     // P6-1: from the DATASET's manifest, not from the layer block's `source`
     // line — the block says where the numbers came from in prose, the
     // manifest says who published them in a word.
@@ -1776,6 +1863,7 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
       // `tags` that is one. A measure and a roll-up of this entry inherit it
       // below by spreading `...entry` and never overriding this field.
       topic: topicFor(row.category, row.tags),
+      ...(missing ? { missing } : {}),
     }
     layers.push(entry)
 
@@ -1793,6 +1881,7 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
     } else {
       for (const m of extra.measures) {
         const id = derivedLayerSlug(row.slug, m.valueKey)
+        const own = m.geometry === 'county' ? resolvedMissing(m.missing, meta) : undefined
         layers.push({
           ...entry,
           id: `${INTERNAL_LAYER_ID_PREFIX}${id}`,
@@ -1815,6 +1904,8 @@ export async function listInternalLayers(): Promise<InternalLayerManifestEntry[]
           // parsing `~` out of the id a second time on the client.
           parent: entry.id,
           origin: 'dataset',
+          // Its own or none: `...entry` above would hand it the dataset's.
+          missing: own,
         })
       }
     }
@@ -2060,8 +2151,9 @@ async function measureValues(
     // of the file's columns is being shaded.
     return { ...ids, geometry: 'state', ...stateValuesPayload(ds, block, keyColumn) }
   }
-  const { values, count, range } = projectCountyValues(ds, block)
-  return { ...ids, geometry: 'county', values, count, range }
+  const missing = resolvedMissing(block.missing, meta)
+  const { values, count, range } = projectCountyValues(ds, block, missing)
+  return { ...ids, geometry: 'county', values, count, range, ...(missing ? { missing } : {}) }
 }
 
 export async function readInternalLayerValues(
@@ -2113,6 +2205,7 @@ export async function readInternalLayerValues(
     }
     return { id, slug, geometry: 'state', ...projectStateRows(ds, parsed.block, keyColumn) }
   }
-  const { values, count, range } = projectCountyValues(ds, parsed.block)
-  return { id, slug, geometry: 'county', values, count, range }
+  const missing = resolvedMissing(parsed.block.missing, meta)
+  const { values, count, range } = projectCountyValues(ds, parsed.block, missing)
+  return { id, slug, geometry: 'county', values, count, range, ...(missing ? { missing } : {}) }
 }

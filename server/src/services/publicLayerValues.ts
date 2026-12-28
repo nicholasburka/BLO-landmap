@@ -31,6 +31,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { missingKey, readCountyValues } from './missingValues.js'
 import {
   PUBLIC_LAYERS,
   normalizeGeoid,
@@ -170,12 +171,13 @@ export async function publicLayerFingerprint(layerId: string): Promise<{ bytes: 
  * The counterpart of `layerKeysOf` for the registry: which file, which column.
  * `range` and `direction` are deliberately NOT in here — the index normalises
  * against the data's own min and max and carries its own directions, so
- * neither can move a stored number.
+ * neither can move a stored number. How the layer reads its blanks and zeros
+ * can, so a layer with such a rule carries it as one more part.
  */
 export function publicLayerKeys(layerId: string): string {
   const record = publicLayerRecord(layerId)
   if (!record) return ''
-  return [record.dataPath, record.valueColumn].join('|')
+  return [record.dataPath, record.valueColumn, missingKey(record.missing)].filter(Boolean).join('|')
 }
 
 export interface PublicCountyLayer {
@@ -196,6 +198,10 @@ export interface PublicCountyLayer {
  * the lot. Text cells are dropped rather than coerced: an ordinal layer whose
  * values are words has nothing for a weighted mean, and a county with no
  * number reads as missing, which the index already handles honestly.
+ *
+ * Read the way the layer says to (`PublicLayerRecord.missing`), which is how
+ * the live map scores it: a county with no listed site is 0 sites, and a $0
+ * weekly wage is no figure.
  */
 export async function readPublicCountyLayer(layerId: string): Promise<PublicCountyLayer> {
   const record = publicLayerRecord(layerId)
@@ -206,13 +212,12 @@ export async function readPublicCountyLayer(layerId: string): Promise<PublicCoun
   const raw = record.dataPath.toLowerCase().endsWith('.json')
     ? parseLayerJson(file.text, record.valueColumn)
     : parseLayerCsv(file.text, record.valueColumn)
-  const values: Record<string, number> = {}
-  let count = 0
+  const stored: Record<string, number> = {}
   for (const [key, value] of Object.entries(raw)) {
     const geoid = normalizeGeoid(key)
     if (geoid === null || typeof value !== 'number' || !Number.isFinite(value)) continue
-    values[geoid] = value
-    count += 1
+    stored[geoid] = value
   }
-  return { id: record.id, name: record.name, values, count, bytes: file.bytes, content: file.content }
+  const values = readCountyValues(stored, record.missing)
+  return { id: record.id, name: record.name, values, count: Object.keys(values).length, bytes: file.bytes, content: file.content }
 }

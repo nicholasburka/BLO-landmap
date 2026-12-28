@@ -173,10 +173,18 @@ meta = {
         "name": "Opportunity Zone tracts (HUD)",
         "description": ("Number of census tracts in a county designated a Qualified Opportunity Zone in 2018 — "
                         "more designated tracts means more investment-eligible area and more exposure to the "
-                        "federal capital-gains incentive. Counties with no designated tract are blank, not "
-                        "zero: this file does not carry a zero-tract row for them."),
+                        "federal capital-gains incentive."),
         "source": "HUD / Treasury Qualified Opportunity Zones, 2018 designations",
         "year": 2018,
+        # The docstring decides this: a county with no designated tract stays
+        # absent and draws blank. The layer lists every designated tract in the
+        # country, so `"absent": "zero"` would be just as true to the source;
+        # changing the word here is the whole of that decision.
+        "missing": {
+            "zero": "value",
+            "absent": "no_data",
+            "note": "A county with no number has no designated tract.",
+        },
     },
     "rows": {
         "titleColumn": "GEOID",

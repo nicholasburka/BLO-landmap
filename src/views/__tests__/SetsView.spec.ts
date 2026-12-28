@@ -185,13 +185,6 @@ describe('the status filter', () => {
 })
 
 describe('phone layout (P5-60 guards)', () => {
-  it('keeps the page from setting its own width', () => {
-    const phone = mediaBlock(readStyles('src/views/SetsView.vue'), 640)
-    for (const selector of ['.sets-view', '.sets-panel', '.sets-header']) {
-      expect(ruleFor(phone, selector), selector).toContain('max-width: 100%')
-    }
-  })
-
   it('gives a row a thumb-sized target', () => {
     const phone = mediaBlock(readStyles('src/views/SetsView.vue'), 640)
     expect(ruleFor(phone, '.sets-row')).toContain('min-height: 44px')

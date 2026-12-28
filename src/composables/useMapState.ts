@@ -71,7 +71,7 @@ import { defaultRollupOf, parentIdOf, rollupsOf, type RollupLike } from '@/lib/r
 // DP-D3: the same national figure the public map's rail colours a stat
 // against, so one county reads alike in the rail and in the pane.
 import { NATIONAL_AVERAGES } from '@/config/nationalAverages'
-import { hasCountyValue } from '@/lib/noData'
+import { countyValueOf, hasCountyValue } from '@/lib/noData'
 import type { EntityRef } from '@/lib/entityRail'
 import type { QueryStateInput, RankedCountyInfo } from '@/lib/mapTools'
 // Type only — DP-B4's framing builders below answer "this map, as the thing a
@@ -700,7 +700,7 @@ export function useMapState(init: MapStateInit = {}) {
       // The index is drawn from its own column and is in no scoring query.
       const layerId = scored[0] ?? selectedDemographicLayers.value[0]
       if (!layerId) return none
-      isBlank = geoId => !hasCountyValue(layerId, getRawLayerValueFor(layerId, geoId))
+      isBlank = geoId => !hasCountyValue(layerId, getRawLayerValueFor(layerId, geoId), geoId)
     }
     const blank = [...drawnGeoIds.value].filter(isBlank)
     // Nothing anywhere is a file that has not landed, not a map with no data.
@@ -1627,7 +1627,10 @@ export function countyStatsOf(
     const reg = LAYER_REGISTRY[layerId]
     // The stores answer `unknown` — a number for every layer that has one,
     // and a string for the handful that are categorical (commute time).
-    const raw = layers.rawValue(layerId, geoId) as number | string | null | undefined
+    // Read as the layer means it, so an absent county that counts as 0 is
+    // compared and printed as the 0 it is, once the layer's numbers are here.
+    const landed = !isInternalLayerId(layerId) || !!layers.internalValues.value[layerId]
+    const raw = countyValueOf(layerId, layers.rawValue(layerId, geoId), landed, geoId)
     const avg = NATIONAL_AVERAGES[layerId]?.value
     const direction = reg?.direction
     let delta: 'good' | 'bad' | 'neutral' = 'neutral'
@@ -1643,9 +1646,9 @@ export function countyStatsOf(
     return {
       layerId,
       name: layerNameOf(layers, layerId),
-      value: hasCountyValue(layerId, raw) ? (reg?.formatValue(raw ?? 0) ?? '—') : 'No data',
+      value: raw === undefined ? 'No data' : (reg?.formatValue(raw) ?? '—'),
       delta,
-      tooltip: [reg?.description, sourceLine].filter(Boolean).join('\n'),
+      tooltip: [reg?.description, reg?.missing?.note, sourceLine].filter(Boolean).join('\n'),
       ...(link ? { sourceHref: link.href, sourceLabel: link.label } : {}),
     }
   })

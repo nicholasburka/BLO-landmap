@@ -69,6 +69,7 @@ try {
 import { useAuth } from '@/composables/useAuth'
 import { openHelpDrawer } from '@/lib/helpRecipes'
 import { friendlyError } from '@/lib/errors'
+import { shortcut } from '@/lib/shortcut'
 
 const { internalUser } = useAuth()
 // The curation backlog and the audit feed are an admin's view of the place,
@@ -194,12 +195,12 @@ const recentNote = computed(() => {
 </script>
 
 <template>
-  <div class="kb-view">
-    <div class="kb-panel">
+  <div class="kb-view blo-page">
+    <div class="kb-panel blo-page-reading">
       <header class="kb-header">
         <h1>Library</h1>
         <p class="kb-lede">
-          Everything the team has collected, written and made.<span class="kbd-hint"> Searchable with <kbd>⌘K</kbd>.</span>
+          Everything the team has collected, written and made.<span class="kbd-hint"> Searchable with <kbd>{{ shortcut('K') }}</kbd>.</span>
         </p>
       </header>
 
@@ -269,18 +270,6 @@ const recentNote = computed(() => {
 </template>
 
 <style scoped>
-.kb-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-}
-
-.kb-panel {
-  width: 100%;
-  max-width: 900px;
-}
 
 /* P9-15: the page title is one treatment everywhere. This was Inter at
    28px while /analysis and /datasets were the display face at 1.7rem — two
@@ -482,12 +471,6 @@ const recentNote = computed(() => {
    does not wrap. `min-width: 0` is what lets the strip scroll instead of the
    page growing; `max-width: 100%` caps every box in the chain. */
 @media (max-width: 640px) {
-  .kb-view {
-    padding: 20px 12px 40px;
-  }
-
-  .kb-view,
-  .kb-panel,
   .kb-header,
   .kb-blocks,
   .block,
