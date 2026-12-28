@@ -311,3 +311,15 @@ describe('where it sits', () => {
     expect(modal().get('[data-testid="modal-compare-link"]').text()).toBe('Compare 12 of 40 marked places, not including this one →')
   })
 })
+
+describe('the mark in a table', () => {
+  it('says "Mark", with a flag for a narrow window, and never a plus', async () => {
+    await logIn()
+    const w = toggle({ icon: true, name: 'Shelby County, TN' })
+    const button = w.get('button')
+    expect(button.text()).toBe('Mark')
+    expect(button.text()).not.toContain('+')
+    expect(button.find('.place-toggle-mark').exists()).toBe(true)
+    expect(button.attributes('aria-label')).toBe('Mark Shelby County, TN in Memphis')
+  })
+})

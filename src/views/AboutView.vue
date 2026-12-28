@@ -225,6 +225,9 @@
 
 <style scoped>
 .about {
+  /* A flex item of <main>: without this a phone cut the text off at the right. */
+  min-width: 0;
+  overflow-wrap: break-word;
   min-height: 100vh;
   background-color: #f8f9fa;
   padding: 2rem 1rem;

@@ -119,6 +119,8 @@ const attention = ref('')
 /** UX audit 2026-11-27: Purpose and Topic are on the page; Kind is behind one
  *  control. A link arriving with a kind set opens the fold (`applyRoute`). */
 const moreOpen = ref(false)
+/** A phone shows one "Filters" button in place of all of them. */
+const phoneFilters = ref(false)
 /** Gap lines are inspectable, never on page load; a queue shows them. */
 const detailsOn = ref(false)
 
@@ -351,8 +353,8 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="docs-view">
-    <div class="docs-panel">
+  <div class="docs-view blo-page">
+    <div class="docs-panel blo-page-reading">
       <header class="docs-header">
         <h1>Docs</h1>
         <p class="lede">Pages, documents and notes — what we have written down, and what is still waiting to be filed.</p>
@@ -373,28 +375,39 @@ onMounted(load)
            something to read. -->
       <NewPageForm />
 
-      <!-- The same shape as /datasets (UX audit 2026-11-27): two rows on the
-           page, the rest behind one control, each row saying what it filters. -->
-      <FilterChips
-        v-model="purpose"
-        :facets="purposeFacets"
-        :heading="ROW_LABELS.purpose"
-        label="Filter by purpose"
-        data-testid="purpose-chips"
-      />
-      <FilterChips v-model="topic" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
       <button
         type="button"
-        class="blo-act more-filters"
-        :aria-expanded="moreOpen"
-        aria-controls="docs-more-filters"
-        data-testid="more-filters"
-        @click="moreOpen = !moreOpen"
-      >
-        {{ moreOpen ? 'Fewer filters' : 'More filters (1)' }}
-      </button>
-      <div v-if="moreOpen" id="docs-more-filters" class="more-filters-rows" data-testid="more-filters-rows">
-        <FilterChips v-model="kind" :facets="kindFacets" :heading="ROW_LABELS.kind" label="Filter by kind" data-testid="kind-chips" />
+        class="blo-act blo-filters-toggle"
+        :aria-expanded="phoneFilters"
+        aria-controls="docs-filters"
+        data-testid="phone-filters"
+        @click="phoneFilters = !phoneFilters"
+      >{{ phoneFilters ? 'Hide filters' : activePills.length ? `Filters (${activePills.length} on)` : 'Filters' }}</button>
+
+      <div id="docs-filters" :class="{ 'blo-filters--closed': !phoneFilters }">
+        <!-- The same shape as /datasets (UX audit 2026-11-27): two rows on the
+             page, the rest behind one control, each row saying what it filters. -->
+        <FilterChips
+          v-model="purpose"
+          :facets="purposeFacets"
+          :heading="ROW_LABELS.purpose"
+          label="Filter by purpose"
+          data-testid="purpose-chips"
+        />
+        <FilterChips v-model="topic" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
+        <button
+          type="button"
+          class="blo-act more-filters"
+          :aria-expanded="moreOpen"
+          aria-controls="docs-more-filters"
+          data-testid="more-filters"
+          @click="moreOpen = !moreOpen"
+        >
+          {{ moreOpen ? 'Fewer filters' : 'More filters (1)' }}
+        </button>
+        <div v-if="moreOpen" id="docs-more-filters" class="more-filters-rows" data-testid="more-filters-rows">
+          <FilterChips v-model="kind" :facets="kindFacets" :heading="ROW_LABELS.kind" label="Filter by kind" data-testid="kind-chips" />
+        </div>
       </div>
 
       <!-- P6-5: arrived from the attention panel. Say which queue this is, and
@@ -413,10 +426,12 @@ onMounted(load)
         <span class="result-count blo-type-meta" data-testid="result-count">
           {{ visibleRows.length }} {{ visibleRows.length === 1 ? 'item' : 'items' }}
         </span>
-        <GroupBy :model-value="group" :options="GROUPS" label="Group the documents by" @update:model-value="pickGroup" />
-        <button type="button" class="blo-act details-toggle" :aria-pressed="showDetails" data-testid="details-toggle" @click="detailsOn = !detailsOn">
-          {{ showDetails ? 'Hide details' : 'Show details' }}
-        </button>
+        <span class="result-arrange" :class="{ 'blo-filters--closed': !phoneFilters }">
+          <GroupBy :model-value="group" :options="GROUPS" label="Group the documents by" @update:model-value="pickGroup" />
+          <button type="button" class="blo-act details-toggle" :aria-pressed="showDetails" data-testid="details-toggle" @click="detailsOn = !detailsOn">
+            {{ showDetails ? 'Hide details' : 'Show details' }}
+          </button>
+        </span>
         <template v-if="activePills.length">
           <button
             v-for="pill in activePills"
@@ -475,21 +490,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-.docs-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-  /* P5-60, the page-overflow fix — see DatasetsView for the long version. */
-  min-width: 0;
-}
-
-.docs-panel {
-  width: 100%;
-  max-width: 820px;
-  min-width: 0;
-}
 
 .docs-header h1 {
   margin: 0 0 6px;
@@ -639,6 +639,10 @@ onMounted(load)
   margin: 0 0 10px 118px;
 }
 
+.result-arrange {
+  display: contents;
+}
+
 .result-line {
   display: flex;
   align-items: center;
@@ -665,7 +669,6 @@ onMounted(load)
   cursor: pointer;
 }
 
-
 .badge {
   padding: 1px 8px;
   font-size: 12px;
@@ -690,8 +693,6 @@ onMounted(load)
   font-weight: 600;
 }
 
-
-
 .row-line {
   margin: 6px 0 0;
   font-size: 12px;
@@ -704,12 +705,6 @@ onMounted(load)
     margin-left: 0;
   }
 
-  .docs-view {
-    padding: 20px 12px 40px;
-  }
-
-  .docs-view,
-  .docs-panel,
   .docs-header {
     min-width: 0;
     max-width: 100%;

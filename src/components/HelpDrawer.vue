@@ -21,6 +21,7 @@ import {
 } from '@/lib/helpRecipes'
 import { lockBodyScroll, unlockBodyScroll } from '@/lib/scrollLock'
 import { useFocusTrap } from '@/composables/useFocusTrap'
+import { shortcut } from '@/lib/shortcut'
 
 const query = ref('')
 const expandedId = ref<string | null>(null)
@@ -183,7 +184,7 @@ onBeforeUnmount(() => {
 
       <p class="help-foot">
         Looking for a thing rather than a how-to?
-        <span class="kbd-hint">Press <kbd>⌘K</kbd> to search everything.</span>
+        <span class="kbd-hint">Press <kbd>{{ shortcut('K') }}</kbd> to search everything.</span>
         <span class="touch-hint">Use the Search button in the header.</span>
       </p>
     </aside>

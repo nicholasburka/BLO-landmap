@@ -342,3 +342,22 @@ describe('compact, over a map', () => {
     expect((await bar({ compact: true })).find('.current-set-bar').exists()).toBe(false)
   })
 })
+
+describe('slim, at the end of a title row', () => {
+  it('is one line with the explanation on hover, and hangs what it opens under it', async () => {
+    mockedPrefs.mockResolvedValue({ currentSet: null })
+    mockedRows.mockResolvedValue([row()])
+    const w = await bar({ slim: true, startFrom: { name: 'Lead pipes', datasets: ['lead-pipes'] } })
+    const line = w.get('[data-testid="current-set-bar-none"]')
+    expect(line.text()).toBe('Not working in a set · Choose a set ▾')
+    expect(line.attributes('title')).toContain('Choose a set to collect datasets')
+    expect(w.find('[data-testid="current-set-bar-why"]').exists()).toBe(false)
+    await w.get('[data-testid="current-set-bar-pick"]').trigger('click')
+    // Starting one from the page is still here, one press in.
+    expect(w.find('.csb-drop [data-testid="current-set-bar-picker-start"]').exists()).toBe(true)
+    // Over the page, so a press on the page puts it away.
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    expect(w.find('[data-testid="current-set-bar-picker"]').exists()).toBe(false)
+  })
+})

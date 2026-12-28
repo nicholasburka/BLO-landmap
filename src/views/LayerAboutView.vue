@@ -157,8 +157,8 @@ watch(
 </script>
 
 <template>
-  <div class="layer-view">
-    <div class="layer-panel">
+  <div class="layer-view blo-page">
+    <div class="layer-panel blo-page-reading">
       <RouterLink to="/datasets?readiness=layers" class="back-link touch-target">← All map layers</RouterLink>
 
       <p v-if="isInternal" class="state-note">Opening this layer's page…</p>
@@ -277,28 +277,6 @@ watch(
 </template>
 
 <style scoped>
-.layer-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-  /* P5-60, the page-overflow fix. App.vue lays the shell out with
-     `display: flex` on `main`, so this route root is a flex item, and a flex
-     item's automatic minimum size is its content's min-content width — the
-     widest table on the page. Without this the whole document scrolls
-     sideways however well the table's own wrapper clips. */
-  min-width: 0;
-}
-
-.layer-panel {
-  width: 100%;
-  max-width: 1000px;
-  /* Beside the pane this is the item that gives way: the table already
-     scrolls inside its own wrapper, and the map has a fixed width. */
-  min-width: 0;
-}
 
 /* The submap (P6-14). A column of its own; `MapPane` lays out the header and
    the map inside it. Not sticky: these route roots are viewport-height flex
@@ -425,10 +403,6 @@ watch(
    enough to read side by side and it keeps the table above the fold. The
    heading scales instead of being cut off. */
 @media (max-width: 640px) {
-  .layer-view {
-    padding: 20px 12px 40px;
-  }
-
   .back-link {
     display: inline-flex;
     align-items: center;
@@ -450,7 +424,6 @@ watch(
   .section-note {
     font-size: 14px;
   }
-
 
   .facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -367,7 +367,7 @@ describe('the filters, each as a URL key (P6-3)', () => {
     expect(toggle.text()).toBe('Show details')
     await toggle.trigger('click')
     expect(toggle.text()).toBe('Hide details')
-    expect(w.get('[data-testid="row-line"]').text()).toBe('Ready as: a table in our archive · Place report: runs')
+    expect(w.get('[data-testid="row-line"]').text()).toBe('A table in our archive. Place reports include it.')
     const queue = await mountAt('/datasets?attention=needs-a-look')
     expect(queue.get('[data-testid="details-toggle"]').attributes('aria-pressed')).toBe('true')
   })
@@ -417,7 +417,7 @@ describe('the rows (P6-3)', () => {
     expect(row.get('[data-testid="row-topic"]').text()).toBe('Environment')
     expect(row.get('[data-testid="row-organization"]').text()).toBe('US EPA')
     await openDetails(w)
-    expect(row.get('[data-testid="row-line"]').text()).toBe('Ready as: a table in our archive · Place report: runs')
+    expect(row.get('[data-testid="row-line"]').text()).toBe('A table in our archive. Place reports include it.')
     expect(row.attributes('href')).toBe('/library/epa-sites')
   })
 
@@ -427,7 +427,7 @@ describe('the rows (P6-3)', () => {
     expect(row.get('[data-testid="row-badge"]').text()).toBe('External source')
     expect(row.find('[data-testid="row-layer-badge"]').exists()).toBe(false)
     await openDetails(w)
-    expect(row.get('[data-testid="row-line"]').text()).toContain('not copied here')
+    expect(row.get('[data-testid="row-line"]').text()).toContain('An external source, looked up when asked.')
   })
 
   it('lists a public map layer as a row of its own, with its publisher and its about page', async () => {
@@ -518,12 +518,17 @@ describe('the page’s states (P6-3)', () => {
 })
 
 describe('phone layout (P5-60 guards)', () => {
-  const css = readStyles('src/views/DatasetsView.vue')
-  const phone = mediaBlock(css, 640)
+  const phone = mediaBlock(readStyles('src/views/DatasetsView.vue'), 640)
 
-  it('keeps the page from setting its own width off a long title', () => {
-    expect(ruleFor(css, '.datasets-view')).toContain('min-width: 0')
-    expect(ruleFor(phone, '.datasets-view')).toContain('max-width: 100%')
+  it('folds the filters behind one button, and says how many are on', async () => {
+    const w = await mountAt('/datasets?readiness=held')
+    const toggle = w.get('[data-testid="phone-filters"]')
+    expect(toggle.text()).toBe('Filters (1 on)')
+    // The class is what a phone hides by; a wide window ignores it.
+    expect(w.get('#datasets-filters').classes()).toContain('blo-filters--closed')
+    await toggle.trigger('click')
+    expect(w.get('#datasets-filters').classes()).not.toContain('blo-filters--closed')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
   })
 
   it('gives the search box a thumb-sized target that does not zoom iOS', () => {
@@ -1227,20 +1232,44 @@ describe('the archive spread (DP-C6)', () => {
 
   beforeEach(() => mockedCatalog.mockResolvedValue(SPREAD_CATALOG))
 
+  // The grid is behind "Browse by subject"; these are about the grid.
+  const GRID_KEY = 'blo:datasets-subjects'
+  beforeEach(() => localStorage.setItem(GRID_KEY, 'open'))
+  afterEach(() => localStorage.removeItem(GRID_KEY))
+
+  it('is one press away, and this browser remembers whether it is open', async () => {
+    localStorage.removeItem(GRID_KEY)
+    const w = await mountAt('/datasets')
+    const toggle = w.get('[data-testid="spread-toggle"]')
+    expect(toggle.text()).toContain('Browse by subject')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(w.find('[data-testid="spread-grid"]').exists()).toBe(false)
+    await toggle.trigger('click')
+    expect(w.find('[data-testid="spread-grid"]').exists()).toBe(true)
+    w.unmount()
+    const again = await mountAt('/datasets')
+    expect(again.find('[data-testid="spread-grid"]').exists()).toBe(true)
+    await again.get('[data-testid="spread-toggle"]').trigger('click')
+    expect(localStorage.getItem(GRID_KEY)).toBe('closed')
+  })
+
+  it('shows every subject at once: nothing scrolls out of sight inside the grid', () => {
+    expect(ruleFor(readStyles('src/components/ArchiveSpread.vue'), '.spread-scroll')).not.toContain('max-height')
+  })
+
   it('shows the full grid with nothing filtered, its cell counts matching the rows that draw', async () => {
     const w = await mountAt('/datasets')
     expect(w.find('[data-testid="spread-grid"]').exists()).toBe(true)
-    expect(w.find('[data-testid="spread-toggle"]').exists()).toBe(false)
     expect(w.get('[data-testid="spread-cell-land-county"]').text().trim()).toBe('1')
     expect(w.get('[data-testid="spread-cell-land-point"]').text().trim()).toBe('1')
     expect(w.get('[data-testid="spread-cell-water-county"]').text().trim()).toBe('0')
     expect(w.get('[data-testid="spread-cell-water-point"]').text().trim()).toBe('1')
   })
 
-  it('collapses to one line the instant a search or a filter is active', async () => {
+  it('gets out of the list’s way the instant a search or a filter is active', async () => {
     const w = await mountAt('/datasets?q=land')
     expect(w.find('[data-testid="spread-grid"]').exists()).toBe(false)
-    expect(w.get('[data-testid="spread-toggle"]').text()).toContain('The archive at a glance')
+    expect(w.get('[data-testid="spread-toggle"]').text()).toContain('Browse by subject')
   })
 
   it('a press on the collapsed line peeks at the grid without touching the filter', async () => {
@@ -1644,7 +1673,7 @@ describe('the editorial backlog is the editor’s (DP-A9)', () => {
     const w = await mountAt('/datasets?q=delta')
     await openDetails(w)
     // What the row can DO is a reader's question, and stays.
-    expect(w.get('[data-testid="row-line"]').text()).toContain('Ready as:')
+    expect(w.get('[data-testid="row-line"]').text()).toContain('A table in our archive.')
     expect(w.find('[data-testid="row-needs-a-look"]').exists()).toBe(false)
   })
 

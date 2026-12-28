@@ -48,9 +48,8 @@ export const SPREAD_YEARS_LABEL = 'Data years'
 export const SPREAD_YEARS_MEANING =
   'How many of the subject’s datasets cover each period, oldest to newest; grey is not stated. Includes datasets that are not on the map.'
 
-/** The one line a reader sees while the grid is collapsed behind a search or
- *  a filter. */
-export const SPREAD_COLLAPSED_LABEL = 'The archive at a glance'
+/** The disclosure's own words: what opening it lets a reader do. */
+export const SPREAD_COLLAPSED_LABEL = 'Browse by subject'
 
 /** Not stated — the same word, and the same meaning, as the Covers facet's
  *  own "no covers date at all" bucket (`DatasetsView`'s `NOT_STATED_LABEL`). */

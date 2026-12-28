@@ -5,7 +5,9 @@
        flash with different words. -->
   <div
     v-if="internalUser && ready"
+    ref="root"
     class="current-set-bar"
+    :class="{ 'current-set-bar--slim': slim }"
     :data-testid="testid"
     role="group"
     aria-label="The set you are working in"
@@ -14,7 +16,7 @@
          surface has a map with something on it. The scratch IS the context,
          so the bar names it rather than pretending there is none. Over a
          map there is one line for all of it, and saving is in the picker. -->
-    <p v-if="showScratch && !compact" class="csb-line" :data-testid="`${testid}-scratch`">
+    <p v-if="showScratch && !tight" class="csb-line" :data-testid="`${testid}-scratch`">
       <span class="csb-label">This map, not saved to a set</span>
       <span class="csb-sep" aria-hidden="true"> · </span>
       <span class="csb-holds" :data-testid="`${testid}-count`">{{ scratchHolds }}</span>
@@ -38,7 +40,7 @@
 
     <!-- STATE 1, over a map: two lines. Where the next Add goes, and the way
          to it. Changing or leaving is behind the "⋯". -->
-    <template v-else-if="current && compact">
+    <template v-else-if="current && tight">
       <p class="csb-compact" :data-testid="`${testid}-working`">
         <span class="csb-compact-name" :title="compactTip">
           <span class="csb-label">Working in </span>
@@ -63,23 +65,6 @@
           Open set
         </RouterLink>
       </p>
-      <div v-if="moreOpen" class="csb-menu" :data-testid="`${testid}-menu`">
-        <p class="csb-why" :data-testid="`${testid}-why`">{{ why }}</p>
-        <button
-          type="button"
-          class="blo-act"
-          :data-testid="`${testid}-change`"
-          :aria-expanded="pickerOpen"
-          @click="togglePicker"
-        >Change</button>
-        <button
-          type="button"
-          class="blo-act"
-          :data-testid="`${testid}-done`"
-          :disabled="busy"
-          @click="done"
-        >Leave set</button>
-      </div>
     </template>
 
     <!-- STATE 1: working in a set. Go (Open set), Show (Change), and the way
@@ -128,7 +113,7 @@
     </p>
 
     <!-- STATE 2: no set and nothing to start one from. -->
-    <p v-else class="csb-line" :data-testid="`${testid}-none`" :title="compact ? why : undefined">
+    <p v-else class="csb-line" :data-testid="`${testid}-none`" :title="tight ? why : undefined">
       <span class="csb-label">Not working in a set</span>
       <span class="csb-sep" aria-hidden="true"> · </span>
       <button
@@ -141,7 +126,7 @@
       <!-- Only where there IS something to start from: a dataset page, a map
            with layers on. A button that would make an empty set is a button
            that teaches a reader the feature does nothing. -->
-      <template v-if="startFrom && !compact">
+      <template v-if="startFrom && !tight">
         <span class="csb-sep" aria-hidden="true"> · </span>
         <button
           type="button"
@@ -154,8 +139,28 @@
     </p>
 
     <!-- What being in a set changes, and what choosing one is for. -->
-    <p v-if="why && !compact" class="csb-why blo-type-meta" :data-testid="`${testid}-why`">{{ why }}</p>
+    <p v-if="why && !tight" class="csb-why blo-type-meta" :data-testid="`${testid}-why`">{{ why }}</p>
 
+    <!-- What opens from the line. In the flow over a map; under the line,
+         over the page, where the line shares a row with the page's title. -->
+    <div v-if="pickerOpen || (current && tight && moreOpen)" class="csb-drop">
+      <div v-if="current && tight && moreOpen" class="csb-menu" :data-testid="`${testid}-menu`">
+        <p class="csb-why" :data-testid="`${testid}-why`">{{ why }}</p>
+        <button
+          type="button"
+          class="blo-act"
+          :data-testid="`${testid}-change`"
+          :aria-expanded="pickerOpen"
+          @click="togglePicker"
+        >Change</button>
+        <button
+          type="button"
+          class="blo-act"
+          :data-testid="`${testid}-done`"
+          :disabled="busy"
+          @click="done"
+        >Leave set</button>
+      </div>
     <!-- The picker. One per surface, shared by every Add control on it — see
          `useCurrentSet`'s `openPicker`. Published sets and the reader's own
          drafts, which is exactly what the list route returns. -->
@@ -190,6 +195,7 @@
         @click="start"
       >Start a set from this page (private draft)</button>
     </div>
+    </div>
 
     <!-- One line, where the control was. Every refusal here is somebody's
          press that did not take, so it is said out loud rather than logged. -->
@@ -217,8 +223,8 @@
  *
  * ## Where it sits
  *
- *  - the finder, the entry page and the dataset page: the first row of the
- *    page, above the title.
+ *  - the finder and the entry page: `slim`, at the end of the title row (or
+ *    of the row with the way back), so the page's own name is read first.
  *  - every PANE: the first row of `PaneLens`, which is what each of the six
  *    pane hosts mounts in `MapPane`'s overlay slot — so the bar reaches all
  *    of them without editing six views, and it sits where the reader already
@@ -235,7 +241,7 @@
  * `v-if` is on the session, so the logged-out panel gains not so much as a
  * wrapper element.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuth } from '@/composables/useAuth'
 import { useCurrentSet } from '@/composables/useCurrentSet'
@@ -273,9 +279,12 @@ const props = withDefaults(
     /** Two lines while working in a set and one while not, for a panel that
      *  covers a map: the rest is on hover. */
     compact?: boolean
+    /** The same words on ONE line, for the end of a page's title row: it must
+     *  not push the title down, so what it opens hangs under it. */
+    slim?: boolean
     testid?: string
   }>(),
-  { startFrom: null, scratchLayers: 0, compact: false, testid: 'current-set-bar' },
+  { startFrom: null, scratchLayers: 0, compact: false, slim: false, testid: 'current-set-bar' },
 )
 
 const emit = defineEmits<{
@@ -303,8 +312,29 @@ const busy = ref(false)
 const note = ref('')
 const error = ref('')
 
+const root = ref<HTMLElement | null>(null)
+
+/** Slim, the menu hangs over the page, so it goes when the reader does:
+ *  a press anywhere else, or Escape. */
+function closeAll(): void {
+  moreOpen.value = false
+  if (pickerOpen.value) closePicker()
+}
+function onOutside(event: Event): void {
+  if (props.slim && !root.value?.contains(event.target as Node)) closeAll()
+}
+function onEscape(event: KeyboardEvent): void {
+  if (props.slim && event.key === 'Escape') closeAll()
+}
+
 onMounted(() => {
   void load()
+  document.addEventListener('pointerdown', onOutside)
+  document.addEventListener('keydown', onEscape)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onOutside)
+  document.removeEventListener('keydown', onEscape)
 })
 
 const holds = computed(() => (current.value ? holdsLine(current.value) : ''))
@@ -326,9 +356,12 @@ const scratchHolds = computed(
   () => `${props.scratchLayers} ${props.scratchLayers === 1 ? 'layer' : 'layers'}`,
 )
 
+/** Both short shapes leave the same things to the hover and the "⋯". */
+const tight = computed(() => props.compact || props.slim)
+
 const why = computed(() => {
   if (current.value) return 'Anything you add goes into this set.'
-  if (props.compact && props.startFrom) return 'Choose a set to collect datasets and layers as you go, or start one from this map.'
+  if (tight.value && props.startFrom) return 'Choose a set to collect datasets and layers as you go, or start one from what is on this page.'
   return showScratch.value ? '' : 'Choose a set to collect datasets and layers as you go.'
 })
 
@@ -415,6 +448,77 @@ const saveAsDraft = start
   gap: 4px;
   font-size: var(--blo-text-meta);
   color: var(--blo-ink-soft, #5c564e);
+}
+
+.csb-drop {
+  display: contents;
+}
+
+.current-set-bar--slim {
+  position: relative;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+/* The name gives way before the controls beside it do. */
+.current-set-bar--slim .csb-compact {
+  order: 2;
+}
+
+.current-set-bar--slim .csb-compact-name {
+  max-width: 22rem;
+}
+
+.current-set-bar--slim .csb-line {
+  order: 3;
+  align-items: center;
+}
+
+.current-set-bar--slim .csb-drop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 2 * var(--blo-page-gutter, 20px)));
+}
+
+.current-set-bar--slim .csb-menu,
+.current-set-bar--slim .csb-picker {
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  border-radius: 6px;
+  box-shadow: var(--blo-shadow-panel);
+}
+
+.current-set-bar--slim .csb-note,
+.current-set-bar--slim .csb-error {
+  order: 4;
+  flex: 1 1 100%;
+}
+
+@media (max-width: 640px) {
+  .current-set-bar--slim {
+    width: 100%;
+  }
+
+  .current-set-bar--slim .csb-compact {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .current-set-bar--slim .csb-drop {
+    left: 0;
+    right: 0;
+    width: auto;
+  }
 }
 
 /* The separator is a text node with its own spaces (" · ") rather than a bare

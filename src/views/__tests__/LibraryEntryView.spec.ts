@@ -1313,7 +1313,7 @@ describe('LibraryEntryView — vocabulary (P5-73)', () => {
 // --- P5-82 / P5-83 -----------------------------------------------------------
 
 describe('the readiness line (P5-82)', () => {
-  it('says what the entry is ready as, whether a report runs, and the reasons', async () => {
+  it('says what the entry is in a sentence, and leaves out how the server read it', async () => {
     mockedEntry.mockResolvedValue(
       drop(
         { inspection: { kind: 'page', checkedAt: '2026-09-08T00:00:00.000Z', page: { insecure: true } } },
@@ -1322,7 +1322,7 @@ describe('the readiness line (P5-82)', () => {
     )
     const w = await mountAt('/library/abc-uuid')
     expect(w.get('[data-testid="readiness"]').text()).toBe(
-      'Ready as: a document collection · Place report: never · text extracted from 3 of 30 files · served over http',
+      'A collection of documents.',
     )
   })
 
@@ -1911,7 +1911,8 @@ describe('a working set, read at its own URL (P7-1)', () => {
   it('says stored codes in words', async () => {
     mockedEntry.mockResolvedValue({ ...SET, kind: 'incoming', status: 'needs-cataloging' })
     const w = await mountAt('/library/memphis-redevelopment')
-    expect(w.findAll('.title-row .badge').map(b => b.text())).toEqual(['to file'])
+    expect(w.get('[data-testid="entry-kind"]').text()).toBe('To file')
+    expect(w.find('[data-testid="entry-status"]').exists()).toBe(false)
     w.unmount()
   })
 
@@ -1998,24 +1999,23 @@ describe('when the data is from (P7-10)', () => {
       }),
     )
     const w = await mountAt('/library/organizations')
-    const line = w.get('[data-testid="entry-dates"]').text()
-    expect(line).toContain('Data from 2019–2023')
-    expect(line).toContain('Published March 2024')
-    expect(line).toContain('Fetched Oct 5, 2026')
+    expect(w.get('[data-testid="fact-covers"]').text()).toBe('Period covered2019–2023')
+    expect(w.get('[data-testid="fact-published"]').text()).toBe('ReleasedMarch 2024')
+    expect(w.get('[data-testid="fact-fetched"]').text()).toBe('Copied into our archiveOct 5, 2026')
   })
 
-  it('reads a snapshot as an as-of, which is the living-inventory case', async () => {
+  it('gives a snapshot its one month, which is the living-inventory case', async () => {
     mockedEntry.mockResolvedValue(
       entry({ meta: { description: 'Data centres.', mentionedBy: [] }, dates: { covers: '2026-10' } }),
     )
     const w = await mountAt('/library/organizations')
-    expect(w.get('[data-testid="entry-dates"]').text()).toBe('As of October 2026')
+    expect(w.get('[data-testid="fact-covers"]').text()).toBe('Period coveredOctober 2026')
   })
 
   it('says nothing where the entry says nothing — an untagged dataset is not a defect', async () => {
     mockedEntry.mockResolvedValue(entry({ meta: { description: 'Parcel boundaries.', mentionedBy: [] } }))
     const w = await mountAt('/library/organizations')
-    expect(w.find('[data-testid="entry-dates"]').exists()).toBe(false)
+    for (const id of ['covers', 'published', 'fetched']) expect(w.find(`[data-testid="fact-${id}"]`).exists(), id).toBe(false)
   })
 
   it('never presents the updatedAt as a date about the data', async () => {
@@ -2030,8 +2030,8 @@ describe('when the data is from (P7-10)', () => {
       }),
     )
     const w = await mountAt('/library/organizations')
-    expect(w.get('[data-testid="entry-dates"]').text()).toBe('Fetched Jan 2, 2024')
-    expect(w.get('[data-testid="entry-dates"]').text()).not.toContain('2026')
+    expect(w.get('[data-testid="fact-fetched"]').text()).toContain('Jan 2, 2024')
+    expect(w.get('[data-testid="dataset-facts"]').text()).not.toContain('2026')
   })
 
   it('does not say it again as a raw manifest row', async () => {
@@ -2448,5 +2448,22 @@ describe('LibraryEntryView — one pane for the whole page (MW-2)', () => {
       await flushPromises()
       expect(router.currentRoute.value.query).toEqual({ q: 'georgia', row: '69' })
     })
+  })
+})
+
+/** 2026-12-28: a dataset's Overview was a date, a filing note and a shut box. */
+describe('a dataset’s Overview says what a reader needs first', () => {
+  it('names what it is in one line, and keeps the tags out of the header', async () => {
+    mockedEntry.mockResolvedValue(entry({ tags: ['broadband', 'fiber'], meta: { description: 'Homes with broadband.', mentionedBy: [] } }))
+    const w = await mountAt('/library/organizations')
+    expect(w.findAll('.meta-row .badge')).toHaveLength(0)
+    expect(w.get('[data-testid="entry-kind"]').text()).toBe('Dataset')
+    expect(w.get('[data-testid="entry-tags"]').text()).toMatch(/^Tags:\s*broadband, fiber$/)
+  })
+
+  it('says when nobody has described it, and who can', async () => {
+    mockedEntry.mockResolvedValue(entry({ meta: { mentionedBy: [] } }))
+    const w = await mountAt('/library/organizations')
+    expect(w.get('[data-testid="entry-no-description"]').text()).toContain('No description yet.')
   })
 })

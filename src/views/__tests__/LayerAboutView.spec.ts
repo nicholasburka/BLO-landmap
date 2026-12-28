@@ -331,12 +331,6 @@ describe('LayerAboutView — phone layout (P5-60)', () => {
     expect(ruleFor(ABOUT_PHONE, '.fact dt')).toContain('font-size: 13px')
   })
 
-  it('can shrink below its content, so the county table never widens the page', () => {
-    // The route root is a flex item of App.vue's `main`; the county table
-    // scrolls inside CountyTable's own wrapper.
-    expect(ruleFor(ABOUT_SFC, '.layer-view')).toContain('min-width: 0')
-  })
-
   it('scales the heading and makes Show on map a 44 px button', async () => {
     const w = await mountAt('/layers/median_home_value')
     expect(w.get('[data-testid="layer-map-link"]').classes()).toContain('touch-target')

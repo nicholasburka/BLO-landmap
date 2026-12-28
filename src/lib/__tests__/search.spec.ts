@@ -119,7 +119,7 @@ describe('searchEverything (P6-6)', () => {
     const { groups } = await searchEverything('org')
     const dataset = groups.find(g => g.name === 'Datasets')!.items[0]
     expect(dataset.badge).toBe('dataset')
-    expect(dataset.verdict).toBe('Ready as: a table in our archive · Place report: runs · county column')
+    expect(dataset.verdict).toBe('A table in our archive. Place reports include it. County column.')
     expect(dataset.href).toBe('/library/organizations')
     // A page opens at its own route, and its filing says nothing about a page.
     const page = groups.find(g => g.name === 'Pages')!.items[0]

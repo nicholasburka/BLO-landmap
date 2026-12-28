@@ -452,8 +452,8 @@ function whoAndWhen(analysis: Analysis): string {
 </script>
 
 <template>
-  <div class="analysis-view">
-    <div class="analysis-panel">
+  <div class="analysis-view blo-page">
+    <div class="analysis-panel blo-page-reading">
       <header class="analysis-header">
         <h1>Analysis</h1>
         <p class="blo-type-body blo-type-body--measure lede">Tools for looking into places and data, and what the team has made
@@ -869,21 +869,6 @@ function whoAndWhen(analysis: Analysis): string {
 </template>
 
 <style scoped>
-.analysis-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-  /* P5-60, the page-overflow fix — see DatasetsView for the long version. */
-  min-width: 0;
-}
-
-.analysis-panel {
-  width: 100%;
-  max-width: 820px;
-  min-width: 0;
-}
 
 .analysis-header h1 {
   margin: 0 0 6px;
@@ -1102,7 +1087,6 @@ function whoAndWhen(analysis: Analysis): string {
   margin: 0;
 }
 
-
 /* P9-14: the reason, in the place the control would have been. Quiet: it is
    an explanation, not a refusal to be argued with. */
 .tool-needs {
@@ -1134,8 +1118,6 @@ function whoAndWhen(analysis: Analysis): string {
   flex-wrap: wrap;
   margin: 16px 0 0;
 }
-
-
 
 /* P12-1: `.blo-type-section` owns the type. A section heading is an eyebrow
    now, so the rule under it would cut it off from what it heads — space does
@@ -1251,12 +1233,6 @@ a.analysis-row:hover {
     padding-left: 0;
   }
 
-  .analysis-view {
-    padding: 20px 12px 40px;
-  }
-
-  .analysis-view,
-  .analysis-panel,
   .analysis-header {
     min-width: 0;
     max-width: 100%;
@@ -1292,7 +1268,6 @@ a.analysis-row:hover {
 }
 
 /* P7-5: the proximity tool on a set's row. */
-
 
 .proximity {
   margin: 10px 0 0;
@@ -1361,7 +1336,6 @@ a.analysis-row:hover {
   border: 1px solid var(--blo-border, #d5d8dd);
   border-radius: 4px;
 }
-
 
 .index-hint {
   font-size: var(--blo-text-meta);

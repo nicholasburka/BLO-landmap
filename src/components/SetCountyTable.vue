@@ -24,6 +24,8 @@
           </button>
         </template>
         <span class="counties-hint">Press a column to sort by it; press ⋯ for more.</span>
+        <!-- The table scrolls in its own box, which nothing else says. -->
+        <span v-if="wider" class="counties-hint" data-testid="counties-wider">Scroll the table sideways for more columns.</span>
         <!-- A Write in the Go/Show/Write grammar's sense of consequence? No:
              nothing is stored and nobody else sees it, so it is a Show. It
              carries EVERY row, which is why it sits beside the cap line. -->
@@ -158,7 +160,7 @@
         <button type="button" class="blo-act" data-testid="county-col-close" @click="menu = ''">Close</button>
       </div>
 
-      <div class="counties-scroll">
+      <div ref="scrollBox" class="counties-scroll">
         <table ref="table" class="counties-table">
           <thead>
             <tr>
@@ -199,7 +201,7 @@
                     :data-testid="`county-sort-${col.id}`"
                     @click="sortBy(col.id)"
                   >
-                    {{ col.name }}<span v-if="sort === col.id" class="c-dir">{{ dir === 'asc' ? '▲' : '▼' }}</span>
+                    {{ col.name }}<span v-if="unsound.has(col.id)" class="c-unsound" data-testid="county-col-unsound">{{ unsound.get(col.id) }}</span><span v-if="sort === col.id" class="c-dir">{{ dir === 'asc' ? '▲' : '▼' }}</span>
                   </button>
                   <button
                     type="button"
@@ -312,7 +314,7 @@ import SetCountyDrawer from '@/components/SetCountyDrawer.vue'
 import PlaceToggle from '@/components/PlaceToggle.vue'
 import { useAuth } from '@/composables/useAuth'
 import HoldAsDatasetForm, { type HoldColumnChoice } from '@/components/HoldAsDatasetForm.vue'
-import { setCountyCsv, setCountyCsvFilename, type DerivedColumn, type HeldDataset } from '@/lib/workingSets'
+import { derivedFreshnessBadge, setCountyCsv, setCountyCsvFilename, type DerivedColumn, type HeldDataset } from '@/lib/workingSets'
 import { getCountyByGeoId, initCountyLookup } from '@/lib/countyLookup'
 import { readable } from '@/lib/layerStats'
 
@@ -401,6 +403,26 @@ const emit = defineEmits<{
    *  re-reads the layer manifest so the new layer draws. */
   held: [HeldDataset]
 }>()
+
+/** Whether some of the columns are past the table's right edge. */
+const scrollBox = ref<HTMLElement | null>(null)
+const wider = ref(false)
+const boxSizes = new ResizeObserver(() => {
+  const box = scrollBox.value
+  wider.value = !!box && box.scrollWidth > box.clientWidth + 2
+})
+watch(scrollBox, box => {
+  boxSizes.disconnect()
+  if (!box) return
+  boxSizes.observe(box)
+  if (box.firstElementChild) boxSizes.observe(box.firstElementChild)
+}, { flush: 'post', immediate: true })
+onBeforeUnmount(() => boxSizes.disconnect())
+
+/** The calculated columns whose numbers need a look, and the word for why. */
+const unsound = computed(
+  () => new Map(props.columns.filter(c => derivedFreshnessBadge(c)).map(c => [c.id, derivedFreshnessBadge(c)])),
+)
 
 const { internalUser } = useAuth()
 
@@ -841,6 +863,7 @@ function download(): void {
    page scroll sideways. */
 .counties-scroll {
   overflow-x: auto;
+  background: #ffffff;
   border: 1px solid var(--blo-cream-divider);
   border-radius: 8px;
 }
@@ -922,6 +945,14 @@ function download(): void {
 .c-menu:hover,
 .c-menu[aria-expanded='true'] {
   color: var(--blo-green-deep);
+}
+
+/* The same words the notice above the table uses for the same column. */
+.c-unsound {
+  display: block;
+  font-size: var(--blo-text-eyebrow);
+  font-weight: 500;
+  color: var(--blo-orange-deep, #e0530b);
 }
 
 .c-dir {
@@ -1037,6 +1068,11 @@ thead .c-num .c-sort {
   .counties-table .c-name {
     max-width: 9.5rem;
     white-space: normal;
+  }
+
+  /* So that one whole column of numbers fits beside the names. */
+  .c-num .c-sort {
+    max-width: 7rem;
   }
 
   .c-open {

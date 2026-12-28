@@ -16,7 +16,7 @@
         Loading layers…
       </span>
     </p>
-    <ul class="set-layers" data-testid="set-layer-list">
+    <ul ref="list" class="set-layers" :class="{ 'set-layers--more': below }" data-testid="set-layer-list" @scroll.passive="countBelow">
     <!-- DW-1: Nick's shape for the pane's library list — one row per
          dataset, its measures nested and collapsed beneath it, composites
          gathered under their own "Indexes from sets" heading after the datasets.
@@ -119,13 +119,17 @@
       </li>
     </template>
     </ul>
+    <!-- The list is as tall as the map leaves it, so it says when it goes on. -->
+    <button v-if="below" type="button" class="set-layers-below" data-testid="set-layers-below" @click="scrollOn">
+      {{ below }} more {{ below === 1 ? 'layer' : 'layers' }} <span aria-hidden="true">↓</span>
+    </button>
     <!-- The scale those layers are drawn in, where a host has one to show. -->
     <slot />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { MapLayerState } from '@/composables/useMapState'
 import { LAYER_REGISTRY } from '@/config/layerRegistry'
 import LayerRow from '@/components/LayerRow.vue'
@@ -405,6 +409,32 @@ function toggleGroup(id: string): void {
   else openGroups.value.add(id)
 }
 
+/** How many rows are out of sight past the bottom of the list. */
+const list = ref<HTMLElement | null>(null)
+const below = ref(0)
+
+function countBelow(): void {
+  const box = list.value
+  if (!box) return
+  const edge = box.getBoundingClientRect().bottom
+  below.value = [...box.children].filter(row => row.getBoundingClientRect().top > edge - 16).length
+}
+
+function scrollOn(): void {
+  const box = list.value
+  box?.scrollBy({ top: box.clientHeight * 0.8, behavior: 'smooth' })
+}
+
+const listSizes = new ResizeObserver(countBelow)
+onMounted(() => {
+  if (!list.value) return
+  listSizes.observe(list.value)
+  // The rows arrive with the manifest, and a row grows when it is opened.
+  new MutationObserver(countBelow).observe(list.value, { childList: true, subtree: true })
+  countBelow()
+})
+onBeforeUnmount(() => listSizes.disconnect())
+
 /** "1 measure", "9 measures" — the disclosure's own label. */
 function measuresLabel(count: number): string {
   return `${count} measure${count === 1 ? '' : 's'}`
@@ -440,6 +470,27 @@ function measuresLabel(count: number): string {
   flex: 0 1 auto;
   min-height: 3rem;
   overflow-y: auto;
+}
+/* A row cut by the edge fades, so it reads as going on rather than as broken. */
+.set-layers--more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+.set-layers-below {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--blo-text-caption);
+  font-weight: 500;
+  color: var(--blo-green-deep, #1f7a2e);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.set-layers-below:hover {
+  text-decoration: underline;
 }
 /* DW-1: the one rule this grouping gets — a measure reads as nested
    under its dataset by being indented under it, nothing else. */

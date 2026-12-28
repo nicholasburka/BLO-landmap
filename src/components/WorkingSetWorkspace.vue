@@ -43,6 +43,8 @@ import DatasetView, { type DatasetHostMap } from '@/views/DatasetView.vue'
 import MapPane from '@/components/MapPane.vue'
 import { MAX_DEEP_LINK_FIT, MAX_ORIGIN_TITLE_LENGTH, type MapFocus } from '@/lib/mapDeepLinks'
 import type { MapFitRequest } from '@/components/MapCanvas.vue'
+import ClampedText from '@/components/ClampedText.vue'
+import SetColumnNotices from '@/components/SetColumnNotices.vue'
 import SetCountyTable, { type SetColumnControls } from '@/components/SetCountyTable.vue'
 import SetDatasetList from '@/components/SetDatasetList.vue'
 import SetLifecycleControls from '@/components/SetLifecycleControls.vue'
@@ -1004,11 +1006,12 @@ watch(placesFilter, on => {
 watch([map.isOpen, map.focus, focusCounty], ([open], [was]) => {
   if ((was && !open) || map.focus.value || focusCounty.value) beforeFilter.value = null
 })
-const paneFit = computed<MapFitRequest | null>(() =>
-  placesFilter.value && !map.focus.value
-    ? { geoIds: places.value, ...PLACES_FRAME }
-    : beforeFilter.value ?? map.fit.value,
-)
+const paneFit = computed<MapFitRequest | null>(() => {
+  if (placesFilter.value && !map.focus.value) return { geoIds: places.value, ...PLACES_FRAME }
+  if (beforeFilter.value) return beforeFilter.value
+  // Whatever is framed, the panel keeps its room.
+  return map.fit.value && { padding: PLACES_FRAME.padding, ...map.fit.value }
+})
 
 /**
  * How tall the map is: what the window has left below the heading, so the
@@ -1134,39 +1137,24 @@ const mapColumns = computed(() =>
   }),
 )
 
-/**
- * The columns whose inputs have moved, or cannot be checked (P7-6).
- *
- * Counted into one line in the HEADER, which sits outside both interface
- * panes — so the caveat reaches a reader on the data interface too, where the
- * derived values are indistinguishable from county-context columns once they
- * are inside the explorer's table. "Stale must be visible, never silent"
- * cannot be half a feature that only holds on the map.
- */
+/** The columns whose inputs have moved, or cannot be checked (P7-6). Named and
+ *  explained by `SetColumnNotices`, above the table they are in; the header
+ *  only says there is something to look at, on every tab. */
 const unsound = computed(() => columns.value.filter(c => c.freshness !== 'fresh'))
 
 const unsoundLine = computed(() => {
-  const stale = unsound.value.filter(c => c.freshness === 'stale')
-  const unchecked = unsound.value.filter(c => c.freshness === 'unknown')
-  const parts: string[] = []
-  if (stale.length) {
-    parts.push(
-      `${calculatedPhrase(stale)} ${stale.length === 1 ? 'is' : 'are'} out of date: ` +
-        `${stale.map(c => c.label).join(', ')}.`,
-    )
-  }
-  if (unchecked.length) {
-    parts.push(
-      `${unchecked.length === 1 ? 'One column does' : `${unchecked.length} columns do`} not record what ` +
-        `${unchecked.length === 1 ? 'it was' : 'they were'} measured from, so ` +
-        `${unchecked.length === 1 ? 'it cannot' : 'they cannot'} be checked.`,
-    )
-  }
-  // Named on the map interface, where each one also carries its own sentence
-  // and its own re-run.
-  if (stale.length) parts.push('The numbers still show. The Map tab says what changed.')
-  return parts.join(' ')
+  const n = unsound.value.length
+  if (!n) return ''
+  return `${n} calculated ${n === 1 ? 'column needs' : 'columns need'} a look`
 })
+
+async function showUnsound(): Promise<void> {
+  show('counties')
+  // The tab is a query change, so it is drawn a navigation later.
+  await router.isReady()
+  await nextTick()
+  jumpTo('set-column-notices')
+}
 
 // --- Re-running one (P7-6) -------------------------------------------------
 
@@ -1274,7 +1262,7 @@ function columnControls(id: string): SetColumnControls | null {
   return {
     // The same gate the Map tab's button uses: a fresh column has nothing to
     // re-run, and a column that records no analysis cannot say what it would.
-    canRerun: row.freshness === 'stale' && row.canRerun,
+    canRerun: row.freshness !== 'fresh' && row.canRerun,
     rerunning: rerunning.value === id,
     layerId: row.layerId,
     drawing: row.drawing,
@@ -1598,7 +1586,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="set-workspace" data-testid="set-workspace">
+  <div class="blo-page">
+  <div class="set-workspace blo-page-workspace" data-testid="set-workspace">
     <!-- P9-16: the other surface you could not navigate from. The workspace
          is the densest page in the product and offered exactly one way out. -->
     <RouterLink to="/sets" class="back-link">← Sets</RouterLink>
@@ -1622,49 +1611,42 @@ onMounted(async () => {
     <template v-else-if="set">
       <header ref="workspaceHead" class="workspace-head">
         <h1 data-testid="workspace-title">{{ set.name }}</h1>
-        <!-- P11-2 left this saying "Over <set name>" under an h1 that is now
-             the set's own name — the page introduced itself twice. What it is
-             for is the LINK (to the set's library entry, which is a different
-             thing from this working surface) and the counts. -->
-        <p class="blo-type-meta set-line" data-testid="workspace-set">
-          <span class="set-holds" data-testid="workspace-holds">{{ holds }}</span>
-          ·
-          <RouterLink :to="workingSetHref(set.slug)" data-testid="workspace-set-link">Its page in the library</RouterLink>
-        </p>
-        <p v-if="set.purpose" class="blo-type-body blo-type-body--measure set-purpose" data-testid="workspace-purpose">{{ set.purpose }}</p>
-        <!-- DP-B2: what this set IS in the library, and what can be done to
-             it. In the header because a set's standing is not a property of
-             either interface — a reader on the Counties tab is as entitled to
-             know it is a draft nobody else can see. A change re-reads the set
-             (`reloadSet`), which is what keeps the pill, the share link and
-             the layer list from disagreeing after a publish. -->
-        <!-- DP-D1: the id is the target of the Counties tab's "Publish the set
-             first", which is the one control that can only be pressed here. -->
-        <SetLifecycleControls id="set-lifecycle" :set="set" @changed="reloadSet" @deleted="reloadSet" />
-        <!-- P7-6: in the HEADER, which is outside both interface panes, so a
-             reader on the data interface is told too. Inside the explorer a
-             derived column is indistinguishable from a county-context one, and
-             a caveat that only holds on the map is not a caveat. -->
-        <p v-if="unsoundLine" class="set-unsound" data-testid="workspace-unsound">{{ unsoundLine }}</p>
-        <!-- P11-8/P11-9: the two scoped surfaces, reached FROM the set they
-             scope to. The scope is a query key, so these are plain links. -->
-        <p class="blo-actions set-scoped" data-testid="workspace-scoped">
-          <RouterLink
-            :to="workingSetPlaceHref(set.slug)"
-            class="blo-type-action"
-            data-testid="scoped-place"
-          >Place report</RouterLink>
-          <RouterLink
-            :to="`/search?set=${encodeURIComponent(set.slug)}`"
-            class="blo-type-action"
-            data-testid="scoped-search"
-          >Search in this set</RouterLink>
-          <RouterLink
-            :to="`/chat?set=${encodeURIComponent(set.slug)}`"
-            class="blo-type-action"
-            data-testid="scoped-chat"
-          >Ask about this set</RouterLink>
-        </p>
+        <!-- Everything about the set in three lines, so the map or the table
+             under them has most of the window: its standing, whose it is and
+             what it holds; what it is for; what can be done with it.
+             DP-B2: in the header because a set's standing is not a property of
+             either interface. A change re-reads the set (`reloadSet`), which is
+             what keeps the pill, the share link and the layer list agreeing.
+             DP-D1: the id is the target of the Counties tab's "publish the set
+             first". -->
+        <SetLifecycleControls id="set-lifecycle" :set="set" @changed="reloadSet" @deleted="reloadSet">
+          <template #standing>
+            <span class="set-line" data-testid="workspace-set">
+              <span class="set-holds" data-testid="workspace-holds">{{ holds }}</span>
+              ·
+              <RouterLink :to="workingSetHref(set.slug)" data-testid="workspace-set-link">Its page in the library</RouterLink>
+              <!-- P7-6: said on every tab, because in the table a calculated
+                   column looks like any other. What is wrong, and what to do
+                   about it, is beside the column. -->
+              <template v-if="unsoundLine">
+                ·
+                <button type="button" class="link-btn set-unsound" data-testid="workspace-unsound" @click="showUnsound">{{ unsoundLine }}</button>
+              </template>
+            </span>
+          </template>
+          <template v-if="set.purpose" #about>
+            <ClampedText class="blo-type-body set-purpose" data-testid="workspace-purpose" testid="workspace-purpose-more">{{ set.purpose }}</ClampedText>
+          </template>
+          <!-- P11-8/P11-9: the scoped surfaces, reached FROM the set they scope
+               to. The scope is a query key, so these are plain links. -->
+          <template #links>
+            <span class="blo-actions set-scoped" data-testid="workspace-scoped">
+              <RouterLink :to="workingSetPlaceHref(set.slug)" class="blo-type-action" data-testid="scoped-place">Place report</RouterLink>
+              <RouterLink :to="`/search?set=${encodeURIComponent(set.slug)}`" class="blo-type-action" data-testid="scoped-search">Search in this set</RouterLink>
+              <RouterLink :to="`/chat?set=${encodeURIComponent(set.slug)}`" class="blo-type-action" data-testid="scoped-chat">Ask about this set</RouterLink>
+            </span>
+          </template>
+        </SetLifecycleControls>
 
         <!-- A set may carry saved framings, and all of them read these rows.
              Worth saying here, because it is the reason the set and the view
@@ -1942,7 +1924,7 @@ onMounted(async () => {
                    the stored column, which is a different kind of thing from
                    the two beside it, and used to look identical to them. -->
               <button
-                v-if="column.freshness === 'stale' && column.canRerun"
+                v-if="column.freshness !== 'fresh' && column.canRerun"
                 type="button"
                 class="blo-act"
                 :disabled="!!rerunning"
@@ -2052,6 +2034,14 @@ onMounted(async () => {
              `columnControls` reads that row, so neither surface can grow a
              control the other lacks. The verbs go back to the one set of
              handlers for the same reason. -->
+        <SetColumnNotices
+          id="set-column-notices"
+          :columns="unsound"
+          :rerunning="rerunning"
+          :busy="busyColumn"
+          @rerun="rerun"
+          @remove="removeColumn"
+        />
         <SetCountyTable
           :layers="analysableLayers"
           :columns="tableColumns"
@@ -2144,19 +2134,14 @@ onMounted(async () => {
       </section>
     </template>
   </div>
+  </div>
 </template>
 
 <style scoped>
-.set-workspace {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 20px;
-  min-width: 0;
-}
 
 .back-link {
   display: inline-block;
-  margin-bottom: 12px;
+  margin-bottom: 2px;
   font-size: 13px;
   color: var(--blo-stone);
   text-decoration: none;
@@ -2169,17 +2154,31 @@ onMounted(async () => {
 /* P9-15: this was 22px Inter — the smallest title in the product, on its
    deepest and densest page. */
 .workspace-head h1 {
-  margin: 0;
+  margin: 0 0 4px;
   font-family: var(--blo-font-display);
   font-size: 1.7rem;
   font-weight: 500;
+  line-height: 1.25;
   color: var(--blo-ink, #111);
 }
 
-.set-line,
-.set-purpose,
+.set-line {
+  font-size: var(--blo-text-meta);
+  color: var(--blo-stone);
+}
+
+.set-line::before {
+  content: '· ';
+  margin-left: -2px;
+}
+
+/* Wider than running prose, because it is held to two lines. */
+.set-purpose {
+  max-width: 120ch;
+}
+
 .set-scoped {
-  margin: 8px 0 0;
+  margin-left: auto;
 }
 
 .set-siblings {
@@ -2214,7 +2213,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 16px;
-  margin: 14px 0 8px;
+  margin: 10px 0 8px;
   border-bottom: 1px solid var(--blo-cream-divider, #e0d9ca);
 }
 
@@ -2246,32 +2245,32 @@ onMounted(async () => {
 
 /* A short window: the page's own heading gives the map some room. */
 @media (min-width: 1024px) and (max-height: 800px) {
-  .set-workspace {
-    position: relative;
+  .blo-page {
     padding-top: 10px;
-  }
-
-  .back-link {
-    margin-bottom: 2px;
   }
 
   .workspace-head h1 {
     font-size: 1.35rem;
   }
 
-  .workspace-head .set-line {
-    margin-top: 2px;
-  }
-
-  .workspace-head .set-scoped {
-    position: absolute;
-    top: 10px;
-    right: 20px;
-    margin: 0;
-  }
-
   .tab-row {
     margin-top: 6px;
+  }
+}
+
+@media (max-width: 640px) {
+  .workspace-head h1 {
+    font-size: clamp(20px, 6.5vw, 1.7rem);
+    overflow-wrap: anywhere;
+  }
+
+  .set-scoped {
+    margin-left: 0;
+  }
+
+  /* On a line of its own here, so there is nothing to separate it from. */
+  .set-line::before {
+    content: none;
   }
 }
 
@@ -2507,18 +2506,7 @@ onMounted(async () => {
   color: var(--blo-orange-deep, #e65100);
 }
 
-/* `.act`'s geometry from NeedsALookNote, which is this codebase's small
-   inline action beside a value that needs attention. */
-
-/* The header line — the half a reader on the DATA interface sees, where a
-   derived column is indistinguishable from a county-context one. The row-level
-   gap line's own styling (DatasetsView, DocsView). */
 .set-unsound {
-  margin: 4px 0 0;
-  font-size: 12px;
-  font-style: italic;
-  color: var(--blo-orange-deep, #e65100);
-  min-width: 0;
-  overflow-wrap: anywhere;
+  color: var(--blo-green-deep, #1f7a2e);
 }
 </style>

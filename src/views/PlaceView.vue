@@ -512,8 +512,8 @@ function downloadCsv(): void {
 </script>
 
 <template>
-  <div class="place-view">
-    <div class="place-panel">
+  <div class="place-view blo-page">
+    <div class="place-panel blo-page-reading">
       <RouterLink v-if="origin" :to="origin.path" class="back-link" data-testid="place-back">← Back to {{ origin.title }}</RouterLink>
       <header class="place-header">
         <h1 data-testid="place-heading">Place report</h1>
@@ -837,28 +837,6 @@ function downloadCsv(): void {
 </template>
 
 <style scoped>
-.place-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-  /* P5-60, the page-overflow fix. App.vue lays the shell out with
-     `display: flex` on `main`, so this route root is a flex item, and a flex
-     item's automatic minimum size is its content's min-content width — the
-     widest table on the page. Without this the whole document scrolls
-     sideways however well the table's own wrapper clips. */
-  min-width: 0;
-}
-
-.place-panel {
-  width: 100%;
-  max-width: 900px;
-  /* The compact source tables scroll inside their cards; this keeps their
-     width from reaching the page (P5-60). */
-  min-width: 0;
-}
 
 /* MW-2: the submap. A column of its own, the way the other panes are;
    `MapPane` lays out its own header and canvas inside it. */
@@ -1434,10 +1412,6 @@ function downloadCsv(): void {
    numbers go two-up so the card is short enough to take in, every section is
    a full-width card, and the action row becomes a strip you swipe. */
 @media (max-width: 640px) {
-  .place-view {
-    padding: 20px 12px 40px;
-  }
-
   .place-header h1 {
     font-size: clamp(20px, 6.5vw, 1.7rem);
   }

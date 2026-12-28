@@ -2,7 +2,7 @@
   <span v-if="internalUser && (canPress || isIn)" class="place-toggle" :class="{ 'place-toggle--icon': icon }">
     <!-- A reader who may not change the set still sees what is marked in it. -->
     <span v-if="!canPress" class="place-toggle-fixed" :data-testid="`${testid}-fixed`" :title="icon ? 'Marked' : undefined">
-      <template v-if="icon"><span aria-hidden="true">✓</span><span class="place-toggle-sr">Marked</span></template>
+      <template v-if="icon"><MarkIcon filled /><span class="place-toggle-sr">Marked</span></template>
       <template v-else>Marked ✓</template>
     </span>
     <button
@@ -21,10 +21,16 @@
       @mouseleave="fresh = false"
       @blur="fresh = false"
     >
-      <span class="place-toggle-rest">{{ words.rest }}</span>
+      <span class="place-toggle-rest">
+        <MarkIcon v-if="icon" class="place-toggle-mark" :filled="isIn" />
+        <span class="place-toggle-word">{{ words.rest }}</span>
+      </span>
       <!-- What a press does, shown on the way to pressing it. Both words are
            always laid out, so the button does not change size under the mouse. -->
-      <span v-if="isIn" class="place-toggle-out">{{ words.out }}</span>
+      <span v-if="isIn" class="place-toggle-out">
+        <MarkIcon v-if="icon" class="place-toggle-mark" />
+        <span class="place-toggle-word">{{ words.out }}</span>
+      </span>
     </button>
     <template v-if="!home">
       <!-- Where it goes, and the way to it once it is there. -->
@@ -71,6 +77,7 @@
  */
 import { computed, inject, nextTick, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import MarkIcon from '@/components/MarkIcon.vue'
 import PlaceUndo from '@/components/PlaceUndo.vue'
 import { useAuth } from '@/composables/useAuth'
 import { MAX_COMPARE_COUNTIES } from '@/lib/compare'
@@ -93,7 +100,8 @@ const props = withDefaults(
     name?: string
     /** For a table row under a "Marked" header: "Mark" alone. */
     compact?: boolean
-    /** For a table with no width to give: a tick or a plus. */
+    /** For a table's own column: the word on a wide window, and on a narrow
+     *  one a flag, empty or filled. */
     icon?: boolean
     testid?: string
   }>(),
@@ -113,13 +121,12 @@ const toShortlist = computed(() => !home && placesReady.value && !placesSet.valu
 const full = computed(() => toShortlist.value && !isIn.value && placesCount.value >= MAX_COMPARE_COUNTIES)
 
 const words = computed(() => {
-  if (props.icon) return { rest: isIn.value ? '✓' : '+', out: '×' }
   if (toShortlist.value) {
     if (full.value) return { rest: 'Shortlist full', out: '' }
     return { rest: isIn.value ? 'On shortlist' : 'Add to shortlist', out: 'Take off shortlist' }
   }
   if (isIn.value) return { rest: 'Marked ✓', out: 'Unmark' }
-  return { rest: props.compact ? 'Mark' : 'Mark this county', out: '' }
+  return { rest: props.compact || props.icon ? 'Mark' : 'Mark this county', out: '' }
 })
 
 /** The shortlist is easy to take for the team's, and easy to lose. */
@@ -241,12 +248,24 @@ async function undo(): Promise<void> {
   outline-offset: 2px;
 }
 
-.place-toggle--icon .place-toggle-btn,
-.place-toggle--icon .place-toggle-fixed {
-  min-width: 26px;
-  padding: 2px 4px;
-  font-weight: 600;
-  text-align: center;
+.place-toggle-mark {
+  display: none;
+}
+
+/* A narrow table has no room for the word; the button's name keeps it. */
+@media (max-width: 1023px) {
+  .place-toggle--icon .place-toggle-word {
+    display: none;
+  }
+
+  .place-toggle--icon .place-toggle-mark {
+    display: block;
+  }
+
+  .place-toggle--icon .place-toggle-btn {
+    min-width: 28px;
+    padding: 4px;
+  }
 }
 
 .place-toggle-fixed {

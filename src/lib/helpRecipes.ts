@@ -13,6 +13,7 @@
  *    always lands somewhere real. Its path must be a route (see the spec).
  */
 import { ref } from 'vue'
+import { shortcut } from '@/lib/shortcut'
 
 /** The shelves of the manual, in the order the drawer lists them. */
 export const RECIPE_TAGS = ['Find things', 'Ask', 'Look at data', 'Maps', 'Sets', 'Add things', 'Read'] as const
@@ -35,12 +36,12 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     tag: 'Find things',
     href: '/search',
     steps: [
-      'Press ⌘K (Ctrl-K on Windows) from any page, or click "Search" in the top bar.',
+      `Press ${shortcut('K')} from any page, or click "Search" in the top bar.`,
       'Type a few words — datasets, pages, analyses, documents, notes, layers and sources are all searched at once.',
       'The results are grouped by kind, each with a badge and one line about it; press one to open it.',
       'Narrow them with the chips: kind, publisher, topic, type, purpose.',
       'When little else matches, an "Inside documents" group lists the pages of documents the phrase appears on.',
-      'In the ⌘K box, ↑ and ↓ move through the results and Enter opens the highlighted one; Enter with nothing highlighted opens the full Search page.',
+      'In the search box, ↑ and ↓ move through the results and Enter opens the highlighted one; Enter with nothing highlighted opens the full Search page.',
     ],
   },
   {
@@ -376,7 +377,7 @@ export const HELP_RECIPES: readonly HelpRecipe[] = [
     steps: [
       'Open "Docs", type a title into "New page title…", and press "New page".',
       'Write on the left; the preview beside it shows how the page will read (on a narrow screen, swap between "Write" and "Preview").',
-      'Use the toolbar for headings, bold, lists, links and tables — ⌘B, ⌘I and ⌘K do the same job.',
+      `Use the toolbar for headings, bold, lists, links and tables. ${shortcut('B')}, ${shortcut('I')} and ${shortcut('K')} do the same job.`,
       'Press "Create page" to save it. After that the button says "Save".',
       'If you wander off mid-sentence your text is kept as a draft, and the editor offers it back when you return.',
     ],

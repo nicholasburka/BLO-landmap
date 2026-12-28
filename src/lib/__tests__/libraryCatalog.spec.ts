@@ -704,11 +704,11 @@ describe('suggested filing (P5-47)', () => {
 describe('readiness (P5-82)', () => {
   it('writes the line the entry page shows, notes and all', () => {
     expect(readinessLine({ as: 'collection', placeReport: 'never', notes: ['served over http'] })).toBe(
-      'Ready as: a document collection · Place report: never · served over http',
+      'A collection of documents.',
     )
-    expect(readinessLine({ as: 'source', placeReport: 'runs', notes: [] })).toBe('Ready as: an external source · Place report: runs')
+    expect(readinessLine({ as: 'source', placeReport: 'runs', notes: [] })).toBe('An external source, looked up when asked. Place reports include it.')
     expect(readinessLine({ as: 'link', placeReport: 'candidate', notes: ['not read yet'] })).toBe(
-      'Ready as: a link · Place report: could run if added as an external source · not read yet',
+      'A link. Place reports could include it if it were added as an external source. Not read yet.',
     )
   })
 
