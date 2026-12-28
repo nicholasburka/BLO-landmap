@@ -87,3 +87,18 @@ describe('ChatToolLine — elapsed time on a running line (P16-13)', () => {
     expect(w.find('[data-testid="chat-tool-elapsed"]').exists()).toBe(false)
   })
 })
+
+describe('ChatToolLine — names, not ids', () => {
+  const done: ChatToolCall = { ...CALL, status: 'done', summary: 'Read “EPA-regulated sites” for 2 counties', ref: 'internal-regulated-sites-county' }
+
+  it('keeps the id to the hover', () => {
+    const w = mountIt(done)
+    expect(w.text()).not.toContain('internal-')
+    expect(w.get('.tool-text').attributes('title')).toBe('internal-regulated-sites-county')
+  })
+
+  it('says how many identical calls it stands for', () => {
+    const w = mount(ChatToolLine, { props: { call: done, times: 2 } })
+    expect(w.get('[data-testid="chat-tool-summary"]').text()).toBe('Read “EPA-regulated sites” for 2 counties · 2 times')
+  })
+})

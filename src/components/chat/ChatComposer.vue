@@ -73,7 +73,7 @@ function onKeydown(event: KeyboardEvent): void {
       @input="resize"
     ></textarea>
     <button v-if="streaming" type="button" class="composer-stop" data-testid="chat-stop" @click="emit('stop')">Stop</button>
-    <button v-else type="submit" class="composer-send" :disabled="!text.trim()" data-testid="chat-send">Send</button>
+    <button v-else type="submit" class="blo-act blo-act--write blo-act--lg composer-send" :disabled="!text.trim()" data-testid="chat-send">Send</button>
   </form>
 </template>
 
@@ -112,31 +112,31 @@ function onKeydown(event: KeyboardEvent): void {
   background: var(--blo-cream, #f7f4ee);
 }
 
+/* As tall as the box it sits beside; the look is `.blo-act`'s. */
 .composer-send,
 .composer-stop {
   flex: 0 0 auto;
-  padding: 10px 20px;
-  font: inherit;
-  font-weight: 600;
-  color: #fff;
-  border: 0;
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: var(--blo-text-body);
   border-radius: 12px;
-  cursor: pointer;
 }
 
-.composer-send {
-  background: var(--blo-green-deep, #1f7a2e);
-}
-
+/* Nothing typed: hollow and grey, so it cannot be taken for the green one. */
 .composer-send:disabled {
-  background: var(--blo-stone-soft, #9a948e);
-  cursor: default;
+  color: var(--blo-stone-soft, #9a948e);
+  background: transparent;
+  border: 1px dashed var(--blo-cream-divider, #e0d9ca);
+  opacity: 1;
 }
 
 .composer-stop {
+  font: inherit;
+  font-weight: 600;
   color: var(--blo-ink, #111);
   background: #fff;
   border: 1px solid var(--blo-cream-divider, #e0d9ca);
+  cursor: pointer;
 }
 
 @media (max-width: 640px) {
