@@ -91,6 +91,21 @@ export const WORKING_SET_DATASETS_MAX = 100
 export const WORKING_SET_LAYERS_MAX = 50
 export const WORKING_SET_PURPOSE_MAX = 500
 
+/**
+ * A set's own words, inside the cap, ending at a word.
+ *
+ * It was a bare `slice`, so a description over the cap was stored, and shown,
+ * stopping in the middle of a word with nothing to say it went on. Read back
+ * through the same rule: a stored text that is exactly the cap long and does
+ * not end a sentence is one of those.
+ */
+export function clipPurpose(value: string): string {
+  const text = value.trim()
+  const cut = text.length > WORKING_SET_PURPOSE_MAX || (text.length === WORKING_SET_PURPOSE_MAX && !/[.!?…"”’')\]]$/.test(text))
+  if (!cut) return text
+  return `${text.slice(0, WORKING_SET_PURPOSE_MAX - 1).replace(/[\s,;:]*\s\S*$/, '')}…`
+}
+
 // --- Selections (PP-A1): the shape and its caps --------------------------------
 
 /** How many selections a set may hold. The first interface makes one; the
@@ -287,14 +302,14 @@ export function readWorkingSet(meta: Record<string, unknown>, slug: string): Wor
   const selections = readSelections(meta.selections)
   return {
     title: typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : slug,
-    purpose: typeof meta.purpose === 'string' ? meta.purpose.trim().slice(0, WORKING_SET_PURPOSE_MAX) : '',
+    purpose: typeof meta.purpose === 'string' ? clipPurpose(meta.purpose) : '',
     // DP-B1: absent reads as `published`, which is what every set written
     // before the lifecycle existed actually is — it has a row in the catalog
     // and lives under `library/working-sets/`. An unknown word reads the same
     // way, by the tolerance rule this whole function follows.
     status: isWorkingSetStatus(meta.status) ? meta.status : 'published',
     ...(typeof meta.whatItAnswers === 'string' && meta.whatItAnswers.trim()
-      ? { whatItAnswers: meta.whatItAnswers.trim().slice(0, WORKING_SET_PURPOSE_MAX) }
+      ? { whatItAnswers: clipPurpose(meta.whatItAnswers) }
       : {}),
     ...(typeof meta.shareKey === 'string' && meta.shareKey.trim() ? { shareKey: meta.shareKey.trim() } : {}),
     ...(typeof meta.deletedAt === 'string' && meta.deletedAt ? { deletedAt: meta.deletedAt } : {}),

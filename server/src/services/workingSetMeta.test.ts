@@ -4,6 +4,8 @@ import {
   SELECTION_NAME_MAX,
   SELECTION_PLACES_MAX,
   SELECTION_RULE_MAX_BYTES,
+  WORKING_SET_PURPOSE_MAX,
+  clipPurpose,
   describeWorkingSet,
   patchSelection,
   putSelection,
@@ -242,5 +244,26 @@ describe('editing a selection (PP-A1)', () => {
     const full = Array.from({ length: SELECTIONS_MAX }, (_, i) => ({ ...PLACES, id: `s-${i}` }))
     expect(putSelection(full, 'one-more', {}, NOW).error).toContain('at most 20 selections')
     expect(putSelection(full, 's-3', { name: 'Still editable' }, NOW).error).toBeUndefined()
+  })
+})
+
+describe('clipPurpose', () => {
+  it('ends an over-long description at a word, with an ellipsis, inside the cap', () => {
+    const long = 'weighed '.repeat(80)
+    const clipped = clipPurpose(long)
+    expect(clipped.length).toBeLessThanOrEqual(WORKING_SET_PURPOSE_MAX)
+    expect(clipped).toMatch(/weighed…$/)
+  })
+
+  it('repairs a stored text that was cut at the cap in the middle of a word', () => {
+    const stored = `${'a'.repeat(WORKING_SET_PURPOSE_MAX - 6)} one g`
+    expect(stored).toHaveLength(WORKING_SET_PURPOSE_MAX)
+    expect(readWorkingSet({ ...BASE, purpose: stored }, 'x')?.purpose).toMatch(/ one…$/)
+  })
+
+  it('leaves a whole one alone, even when it is exactly the cap', () => {
+    const whole = `${'b'.repeat(WORKING_SET_PURPOSE_MAX - 1)}.`
+    expect(clipPurpose(whole)).toBe(whole)
+    expect(clipPurpose('  Short.  ')).toBe('Short.')
   })
 })

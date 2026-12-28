@@ -51,6 +51,7 @@ import type {
 import { writeAudit } from './libraryDb.js'
 import { getCatalogEntry } from './libraryCatalog.js'
 import { getWorkingSet } from './libraryWorkingSets.js'
+import { lineNames, namedLine } from './toolLineNames.js'
 import type { InternalUser } from './internalSessions.js'
 import {
   appendMessage,
@@ -683,7 +684,7 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
     case 'get_layer':
       return `Looked up the map layer ${quoted(args.id)}`
     case 'county_values':
-      return `Read ${quoted(args.layerId)} for ${(args.geoids as unknown[])?.length ?? 0} counties`
+      return `Read ${quoted(args.layerId)} for ${plural((args.geoids as unknown[])?.length ?? 0, 'county', 'counties')}`
     case 'list_views':
       return 'Listed the saved views'
     case 'get_view':
@@ -717,8 +718,7 @@ export function toolSummary(name: string, args: Record<string, unknown>, result?
     // P14-2 — the four the browser runs. Written as what the reader can now
     // SEE, because by the time the line renders they are looking at it.
     case 'show_layer':
-      // An id, said as an id — `get_layer` quotes one the same way. The pane's
-      // own header carries the layer's real name once it is drawn.
+      // An id here; `namedLine` puts the layer's name in its place.
       return args.on === false
         ? `Took the layer ${quoted(args.layerId)} off the map`
         : `Put the layer ${quoted(args.layerId)} on the map`
@@ -1580,6 +1580,7 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
    * page, which is what keeps the restore pass from inventing a link.
    */
   const references = new TurnReferences()
+  const names = lineNames()
   const siteUrl = publicSiteUrl()
   for (const chunk of chunks) references.remember(chunk.title, chunk.href, siteUrl)
 
@@ -1820,17 +1821,17 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
         // because for a client tool the arguments ARE the payload rather
         // than the model's business.
         const id = randomUUID()
-        const summary = toolSummary(tool.name, args)
+        const line = await namedLine(names, tool.name, args, toolSummary(tool.name, args))
         const started: ChatToolEventCall = {
           id,
           tool: tool.name,
           kind: 'client',
           status: 'running',
-          summary,
+          ...line,
           args,
         }
         options.emit({ type: 'tool_call', phase: 'started', call: started })
-        const call: ChatToolCall = { id, tool: tool.name, kind: 'client', status: 'done', summary, args }
+        const call: ChatToolCall = { id, tool: tool.name, kind: 'client', status: 'done', ...line, args }
         toolCalls.push(call)
         options.emit({ type: 'tool_call', phase: 'finished', call })
         results.push({ toolCallId: use.id, content: clientToolResult(tool.name) })
@@ -1852,7 +1853,12 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
           tool: tool.name,
           kind: 'write',
           status: 'proposed',
-          summary: (await setProposalSummary(tool.name, args).catch(() => null)) ?? toolSummary(tool.name, args),
+          ...(await namedLine(
+            names,
+            tool.name,
+            args,
+            (await setProposalSummary(tool.name, args).catch(() => null)) ?? toolSummary(tool.name, args),
+          )),
           args,
         }
         toolCalls.push(action)
@@ -1908,7 +1914,7 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
         tool: tool.name,
         kind: 'read',
         status: 'running',
-        summary: toolSummary(tool.name, args),
+        ...(await namedLine(names, tool.name, args, toolSummary(tool.name, args))),
       }
       options.emit({ type: 'tool_call', phase: 'started', call: started })
 
@@ -1918,9 +1924,12 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<ChatTurnRes
         tool: tool.name,
         kind: 'read',
         status: outcome.ok ? 'done' : 'failed',
-        summary: outcome.ok
-          ? toolSummary(tool.name, args, outcome.data)
-          : failedSummary(tool.name, args, outcome.error),
+        ...(await namedLine(
+          names,
+          tool.name,
+          args,
+          outcome.ok ? toolSummary(tool.name, args, outcome.data) : failedSummary(tool.name, args, outcome.error),
+        )),
         // P14-5: the tools whose value IS the rows carry a clipped copy to
         // the page. Everything else carries none — see `clientResult`.
         ...(outcome.ok ? withResult(clientResult(tool.name, outcome.data)) : {}),
