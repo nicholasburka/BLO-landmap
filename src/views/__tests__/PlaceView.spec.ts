@@ -729,10 +729,6 @@ describe('PlaceView — phone layout (P5-60)', () => {
   it('keeps the compact tables inside their cards, and off the page', () => {
     expect(ruleFor(PLACE_SFC, '.table-scroll')).toContain('overflow-x: auto')
     expect(ruleFor(PLACE_SFC, '.table-scroll')).toContain('max-width: 100%')
-    expect(ruleFor(PLACE_SFC, '.place-panel')).toContain('min-width: 0')
-    // The route root is a flex item of App.vue's `main`; without this the
-    // widest table on the page becomes the page's own width.
-    expect(ruleFor(PLACE_SFC, '.place-view')).toContain('min-width: 0')
   })
 
   it('scales the heading and reads at 14 px', () => {

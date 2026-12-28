@@ -259,6 +259,85 @@ a.blo-type-action:hover {
   flex-wrap: wrap;
 }
 
+/* --- The two page layouts -------------------------------------------------
+
+   Every library page is one of these, so its left edge is in one of two
+   places and never moves between two pages of the same kind.
+
+     READING    `.blo-page` > `.blo-page-reading`. One centred column.
+                Home, Datasets, an entry's page, Docs, wiki pages, Analysis,
+                Search, New, Sets, Account, Place report, a layer's page,
+                "What it can do".
+     WORKSPACE  `.blo-page` > `.blo-page-workspace`. The window's width less
+                one gutter, which is the header's own, so it lines up with the
+                logo. A set, Compare, Chat, and any page while it is being
+                edited side by side.
+
+   The numbers live here and nowhere else: a page that wants a third width
+   should use a measure on its text (`.blo-type-body--measure`) instead. A
+   table or a map inside a reading page may break out to the workspace width
+   (`.blo-breakout` pages: an entry's Data and Map tabs) while the page's
+   heading stays on the reading edge. */
+:root {
+  --blo-reading-width: 920px;
+  --blo-page-gutter: 20px;
+  --blo-page-top: 24px;
+}
+
+.blo-page {
+  flex: 1 1 auto;
+  /* As tall as what it holds, and never shorter than the window: <main> is a
+     fixed height, and a page stretched to it ran out of ground a screen down. */
+  align-self: flex-start;
+  min-height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 20px;
+  /* A flex item of App.vue's <main>: without this its minimum width is the
+     widest table inside it, and the whole document scrolls sideways (P5-60). */
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--blo-page-top) var(--blo-page-gutter) 60px;
+  background-color: var(--blo-cream);
+}
+
+.blo-page-reading,
+.blo-page-workspace {
+  width: 100%;
+  min-width: 0;
+}
+
+.blo-page-reading {
+  max-width: var(--blo-reading-width);
+}
+
+/* A browser's filters, folded behind one "Filters" button on a phone, where
+   they would otherwise be a screen and a half above the first result. */
+.blo-filters-toggle {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .blo-filters-toggle {
+    display: inline-flex;
+    margin: 0 0 10px;
+  }
+
+  .blo-filters--closed {
+    display: none !important;
+  }
+
+  :root {
+    --blo-page-gutter: 12px;
+    --blo-page-top: 16px;
+  }
+
+  .blo-page {
+    padding-bottom: 40px;
+  }
+}
+
 /* P9-13: what a control will DO, in three shapes.
    From the navigation audit: six buttons on one screen shared a class and
    covered three unrelated kinds of action — a reversible canvas toggle, a
@@ -365,7 +444,9 @@ a.blo-act:hover {
    that happened to be on that page — so every control added anywhere else
    silently missed them. They belong to the vocabulary, once. */
 @media (max-width: 640px) {
-  .blo-act {
+  .blo-act,
+  a.blo-act,
+  a.blo-act:hover {
     display: inline-flex;
     align-items: center;
     justify-content: center;

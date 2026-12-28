@@ -1,6 +1,6 @@
 <template>
-  <div class="ctx-view">
-    <div class="ctx-panel">
+  <div class="ctx-view blo-page">
+    <div class="ctx-panel blo-page-reading">
       <RouterLink to="/chat" class="back-link">← Chat</RouterLink>
 
       <header class="ctx-head">
@@ -170,14 +170,6 @@ onMounted(load)
 </script>
 
 <style scoped>
-.ctx-view {
-  padding: 20px;
-}
-
-.ctx-panel {
-  max-width: 980px;
-  margin: 0 auto;
-}
 
 .back-link {
   display: inline-block;
@@ -321,8 +313,5 @@ h2 {
 }
 
 @media (max-width: 640px) {
-  .ctx-view {
-    padding: 14px;
-  }
 }
 </style>

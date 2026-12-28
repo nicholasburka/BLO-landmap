@@ -28,21 +28,14 @@ const props = withDefaults(
     /** The word for "no filter". One word on every row, because the heading
      *  does the naming; override only on a row that has no heading. */
     allLabel?: string
+    /** How many values show before "+N more" (P6-18). Facets arrive heaviest
+     *  first, so the first few are the ones worth offering. */
+    limit?: number
   }>(),
-  { heading: '', allLabel: ALL_LABEL },
+  { heading: '', allLabel: ALL_LABEL, limit: 8 },
 )
 
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
-
-/**
- * How many values a row shows before it folds (P6-18).
- *
- * Facets arrive count-ordered, so the first few are the ones worth offering:
- * the publishers run 15, 5, 4, 3, 3, 3, 2… and then seventeen values with a
- * count of one. Unfolded, that row was 844px on a phone — a full screen of
- * chips above a list nobody had reached yet.
- */
-const VISIBLE_LIMIT = 8
 
 /** Per visit, not per URL: a shared link must open the same page for
  *  everyone, so this never reaches `browseQuery`. */
@@ -62,19 +55,19 @@ function valueOf(facet: Facet): string {
  */
 const offered = computed(() => props.facets.filter(facet => facet.id || valueOf(facet) === props.modelValue))
 
-const collapsible = computed(() => offered.value.length > VISIBLE_LIMIT)
+const collapsible = computed(() => offered.value.length > props.limit)
 
 const activeFacet = computed(() => offered.value.find(facet => valueOf(facet) === props.modelValue))
 
 /**
- * What the row draws. Folded, that is the heaviest `VISIBLE_LIMIT` values —
+ * What the row draws. Folded, that is the heaviest `limit` values —
  * **plus the chosen one, wherever it sits in the order**. A filter you cannot
  * see is a filter you cannot clear, and the twenty-second publisher is as
  * choosable as the first.
  */
 const visibleFacets = computed(() => {
   if (expanded.value || !collapsible.value) return offered.value
-  const head = offered.value.slice(0, VISIBLE_LIMIT)
+  const head = offered.value.slice(0, props.limit)
   const active = activeFacet.value
   return active && !head.includes(active) ? [...head, active] : head
 })
@@ -156,7 +149,12 @@ function pick(value: string): void {
   gap: 6px;
 }
 
+/* A flex box drops the space between the words and the count, so the gap is
+   said here, at every width. */
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
   padding: 3px 12px;
   font-family: inherit;
   font-size: 13px;
@@ -215,8 +213,6 @@ function pick(value: string): void {
   }
 
   .chip {
-    display: inline-flex;
-    align-items: center;
     min-height: 44px;
     font-size: 14px;
   }

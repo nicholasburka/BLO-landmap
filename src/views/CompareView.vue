@@ -480,8 +480,8 @@ function pick(county: CompareCounty): void {
 </script>
 
 <template>
-  <div class="compare-view">
-    <div class="compare-panel">
+  <div class="compare-view blo-page">
+    <div class="compare-panel blo-page-workspace">
       <header class="compare-header">
         <h1 data-testid="compare-heading">{{ heading }}</h1>
         <p class="lede" data-testid="compare-lede">
@@ -765,30 +765,6 @@ function pick(county: CompareCounty): void {
 </template>
 
 <style scoped>
-.compare-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-  /* P5-60, the page-overflow fix — the 403 px the audit measured at 375 px.
-     App.vue lays the shell out with `display: flex` on `main`, so this
-     route root is a flex item, and a flex item's automatic minimum size is its
-     content's min-content width — here, the comparison table's. Without this
-     the document scrolls sideways (837 px of it at a 375 px viewport in a
-     reduced test page) however well `.table-scroll` clips. */
-  min-width: 0;
-}
-
-.compare-panel {
-  width: 100%;
-  max-width: 1100px;
-  /* The comparison table scrolls inside `.table-scroll`; without this the
-     panel is a flex item that grows to the table's width and takes the whole
-     page sideways with it (P5-60). */
-  min-width: 0;
-}
 
 /* The submap (P6-14). A column of its own; `MapPane` lays out the header and
    the map inside it. Not sticky: these route roots are viewport-height flex
@@ -1234,10 +1210,6 @@ function pick(county: CompareCounty): void {
    an abbreviation (full name in `title` and in the legend under the table),
    and every chip ×, checkbox and button is a 44 px target. */
 @media (max-width: 640px) {
-  .compare-view {
-    padding: 20px 12px 40px;
-  }
-
   .compare-header h1 {
     font-size: clamp(20px, 6.5vw, 1.7rem);
     line-height: 1.2;

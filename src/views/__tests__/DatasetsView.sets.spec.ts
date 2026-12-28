@@ -257,6 +257,8 @@ describe('starting a set from the finder', () => {
     await flushPromises()
     // "Change" rather than "Choose", because a set is already current here —
     // the picker is where "start one instead" lives in that state.
+    // It is behind the "⋯", on a bar that shares the title's row.
+    await w.get('[data-testid="datasets-current-set-more"]').trigger('click')
     await w.get('[data-testid="datasets-current-set-change"]').trigger('click')
     await flushPromises()
     await w.get('[data-testid="datasets-current-set-picker-start"]').trigger('click')

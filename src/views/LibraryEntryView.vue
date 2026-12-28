@@ -4,7 +4,7 @@
  * "File this entry" form for incoming uploads (P5-11, Example 5).
  * File download links arrive with the file-serving API (Step 3).
  */
-import { ref, watch, computed, type Ref } from 'vue'
+import { ref, watch, computed, nextTick, type Ref } from 'vue'
 import { isSiteLayerId, siteLayerName } from '@/config/siteLayers'
 import { friendlyError } from '@/lib/errors'
 import { annotateAgain } from '@/lib/bulkDrop'
@@ -87,6 +87,7 @@ import AddToSetControl from '@/components/AddToSetControl.vue'
 import { isManifestFile, isViewable, loadDocumentText, primaryViewableFile } from '@/lib/documentView'
 import { completeFirstRunStep } from '@/lib/firstRun'
 import { getPublicLayer } from '@/lib/publicLayers'
+import DatasetFacts from '@/components/DatasetFacts.vue'
 import DocumentViewer from '@/components/DocumentViewer.vue'
 
 const route = useRoute()
@@ -600,6 +601,19 @@ const whenFacts = computed<string[]>(() => {
   const dates = datesOf(entry.value)
   return [coversLabel(dates.covers), publishedLabel(dates.published), fetchedLabel(dates.fetched)].filter(Boolean)
 })
+
+const capitalised = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+
+/** The one description the app can write for a dataset is what it answers,
+ *  and `NeedsALookNote` at the foot of the page is where. */
+const housekeeping = ref<HTMLElement | null>(null)
+async function goDescribe(): Promise<void> {
+  const field = housekeeping.value?.querySelector<HTMLElement>('[data-field="whatItAnswers"]')
+  field?.querySelector<HTMLElement>('[data-testid="needs-a-look-edit"]')?.click()
+  await nextTick()
+  field?.scrollIntoView({ block: 'center' })
+  field?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true })
+}
 
 const whatItAnswers = computed(() => {
   if (!entry.value) return ''
@@ -1268,28 +1282,20 @@ async function reloadEntry(): Promise<void> {
 </script>
 
 <template>
-  <div class="entry-view">
-    <!-- DP-B5: which set this reader is working in, above everything — the
-         page's tabs and its wide/narrow class belong to the panel below, and
-         the bar is about the whole surface. Nothing at all when logged out
-         or before `/api/me` has answered. -->
-    <CurrentSetBar
-      class="entry-set-bar"
-      :class="{ 'entry-set-bar--wide': tab === 'data' || tab === 'map' }"
-      testid="entry-current-set"
-      :start-from="startSetFromEntry"
-    />
-
+  <div class="entry-view blo-page">
     <!-- DW-5: the Data panel is kept mounted once it has been opened, so the
          width can no longer be read off which panels EXIST (`:has()`) — it is
-         read off which tab is active, which is what it always meant. -->
-    <div class="entry-panel" :class="{ 'entry-panel--wide': tab === 'data' || tab === 'map' }">
-      <!-- P9-16: the global nav belongs here too. An entry page is where a
-           researcher spends their time, and it was one of only two surfaces
-           in the app you could not navigate FROM — the back link is one step
-           of history, not a way to Datasets, Docs, Search, Chat or New. -->
-      <!-- DP-A5: the browser as it was left, not its front door. -->
-      <RouterLink :to="backHref" class="back-link" data-testid="entry-back">← {{ browserHome.label }}</RouterLink>
+         read off which tab is active, which is what it always meant. The
+         table and the map take the workspace width; the heading above them
+         stays on the reading edge, so changing tab does not move the title. -->
+    <div class="entry-panel" :class="tab === 'data' || tab === 'map' ? 'entry-panel--wide blo-page-workspace' : 'blo-page-reading'">
+      <!-- DP-A5: the browser as it was left, not its front door. DP-B5: which
+           set the reader is working in shares its row, so the title is the
+           next thing read. Nothing at all when logged out. -->
+      <div class="entry-top">
+        <RouterLink :to="backHref" class="back-link" data-testid="entry-back">← {{ browserHome.label }}</RouterLink>
+        <CurrentSetBar class="entry-set-bar" slim testid="entry-current-set" :start-from="startSetFromEntry" />
+      </div>
 
       <p v-if="loading" class="state-note">Loading…</p>
       <p v-else-if="error" class="state-note error">{{ error }}</p>
@@ -1298,64 +1304,31 @@ async function reloadEntry(): Promise<void> {
       <article v-else-if="entry" :class="{ 'entry-archived': entry.status === 'archived' }">
         <div class="title-row">
           <h1>{{ entry.title }}</h1>
-          <span class="badge kind">{{ kindLabel(entry.kind) }}</span>
-          <!-- An unfiled item's kind and its status are the same two words. -->
-          <span v-if="statusLabel(entry.status) !== kindLabel(entry.kind)" class="badge" :class="`status-${entry.status}`">{{ statusLabel(entry.status) }}</span>
-          <button
-            v-if="entry.kind === 'source' && !filingFormOpen"
-            type="button"
-            class="blo-act edit-btn"
-            data-testid="edit-source"
-            @click="openFilingForm"
-          >
-            Edit
-          </button>
-          <!-- DP-B5: into the set, from the header of the thing itself. A
-               Write control beside Read and Edit, and the one place on this
-               page that names the whole entry — the Data tab's own header
-               and its row drawer carry their own, for the table. -->
-          <AddToSetControl
-            v-if="canJoinSet"
-            class="entry-add-to-set"
-            :datasets="[entry.slug]"
-            :dataset-names="[entry.title]"
-            testid="entry-add-to-set"
-          />
         </div>
-        <div class="meta-row">
-          <!-- P6-24: the type chip and the publisher the browser row showed,
-               in the row's own reading order — type, topic, then who published
-               it. §B.6 puts them on every row; landing from one and finding
-               neither was the bug. -->
-          <span v-if="shapeText" class="badge shape" data-testid="entry-type">{{ shapeText }}</span>
-          <!-- P5-63: what it is about, then what it is for. The raw category
-               id only shows when the taxonomy has never heard of it. -->
-          <span v-if="topicLabelOf(entry)" class="category" data-testid="entry-topic">{{ topicLabelOf(entry) }}</span>
-          <span v-if="purposeLabelOf(entry)" class="purpose" data-testid="entry-purpose">{{ purposeLabelOf(entry) }}</span>
-          <!-- `working-sets` is the bucket directory, not a topic, and the kind
-               chip beside the title already says what this is. -->
+        <!-- What it is, in one quiet line: the words the browser row showed, in
+             its order (P6-24). A standing is only worth a badge when it is not
+             the ordinary one. The raw category shows when the taxonomy has
+             never heard of it (P5-63); a set's is a folder, not a topic. -->
+        <p class="meta-row">
+          <span data-testid="entry-kind">{{ capitalised(kindLabel(entry.kind)) }}</span>
+          <span v-if="shapeText" data-testid="entry-type">{{ shapeText }}</span>
+          <span v-if="topicLabelOf(entry)" data-testid="entry-topic">{{ topicLabelOf(entry) }}</span>
+          <span v-if="purposeLabelOf(entry)" data-testid="entry-purpose">{{ purposeLabelOf(entry) }}</span>
           <span v-else-if="!topicLabelOf(entry) && entry.category && entry.kind !== 'working-set'" class="category">{{ entry.category }}</span>
-          <span v-if="publisher" class="publisher" data-testid="entry-organization">{{ publisher }}</span>
-          <!-- P6-21: a tag opens a search for it. It used to point at
-               `/library?tag=`, which has been retired since P6-5: the redirect
-               forwards the query to `/search`, whose `FILTER_KEYS` have never
-               included `tag`, so every tag on every entry led to a blank page
-               with an empty box. `q` is the honest target — the catalog
-               searches tags (P5-38) and folds the spelling (P5-63), so
-               `environmental-risk` finds what carries it. It is a word search
-               rather than an exact filter, so a tag that is also a common word
-               can bring company; a real `tag=` filter needs server support and
-               is noted on P6-21. -->
-          <RouterLink v-for="t in entry.tags" :key="t" class="badge tag" :to="`/search?q=${encodeURIComponent(t)}`">{{ t }}</RouterLink>
-          <!-- P6-34: a surface that carries a claim outward has to be able to
-               say a value is unverified. An unverified value must never be
-               indistinguishable from a curated one — that is the load-bearing
-               half of applying by default — so the badge sits in the meta row
-               beside the chips it is about, not in a panel below the fold. -->
+          <span v-if="publisher" data-testid="entry-organization">{{ publisher }}</span>
+          <!-- An unfiled item's kind and its status are the same two words. -->
+          <span
+            v-if="entry.status !== 'published' && statusLabel(entry.status) !== kindLabel(entry.kind)"
+            class="badge"
+            :class="`status-${entry.status}`"
+            data-testid="entry-status"
+          >{{ statusLabel(entry.status) }}</span>
+          <!-- P6-34: an unverified value must never be indistinguishable from
+               a curated one, so this sits in the line it is about. -->
           <span v-if="unverifiedHere.length" class="badge unverified" data-testid="entry-unverified">
             {{ unverifiedHere.map(fieldLabel).join(' and ') }} unverified
           </span>
-        </div>
+        </p>
 
         <!-- P6-8: a title the assistant proposed and nobody has accepted.
              Grey and badged, because it is not this entry's name yet — the
@@ -1384,7 +1357,7 @@ async function reloadEntry(): Promise<void> {
 
         <!-- The entry's actions, under its name (UX audit 2026-11-27, finding
              8): they were the last thing on the Overview, below the lineage. -->
-        <div v-if="primaryFile || isTabular || layerId || visibleFiles.length" class="entry-actions" data-testid="entry-actions">
+        <div v-if="primaryFile || isTabular || layerId || visibleFiles.length || canJoinSet" class="entry-actions" data-testid="entry-actions">
           <span class="files-actions">
             <button
               v-if="primaryFile"
@@ -1424,6 +1397,26 @@ async function reloadEntry(): Promise<void> {
               Show on map →
             </RouterLink>
             <RouterLink v-if="visibleFiles.length" :to="entryUrl(entry.slug, 'files')" class="browse-link">Files ({{ visibleFiles.length }}) →</RouterLink>
+          </span>
+          <span class="entry-changes">
+            <button
+              v-if="entry.kind === 'source' && !filingFormOpen"
+              type="button"
+              class="blo-act"
+              data-testid="edit-source"
+              @click="openFilingForm"
+            >
+              Edit
+            </button>
+            <!-- DP-B5: into the set, and the one place on this page that names
+                 the whole entry — the Data tab's own header and its row drawer
+                 carry their own, for the table. -->
+            <AddToSetControl
+              v-if="canJoinSet"
+              :datasets="[entry.slug]"
+              :dataset-names="[entry.title]"
+              testid="entry-add-to-set"
+            />
           </span>
         </div>
 
@@ -1582,15 +1575,6 @@ async function reloadEntry(): Promise<void> {
           @changed="reloadEntry"
         />
 
-        <!-- P7-10: WHEN the data is from, spelled out as the separate facts
-             it is. `updatedAt` is deliberately absent: it says when the bytes
-             last moved in our storage, so re-pushing a 2019 file would make it
-             read as 2026 data — which is the misreading the whole field
-             exists to stop. -->
-        <p v-if="whenFacts.length" class="entry-dates" data-testid="entry-dates">
-          <template v-for="(fact, i) in whenFacts" :key="fact">{{ i ? ' · ' : '' }}{{ fact }}</template>
-        </p>
-
         <!-- A dataset copied from a source — the Replicate action, or a
              hand-made import that wrote `lineage.source`. Named where we can
              resolve it, the bare slug where we cannot. -->
@@ -1615,7 +1599,7 @@ async function reloadEntry(): Promise<void> {
         <!-- P7-7: what it ANSWERS, above what it IS. A reader deciding
              whether this dataset bears on their question is asking the
              capability question, and the description answers a different one. -->
-        <p v-if="whatItAnswers" class="entry-answers" data-testid="entry-answers">
+        <p v-if="whatItAnswers" class="entry-answers blo-type-body--measure" data-testid="entry-answers">
           <span class="answers-lead">Answers:</span> {{ whatItAnswers }}
         </p>
 
@@ -1623,7 +1607,32 @@ async function reloadEntry(): Promise<void> {
              N datasets · M layers" for places where ONE line is all there is —
              cards, ⌘K rows, search_library. On this page every part of it is
              already shown above, so rendering it here says everything twice. -->
-        <p v-if="description && entry.kind !== 'working-set'" class="entry-description">{{ description }}</p>
+        <p v-if="description && entry.kind !== 'working-set'" class="entry-description blo-type-body--measure">{{ description }}</p>
+        <!-- A dataset nobody has described says so, with the way to fix it. -->
+        <p
+          v-if="entry.kind === 'dataset' && !description && !whatItAnswers"
+          class="entry-undescribed blo-type-meta"
+          data-testid="entry-no-description"
+        >
+          No description yet.
+          <button v-if="isAdmin" type="button" class="blo-act" data-testid="entry-describe" @click="goDescribe">
+            Say what it answers
+          </button>
+          <template v-else>An admin can add one from this page.</template>
+        </p>
+
+        <!-- P7-10: WHEN the data is from, spelled out as the separate facts
+             it is. `updatedAt` is deliberately absent: it says when the bytes
+             last moved in our storage, so re-pushing a 2019 file would make it
+             read as 2026 data — which is the misreading the whole field
+             exists to stop. -->
+        <p v-if="whenFacts.length && entry.kind !== 'dataset'" class="entry-dates" data-testid="entry-dates">
+          <template v-for="(fact, i) in whenFacts" :key="fact">{{ i ? ' · ' : '' }}{{ fact }}</template>
+        </p>
+
+        <!-- When, where, who and which numbers: what a reader needs before
+             opening the table. -->
+        <DatasetFacts v-if="entry.kind === 'dataset'" :entry="entry" />
 
         <!-- P5-70: the first words of the document itself, so the Overview of
              a document is the document rather than a list of links to it. -->
@@ -1783,6 +1792,14 @@ async function reloadEntry(): Promise<void> {
           {{ filingNote }}
         </p>
 
+        <!-- P6-21: a tag opens a word search for it. The catalog searches tags
+             (P5-38) and folds the spelling (P5-63), so `environmental-risk`
+             finds what carries it. -->
+        <p v-if="entry.tags.length" class="entry-tags blo-type-meta" data-testid="entry-tags">
+          Tags:
+          <template v-for="(t, i) in entry.tags" :key="t"><template v-if="i">, </template><RouterLink class="tag" :to="`/search?q=${encodeURIComponent(t)}`">{{ t }}</RouterLink></template>
+        </p>
+
         <!-- Behind a disclosure (UX audit 2026-11-27, finding 8): provenance
              is for the reader who asks, not the first thing under the summary. -->
         <details v-if="lineageRows.length" class="lineage-block" data-testid="lineage">
@@ -1932,11 +1949,7 @@ async function reloadEntry(): Promise<void> {
         <section v-if="tab === 'map'" class="tab-panel tab-panel--map" data-testid="tab-map">
           <h2>{{ layerSummary?.name }}</h2>
           <p class="tab-lede">
-            <!-- P7-3 added `line` to LAYER_GEOMETRIES and this read
-                 `point ? 'point' : 'county'`, so a line layer called itself a
-                 county one. The ternary was a two-value guess; the vocabulary
-                 has three values and names itself. -->
-            Internal {{ layerSummary?.geometry ?? 'county' }} layer on the map (logged-in users only).
+            Only the team can see this layer.
             <template v-if="layerSummary?.description"> {{ layerSummary.description }}</template>
           </p>
           <MapPane
@@ -2059,7 +2072,7 @@ async function reloadEntry(): Promise<void> {
              organization?", and the machinery that tried to find one is not
              their concern. The Edit affordances are kept exactly as they
              were: they were the good part. -->
-        <footer class="entry-housekeeping" data-testid="entry-housekeeping">
+        <footer ref="housekeeping" class="entry-housekeeping" data-testid="entry-housekeeping">
           <!-- P6-33/P6-34: what needs a look on this entry, with Keep / Edit /
                Clear — the same component the needs-a-look list uses, so the
                two surfaces cannot drift in what they offer.
@@ -2095,53 +2108,23 @@ async function reloadEntry(): Promise<void> {
 </template>
 
 <style scoped>
-/* DP-B5: the bar is the page's first row. No box of its own — the panel
-   below has one, and a second frame above it would read as a banner. */
-.entry-set-bar {
-  width: 100%;
-  max-width: 680px;
-  margin: 0 0 8px;
-}
-
-.entry-set-bar--wide {
-  max-width: 1400px;
-}
-
-/* The Add sits with Read and Edit on the title row, and wraps with them. */
-.entry-add-to-set {
-  flex: 0 0 auto;
-}
-
-/* With no Edit beside it, it takes the end of the row itself. */
-.badge + .entry-add-to-set {
-  margin-left: auto;
-}
-
-.entry-view {
-  flex-grow: 1;
-  /* A flex item of <main>: without this its minimum width is the widest
-     table inside it, and the explorer scrolls the whole page sideways at any
-     width narrower than the table (seen at 375 and 768). */
-  min-width: 0;
-  max-width: 100%;
-  /* A column: the set bar is the first row and the page is the second. */
+.entry-top {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 14px;
 }
 
-.entry-panel {
+/* On the Data and Map tabs the panel is the window's width and only what the
+   tab holds uses it: everything above keeps the reading column's edges. */
+.entry-panel--wide > .entry-top,
+.entry-panel--wide > article > :not(.tab-panel) {
   width: 100%;
-  min-width: 0;
-  max-width: 680px;
-}
-
-/* DW-5: the Data panel stays mounted once opened, so this is driven by the
-   ACTIVE tab rather than by which panels exist. */
-.entry-panel--wide {
-  max-width: 1400px;
+  max-width: var(--blo-reading-width);
+  margin-left: auto;
+  margin-right: auto;
 }
 
 /* MW-2: the Map tab IS the pane — it fills the tab panel's width, not a
@@ -2154,7 +2137,6 @@ async function reloadEntry(): Promise<void> {
 
 .back-link {
   display: inline-block;
-  margin-bottom: 16px;
   font-size: 14px;
   color: var(--blo-stone);
   text-decoration: none;
@@ -2206,33 +2188,48 @@ async function reloadEntry(): Promise<void> {
   color: var(--blo-ink);
 }
 
-/* P5-67: Edit sits at the end of the title row, as it does on a wiki page. */
-.title-row .edit-btn {
-  margin-top: 0;
-  margin-left: auto;
+.title-row h1 {
+  line-height: 1.25;
 }
 
 .meta-row {
-  margin: 8px 0 18px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 2px 0;
+  margin: 6px 0 14px;
   font-size: 13px;
   color: var(--blo-stone);
 }
 
-/* P6-24: the type chip and the publisher, drawn as the browser row draws them
-   (`DatasetsView`'s `.chip` and `.row-publisher`) so the two surfaces read as
-   one vocabulary rather than two. The chip reuses this page's own `.badge`
-   geometry and only lightens the ground, which is the row's difference too. */
-.badge.shape {
-  background: #ffffff;
+.meta-row > span:not(.badge):has(+ span:not(.badge))::after {
+  content: '·';
+  margin: 0 6px;
+  color: var(--blo-stone-soft, #9a948e);
 }
 
-.publisher {
-  font-weight: 600;
-  color: var(--blo-stone);
+.meta-row > .badge {
+  margin-left: 8px;
+}
+
+.entry-tags {
+  margin: 0 0 16px;
+}
+
+.entry-tags .tag {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--blo-cream-divider);
+  text-underline-offset: 2px;
+}
+
+.entry-tags .tag:hover {
+  color: var(--blo-ink);
+  text-decoration-color: currentColor;
+}
+
+.entry-undescribed {
+  margin: 0 0 12px;
 }
 
 /* P6-34: an unverified value must never be indistinguishable from a curated
@@ -2344,7 +2341,18 @@ async function reloadEntry(): Promise<void> {
 
 /* The actions strip under the title (UX audit 2026-11-27). */
 .entry-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin: 4px 0 14px;
+}
+
+.entry-changes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* --- Lineage (P5-13) --- */
@@ -3119,19 +3127,8 @@ h2 {
    label/value rows, a filing form and a files list, all built for a column
    680 px wide. At 375 px each of those becomes a stack. */
 @media (max-width: 640px) {
-  .entry-view {
-    padding: 20px 12px 40px;
-  }
-
   /* Same guard as /kb and the wiki editor: the tab strip must scroll inside
      the page rather than set the page's width. */
-  .entry-view,
-  .entry-panel,
-  .entry-panel--wide {
-    min-width: 0;
-    max-width: 100%;
-  }
-
   /* Tabs: one row that scrolls, rather than two rows of 29 px targets. */
   .tab-bar {
     flex-wrap: nowrap;

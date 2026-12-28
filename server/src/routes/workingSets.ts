@@ -1119,7 +1119,7 @@ router.post('/api/working-sets/from-view/:slug', async (req, res) => {
 
     const body = (req.body ?? {}) as Record<string, unknown>
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, NAME_MAX) : view.name
-    const purpose = typeof body.purpose === 'string' ? body.purpose.slice(0, WORKING_SET_PURPOSE_MAX) : ''
+    const purpose = typeof body.purpose === 'string' ? body.purpose : ''
 
     const user = res.locals.internalUser
     const made = await createWorkingSet({

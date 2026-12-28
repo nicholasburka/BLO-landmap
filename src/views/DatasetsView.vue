@@ -288,6 +288,8 @@ const router = useRouter()
  * so what narrowed the list is never out of sight.
  */
 const moreOpen = ref(false)
+/** A phone shows one "Filters" button in place of all of them. */
+const phoneFilters = ref(false)
 /** Readiness and gap lines are inspectable, never on page load (Nick,
  *  2026-11-27). A queue (`?attention=`) is the one place they are the point. */
 const detailsOn = ref(false)
@@ -1160,38 +1162,16 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="datasets-view">
-    <div ref="panelEl" class="datasets-panel">
-      <!-- DP-B5: which set this reader is working in, above the title, so
-           every "Add to …" below names it and the picker that any of them
-           can open has one home on this page. Renders nothing at all when
-           logged out, or before `/api/me` has answered. -->
-      <CurrentSetBar
-        class="datasets-set-bar"
-        testid="datasets-current-set"
-        :start-from="startSetFromPicks"
-      />
-
+  <div class="datasets-view blo-page">
+    <div ref="panelEl" class="datasets-panel blo-page-reading">
       <header class="datasets-header">
         <h1>Datasets</h1>
-        <p class="lede">
-          Every table of data: our archive (we have a copy), external sources (someone else hosts them, and we look
-          them up when asked), and the public map's own layers.
-        </p>
+        <!-- DP-B5: which set this reader is working in, so every "Add to …"
+             below names it and the picker that any of them can open has one
+             home on this page. Renders nothing at all when logged out. -->
+        <CurrentSetBar slim testid="datasets-current-set" :start-from="startSetFromPicks" />
       </header>
-
-      <!-- DP-C6: the spread fronts the browser — full grid while nothing is
-           narrowed, one line once a search or a filter is, so it orients a
-           reader without being something to read past on every visit. -->
-      <ArchiveSpread
-        v-if="!loading && !error"
-        :rows="spreadRows"
-        :now="now"
-        :collapsed="hasFilters"
-        @select-cell="onSpreadCell"
-        @select-topic="onSpreadTopic"
-        @select-vintage="onSpreadVintage"
-      />
+      <p class="lede">Tables in our archive, external sources we look up when asked, and the public map’s layers.</p>
 
       <input
         v-model="q"
@@ -1202,63 +1182,86 @@ onMounted(async () => {
         data-testid="datasets-search"
       />
 
-      <!-- Every row says what it filters and resets with one word (UX audit
-           2026-11-27, rule A). Two rows are on the page — the two with the
-           most discriminating power — and four are behind one control
-           (structural change 1): the block was a third of the first screen. -->
-      <FilterChips
-        v-model="readiness"
-        :facets="readinessFacets"
-        :heading="ROW_LABELS.where"
-        label="Filter by where it lives"
-        data-testid="readiness-chips"
-      />
-      <FilterChips v-model="topic" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
       <button
         type="button"
-        class="blo-act more-filters"
-        :aria-expanded="moreOpen"
-        aria-controls="datasets-more-filters"
-        data-testid="more-filters"
-        @click="moreOpen = !moreOpen"
-      >
-        {{ moreOpen ? 'Fewer filters' : `More filters (${hiddenRowCount})` }}
-      </button>
-      <div v-if="moreOpen" id="datasets-more-filters" class="more-filters-rows" data-testid="more-filters-rows">
+        class="blo-act blo-filters-toggle"
+        :aria-expanded="phoneFilters"
+        aria-controls="datasets-filters"
+        data-testid="phone-filters"
+        @click="phoneFilters = !phoneFilters"
+      >{{ phoneFilters ? 'Hide filters' : activePills.length ? `Filters (${activePills.length} on)` : 'Filters' }}</button>
+
+      <!-- Every row says what it filters and resets with one word (UX audit
+           2026-11-27, rule A). Two rows are on the page — the two with the
+           most discriminating power — and the rest are behind one control
+           (structural change 1), so the first dataset is on the first screen. -->
+      <div id="datasets-filters" class="filters" :class="{ 'blo-filters--closed': !phoneFilters }">
         <FilterChips
-          v-model="organization"
-          :facets="organizationFacets"
-          :heading="ROW_LABELS.publisher"
-          label="Filter by publisher"
-          data-testid="organization-chips"
+          v-model="readiness"
+          :facets="readinessFacets"
+          :heading="ROW_LABELS.where"
+          label="Filter by where it lives"
+          data-testid="readiness-chips"
         />
-        <FilterChips v-model="type" :facets="typeFacets" :heading="ROW_LABELS.type" label="Filter by type" data-testid="type-chips" />
-        <FilterChips
-          v-model="coverage"
-          :facets="coverageFacets"
-          :heading="ROW_LABELS.geography"
-          label="Filter by geography"
-          data-testid="coverage-chips"
-        />
-        <!-- DW-9: when the data is FROM, not when it was fetched — newest
-             three years, then five-year bands down to 2020, then Older. -->
-        <FilterChips
-          v-model="covers"
-          :facets="coversFacets"
-          :heading="ROW_LABELS.covers"
-          label="Filter by when the data is from"
-          data-testid="covers-chips"
-        />
-        <!-- P7-1. Only drawn once there is a set to press: a chip row offering
-             nothing but "All" is a control that does nothing. -->
-        <FilterChips
-          v-if="workingSets.length"
-          v-model="workingSet"
-          :facets="workingSetFacets"
-          :heading="ROW_LABELS.workingSet"
-          label="Filter by set"
-          data-testid="working-set-chips"
-        />
+        <FilterChips v-model="topic" :limit="5" :facets="topicFacets" :heading="ROW_LABELS.topic" label="Filter by topic" data-testid="topic-chips" />
+        <div class="filter-tools">
+          <!-- DP-C6: the subjects as a grid, one press away. -->
+          <ArchiveSpread
+            v-if="!loading && !error"
+            :rows="spreadRows"
+            :now="now"
+            :collapsed="hasFilters"
+            @select-cell="onSpreadCell"
+            @select-topic="onSpreadTopic"
+            @select-vintage="onSpreadVintage"
+          />
+          <button
+            type="button"
+            class="blo-act more-filters"
+            :aria-expanded="moreOpen"
+            aria-controls="datasets-more-filters"
+            data-testid="more-filters"
+            @click="moreOpen = !moreOpen"
+          >
+            {{ moreOpen ? 'Fewer filters' : `More filters (${hiddenRowCount})` }}
+          </button>
+          <div v-if="moreOpen" id="datasets-more-filters" class="more-filters-rows" data-testid="more-filters-rows">
+            <FilterChips
+              v-model="organization"
+              :facets="organizationFacets"
+              :heading="ROW_LABELS.publisher"
+              label="Filter by publisher"
+              data-testid="organization-chips"
+            />
+            <FilterChips v-model="type" :facets="typeFacets" :heading="ROW_LABELS.type" label="Filter by type" data-testid="type-chips" />
+            <FilterChips
+              v-model="coverage"
+              :facets="coverageFacets"
+              :heading="ROW_LABELS.geography"
+              label="Filter by geography"
+              data-testid="coverage-chips"
+            />
+            <!-- DW-9: when the data is FROM, not when it was fetched — newest
+                 three years, then five-year bands down to 2020, then Older. -->
+            <FilterChips
+              v-model="covers"
+              :facets="coversFacets"
+              :heading="ROW_LABELS.covers"
+              label="Filter by when the data is from"
+              data-testid="covers-chips"
+            />
+            <!-- P7-1. Only drawn once there is a set to press: a chip row offering
+                 nothing but "All" is a control that does nothing. -->
+            <FilterChips
+              v-if="workingSets.length"
+              v-model="workingSet"
+              :facets="workingSetFacets"
+              :heading="ROW_LABELS.workingSet"
+              label="Filter by set"
+              data-testid="working-set-chips"
+            />
+          </div>
+        </div>
       </div>
 
       <!-- P7-1: narrowed to one set, so this page is that project's sourcing
@@ -1310,19 +1313,21 @@ onMounted(async () => {
         >
           {{ searchExplain?.topicLabel }}
         </button>
-        <GroupBy
-          :model-value="group"
-          :options="GROUPS"
-          label="Group the datasets by"
-          :order="order"
-          :order-options="ORDER_OPTIONS"
-          order-label="Order the datasets by"
-          @update:model-value="pickGroup"
-          @update:order="pickOrder"
-        />
-        <button type="button" class="blo-act details-toggle" :aria-pressed="showDetails" data-testid="details-toggle" @click="detailsOn = !detailsOn">
-          {{ showDetails ? 'Hide details' : 'Show details' }}
-        </button>
+        <span class="result-arrange" :class="{ 'blo-filters--closed': !phoneFilters }">
+          <GroupBy
+            :model-value="group"
+            :options="GROUPS"
+            label="Group the datasets by"
+            :order="order"
+            :order-options="ORDER_OPTIONS"
+            order-label="Order the datasets by"
+            @update:model-value="pickGroup"
+            @update:order="pickOrder"
+          />
+          <button type="button" class="blo-act details-toggle" :aria-pressed="showDetails" data-testid="details-toggle" @click="detailsOn = !detailsOn">
+            {{ showDetails ? 'Hide details' : 'Show details' }}
+          </button>
+        </span>
         <template v-if="activePills.length">
           <button
             v-for="pill in activePills"
@@ -1496,26 +1501,18 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.datasets-view {
-  flex-grow: 1;
-  display: flex;
-  justify-content: center;
-  padding: 32px 20px 60px;
-  background-color: var(--blo-cream);
-  /* P5-60, the page-overflow fix: a route root is a flex item of App.vue's
-     `main`, and a flex item's automatic minimum size is its content's
-     min-content width. Without this a long title scrolls the document. */
-  min-width: 0;
-}
 
-.datasets-panel {
-  width: 100%;
-  max-width: 820px;
-  min-width: 0;
+.datasets-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 4px;
 }
 
 .datasets-header h1 {
-  margin: 0 0 6px;
+  margin: 0;
   font-family: var(--blo-font-display);
   font-size: 1.7rem;
   font-weight: 500;
@@ -1523,7 +1520,7 @@ onMounted(async () => {
 }
 
 .lede {
-  margin: 0 0 16px;
+  margin: 0 0 12px;
   font-size: 14px;
   color: var(--blo-stone);
 }
@@ -1702,8 +1699,24 @@ onMounted(async () => {
 }
 
 /* The fold and the result line (UX audit 2026-11-27). */
-.more-filters {
+.filter-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 0 0 10px 118px;
+}
+
+/* What the two buttons open goes under both of them, across the page. */
+.filter-tools > .more-filters-rows,
+.filter-tools :deep(.spread-body) {
+  order: 2;
+  flex: 1 1 100%;
+  margin-left: -118px;
+}
+
+.result-arrange {
+  display: contents;
 }
 
 .result-line {
@@ -1746,7 +1759,6 @@ onMounted(async () => {
   border-color: var(--blo-green-deep, #1f7a2e);
 }
 
-
 .badge {
   padding: 1px 8px;
   font-size: 12px;
@@ -1779,8 +1791,6 @@ onMounted(async () => {
   font-weight: 600;
 }
 
-
-
 .row-line {
   margin: 6px 0 0;
   font-size: 12px;
@@ -1791,12 +1801,6 @@ onMounted(async () => {
    The page must not set its own width from a long dataset title, the search
    box must not zoom iOS on focus, and card meta stays at 14 px with the
    badges alone at 13 px. */
-/* DP-B5: the bar is the page's first row, above the title, and brings no box
-   — the panel it sits in already has one. */
-.datasets-set-bar {
-  margin-bottom: 10px;
-}
-
 /* DP-B5/B6: a card's own controls, on the line under it. `baseline` so the
    checkbox and the Add read as one row rather than as two heights. */
 .row-set-actions {
@@ -1835,16 +1839,15 @@ onMounted(async () => {
 }
 
 @media (max-width: 640px) {
-  .more-filters {
+  .filter-tools {
     margin-left: 0;
   }
 
-  .datasets-view {
-    padding: 20px 12px 40px;
+  .filter-tools > .more-filters-rows,
+  .filter-tools :deep(.spread-body) {
+    margin-left: 0;
   }
 
-  .datasets-view,
-  .datasets-panel,
   .datasets-header {
     min-width: 0;
     max-width: 100%;

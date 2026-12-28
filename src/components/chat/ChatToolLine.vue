@@ -19,7 +19,7 @@
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import type { ChatToolCall } from '@/lib/libraryChat'
 
-const props = defineProps<{ call: ChatToolCall }>()
+const props = withDefaults(defineProps<{ call: ChatToolCall; /** How many identical calls this line stands for. */ times?: number }>(), { times: 1 })
 
 const open = ref(false)
 
@@ -102,7 +102,8 @@ const result = computed(() => pairs(props.call.result))
       @click="open = !open"
     >
       <span class="tool-dot" :class="call.status" aria-hidden="true"></span>
-      <span class="tool-text">{{ call.summary }}</span>
+      <!-- The id a layer or a table goes by is the hover's; the line is its name. -->
+      <span class="tool-text" :title="call.ref">{{ call.summary }}<span v-if="times > 1" data-testid="chat-tool-times"> · {{ times }} times</span></span>
       <span v-if="state.word" class="tool-state" data-testid="chat-tool-state">
         {{ state.word }}<span v-if="showElapsed" data-testid="chat-tool-elapsed"> · {{ elapsedSeconds }} s</span>
       </span>
@@ -110,6 +111,10 @@ const result = computed(() => pairs(props.call.result))
     <dl v-if="open" class="tool-detail" data-testid="chat-tool-detail">
       <dt>tool</dt>
       <dd>{{ call.tool }}</dd>
+      <template v-if="call.ref">
+        <dt>id</dt>
+        <dd>{{ call.ref }}</dd>
+      </template>
       <template v-for="[key, value] in args" :key="`a-${key}`">
         <dt>{{ key }}</dt>
         <dd>{{ value }}</dd>

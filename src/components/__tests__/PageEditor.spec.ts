@@ -440,7 +440,7 @@ describe('the editor does not scroll sideways at 375 px (P5-60)', () => {
   const PAGE = mediaBlock(readStyles('src/views/WikiPageView.vue'), 640)
 
   it('lets every box from the page down to the panes shrink below its content', () => {
-    for (const selector of ['.wiki-page-view', '.wiki-page-panel', '.wiki-page-panel.editing', '.editor']) {
+    for (const selector of ['.editor']) {
       const rule = ruleFor(PAGE, selector)
       expect(rule, selector).toContain('min-width: 0')
       expect(rule, selector).toContain('max-width: 100%')

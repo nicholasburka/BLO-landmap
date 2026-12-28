@@ -558,6 +558,10 @@ watch(() => props.messages.length, () => {
   min-width: 0;
 }
 
+.prompt-input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
 .prompt-input::placeholder {
   color: var(--blo-stone);
   font-style: italic;

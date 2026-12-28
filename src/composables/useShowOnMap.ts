@@ -68,8 +68,9 @@ export interface MapSelection {
    * weight.
    */
   weights?: () => ScoringQueryLayer[] | null
-  /** Where to put the map. Defaults to framing `only`, then a point layer's
-   *  own extent. */
+  /** Where to put the map. Defaults to framing `only`; then, for a page that
+   *  draws points or lines and no county fill, that layer's own extent; and
+   *  otherwise nothing, which leaves the pane on the contiguous US. */
   fit?: () => MapFitRequest | null
 }
 
@@ -240,7 +241,11 @@ export function useShowOnMap(selection: MapSelection, options: ShowOnMapOptions 
     apply()
     if (selection.fit) return
     const [firstPoint] = state.layers.points.value
-    if (!firstPoint) {
+    // County fills cover the country, so a pane that has any opens on the
+    // country (`MapPane`'s `home`), whatever is drawn over them. Framing the
+    // points instead took the map off that view, and out of the room the
+    // host leaves for its panel, as soon as the first point layer landed.
+    if (!firstPoint || state.query.scoring.value.length > 0) {
       pointFit.value = null
       return
     }
