@@ -8,6 +8,7 @@ vi.mock('@/lib/internalLayers', () => ({
   sharedManifest: vi.fn(),
   toLayerDefinition: vi.fn(),
 }))
+vi.mock('@/composables/useMapData', () => ({ fetchCountiesGeoJSON: vi.fn() }))
 vi.mock('@/lib/countyLookup', () => ({
   initCountyLookup: vi.fn(),
   getCountyByGeoId: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock('@/lib/countyLookup', () => ({
 
 import { loadCountyRows, publicLayers } from '@/lib/publicLayers'
 import { fetchInternalLayerValues, sharedManifest, toLayerDefinition } from '@/lib/internalLayers'
+import { fetchCountiesGeoJSON } from '@/composables/useMapData'
 import { initCountyLookup, getCountyByGeoId, getAllCounties } from '@/lib/countyLookup'
 import {
   COMPARE_CSV_FILENAME,
@@ -377,6 +379,42 @@ describe('loading a comparison (P5-55)', () => {
     expect(mockedInternalValues).toHaveBeenCalledWith('parcels')
     expect(mockedLoadRows).not.toHaveBeenCalled()
     expect(column).toEqual({ '47157': { value: 42, display: '42' } })
+  })
+
+  describe('reads a layer’s own rule for blanks and zeros', () => {
+    const held = (missing: LayerDefinition['missing']) =>
+      layer({ id: 'internal-sites', category: 'internal', formatValue: v => `${v} sites`, missing })
+    beforeEach(() => {
+      mockedInternalValues.mockResolvedValue({ geometry: 'county', values: { '47157': 42, '47001': 0 } } as never)
+      vi.mocked(fetchCountiesGeoJSON).mockReset()
+      vi.mocked(fetchCountiesGeoJSON).mockResolvedValue({
+        features: ['47157', '47001', '47167', '38043'].map(GEOID => ({ properties: { GEOID } })),
+      } as never)
+    })
+
+    it('gives a drawn county the 0 the layer counts it as, inside what it covers', async () => {
+      const column = await loadLayerColumn(held({ absent: 'zero', within: ['47'] }))
+      expect(column['47167']).toEqual({ value: 0, display: '0 sites' })
+      expect(column).not.toHaveProperty('38043')
+      expect(column['47157']).toEqual({ value: 42, display: '42 sites' })
+    })
+
+    it('leaves out a 0 that is no figure, without asking for the outlines', async () => {
+      const column = await loadLayerColumn(held({ zero: 'not_reported' }))
+      expect(Object.keys(column)).toEqual(['47157'])
+      expect(fetchCountiesGeoJSON).not.toHaveBeenCalled()
+    })
+
+    it('leaves an absent county blank when the outlines will not load', async () => {
+      vi.mocked(fetchCountiesGeoJSON).mockRejectedValue(new Error('offline'))
+      expect(Object.keys(await loadLayerColumn(held({ absent: 'zero' }))).sort()).toEqual(['47001', '47157'])
+    })
+
+    it('reads a public layer the same way', async () => {
+      mockedLoadRows.mockResolvedValue([])
+      const column = await loadLayerColumn(layer({ id: 'contamination', missing: { absent: 'zero' } }))
+      expect(column['38043']?.value).toBe(0)
+    })
   })
 
   it('treats an internal point layer as an empty column rather than an error', async () => {

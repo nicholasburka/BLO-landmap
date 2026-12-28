@@ -249,6 +249,19 @@ describe('LibraryEntryView hub (P5-37)', () => {
     expect(w.find('[data-testid="dataset-view-stub"]').exists()).toBe(false)
   })
 
+  it('says what a gap means with what the layer is, on the Map tab', async () => {
+    const base = entry()
+    mockedEntry.mockResolvedValue({
+      ...base,
+      meta: {
+        ...base.meta,
+        layer: { geometry: 'county', name: 'Air quality', description: 'Unhealthy days.', missing: { note: 'No number means no air monitor.' } },
+      },
+    })
+    const w = await mountAt('/library/organizations?tab=map')
+    expect(w.get('[data-testid="tab-map"]').text()).toContain('Unhealthy days. No number means no air monitor.')
+  })
+
   it('hands down no key column when the table declares no rows', async () => {
     const w = await mountAt('/library/organizations?tab=data')
     expect(w.get('[data-testid="dataset-view-stub"]').attributes('data-row-key-column')).toBe('')

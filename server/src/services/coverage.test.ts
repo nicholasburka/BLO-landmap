@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import {
+  asCoverage,
   coverageFromGeoids,
   coverageFromManifest,
   coverageFromSignals,
@@ -12,6 +13,8 @@ import {
   resetCoverageWarnings,
   splitRow,
   statedCoverage,
+  statedGround,
+  hasStatedCoverage,
   stateNamingPublisher,
   COUNTY_DETAIL_MAX,
   LOCAL,
@@ -313,3 +316,45 @@ describe('coverage — the words a reader sees', () => {
 function fipsFor(code: string): string {
   return US_STATES.find(s => s.code === code)!.fips
 }
+
+describe('statedGround — the places a manifest names in its own words', () => {
+  it('reads states and counties in every spelling a manifest uses', () => {
+    expect(statedGround({ coverage: 'TN, MS' })).toEqual(['28', '47'])
+    expect(statedGround({ coverage: 'state:AL' })).toEqual(['01'])
+    expect(statedGround({ coverage: { states: ['TN', 'Mississippi'] } })).toEqual(['28', '47'])
+    expect(statedGround({ coverage: { scope: 'state', states: ['TN'], counties: ['47157'] } })).toEqual(['47157'])
+    expect(statedGround({ coverage: 'county:47157, 47167' })).toEqual(['47157', '47167'])
+    expect(statedGround({ source: { coverage: 'Tennessee' } })).toEqual(['47'])
+  })
+
+  it('is null for the whole country and for a manifest that says nothing', () => {
+    for (const meta of [{}, { coverage: 'national' }, { coverage: { scope: 'national' } }, { coverage: 'the Southeast' }]) {
+      expect(statedGround(meta)).toBeNull()
+    }
+  })
+
+  it('is empty, not null, for a narrower place it does not name', () => {
+    expect(statedGround({ coverage: 'local' })).toEqual([])
+    expect(statedGround({ coverage: { scope: 'multi-state' } })).toEqual([])
+  })
+
+  it('keeps a long list of states that reads as national', () => {
+    const states = US_STATES.filter(s => s.fips <= '56').map(s => s.code)
+    expect(asCoverage({ states })).toMatchObject({ scope: 'national' })
+    const fips = statedGround({ coverage: { scope: 'national', states } })!
+    expect(fips).toHaveLength(states.length)
+    expect(fips).not.toContain('72')
+    expect(statedGround({ coverage: states.join(', ') })).toEqual(fips)
+  })
+
+  it('knows a stated coverage from one read off a publisher’s name', () => {
+    expect(hasStatedCoverage({ coverage: 'TN' })).toBe(true)
+    expect(hasStatedCoverage({ coverage: { scope: 'national' } })).toBe(true)
+    expect(hasStatedCoverage({ source: { provider: 'Georgia Environmental Protection Division' } })).toBe(false)
+    expect(hasStatedCoverage({ coverage: { scope: 'state', states: ['TN'], derived: true } })).toBe(false)
+  })
+
+  it('does not take a coverage worked out from the rows for a stated one', () => {
+    expect(statedGround({ coverage: { scope: 'state', states: ['TN'], derived: true } })).toBeNull()
+  })
+})

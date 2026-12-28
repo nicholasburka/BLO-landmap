@@ -384,7 +384,7 @@ meta = {
         "name": "Black producers (Census of Agriculture 2022)",
         "description": (
             "Number of Black or African American producers — people involved in making decisions for a farm "
-            "or ranch — by county, 2022 Census of Agriculture. Suppressed counties are blank, not zero."
+            "or ranch — by county, 2022 Census of Agriculture."
         ),
         "source": "USDA NASS Census of Agriculture 2022, county level",
         "year": 2022,
@@ -433,6 +433,16 @@ STAGING_ROOT = os.environ.get("BLO_STAGING") or os.path.join(
     os.path.dirname(os.path.dirname(REPO_ROOT)), "library-staging"
 )
 # ---------------------------------------------------------------------------
+
+# What a gap means. Evidence: "Suppression" in the docstring. "(D)" is written
+# blank, "(Z)" and an unlisted cell are written 0, and a county is in the file
+# only when the census reports on it.
+for block in [meta["layer"], *meta["measures"]]:
+    block["missing"] = {
+        "zero": "value",
+        "absent": "no_data",
+        "note": "Where there is no number, USDA withheld it to protect the few producers there, or the census does not cover the county.",
+    }
 
 meta_path = os.path.join(DEST, "meta.json")
 json.dump(meta, open(meta_path, "w"), indent=2, ensure_ascii=False)

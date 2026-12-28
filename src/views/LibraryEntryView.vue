@@ -264,7 +264,11 @@ const layerSummary = computed(() => {
   return {
     name: typeof l.name === 'string' ? l.name : entry.value?.title ?? '',
     geometry: typeof l.geometry === 'string' ? l.geometry : 'county',
-    description: typeof l.description === 'string' ? l.description : '',
+    // What a blank or a 0 means goes with what the layer is, as it does on
+    // every layer row (`toRowLayer`).
+    description: [l.description, (l.missing as { note?: unknown } | null | undefined)?.note]
+      .filter((text): text is string => typeof text === 'string' && !!text)
+      .join(' '),
   }
 })
 

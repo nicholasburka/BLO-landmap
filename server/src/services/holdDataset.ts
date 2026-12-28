@@ -56,6 +56,7 @@ import {
   type LayerDataType,
   type LayerDirection,
 } from './internalLayers.js'
+import { readCountyValues } from './missingValues.js'
 import { isPublicLayerId, publicLayerRecord, readPublicCountyLayer } from './publicLayerValues.js'
 import { getWorkingSet, workingSetFileKey, type WorkingSet } from './libraryWorkingSets.js'
 import { readDerivedColumns, readDerivedValues, type DerivedColumnDoc } from './workingSetColumns.js'
@@ -241,8 +242,10 @@ async function heldLayerValues(id: string): Promise<Record<string, number> | nul
   const slug = id.slice(INTERNAL_LAYER_ID_PREFIX.length)
   try {
     const read = await readInternalLayerValues(slug)
-    if (read.geometry !== 'county' || !('values' in read)) return null
-    return read.values as Record<string, number>
+    if (read.geometry !== 'county') return null
+    // The set's table shows the layer's own reading, and this file is that
+    // table: a county that counts as 0 is written as a 0, not as a blank.
+    return readCountyValues(read.values, read.missing)
   } catch {
     // A layer whose file has gone, or whose roll-up cache was never written,
     // is a column we cannot write — reported by its absence from the table,

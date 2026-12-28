@@ -4,7 +4,6 @@ import Papa from 'papaparse'
 import { z } from 'zod'
 import { refTo } from './reference.js'
 import publicLayerRegistry from '../prompt/publicLayers.generated.json' with { type: 'json' }
-import drawnCounties from '../prompt/drawnCounties.generated.json' with { type: 'json' }
 import { isLibraryEnabled } from './libraryDb.js'
 import { getFile, isBucketEnabled } from './libraryBucket.js'
 import { entryHref } from './kbConfig.js'
@@ -19,6 +18,7 @@ import {
   type InternalLayerManifestEntry,
   type LayerGeometry,
 } from './internalLayers.js'
+import { changesReading, explainCountyValue, missingText, type MissingValues } from './missingValues.js'
 import { readDerivedColumns } from './workingSetColumns.js'
 import {
   getCatalogEntry,
@@ -992,6 +992,8 @@ export interface PublicLayerRecord {
   dataPath: string
   /** Column (CSV) or record field (JSON) holding this layer's value. */
   valueColumn: string
+  /** How the layer reads its blanks and zeros (`LayerDefinition.missing`). */
+  missing?: MissingValues
 }
 
 export const PUBLIC_LAYERS = publicLayerRegistry as PublicLayerRecord[]
@@ -1013,6 +1015,7 @@ function layerSummary(layer: PublicLayerRecord, detail = true): Record<string, u
     // every one of those characters is a held county table the model does
     // not get to read.
     ...(detail ? { description: layer.description, dataType: layer.dataType, sourceUrl: layer.sourceUrl } : {}),
+    ...(detail && layer.missing ? { missing: missingText(layer.missing) } : {}),
     unit: layer.unit,
     direction: layer.direction,
     range: layer.range,
@@ -1129,6 +1132,9 @@ function heldLayerSummary(
     // dataset under a subject yet.
     ...(entry.topic ? { topic: entry.topic } : {}),
     ...(detail && entry.description ? { description: entry.description } : {}),
+    // What a blank and a 0 mean here, in words. The list says it only when the
+    // reading is not the plain one, for the reason above about its length.
+    ...(entry.missing && (detail || changesReading(entry.missing)) ? { missing: missingText(entry.missing) } : {}),
     unit: entry.unit,
     ...(detail ? { dataType: entry.dataType } : {}),
     direction: entry.direction,
@@ -1530,7 +1536,7 @@ interface CountyValueSource {
   values: Record<string, number | string>
   /** `true` for a held layer, so the result says which library it came from. */
   held: boolean
-  /** How the layer reads its blanks and zeros, when it says (public layers). */
+  /** How the layer reads its blanks and zeros, when it says. */
   missing?: MissingValues
 }
 
@@ -1576,6 +1582,7 @@ async function heldCountyValues(layerId: string): Promise<CountyValueSource> {
     year: entry.year,
     values: payload.values,
     held: true,
+    missing: payload.missing,
   }
 }
 
@@ -1595,35 +1602,17 @@ export async function countyValues(args: { layerId: string; geoids: string[] }):
         year: publicLayer.year,
         values: await layerValues(publicLayer),
         held: false,
-        missing: (publicLayer as { missing?: MissingValues }).missing,
+        missing: publicLayer.missing,
       }
     : await heldCountyValues(args.layerId)
   // A county with no value is reported as null rather than dropped: "we have
   // no number for this one" is the answer to half the questions asked here.
-  const missing = layer.missing
+  // The layer's own reading of a blank and a 0 is `explainCountyValue`'s: a
+  // number wherever there is one, and the reason beside it.
   const rows = args.geoids.map(raw => {
     const geoid = normalizeGeoid(raw)
-    // The layer's own reading of a stored 0 (`missing.zero`): a $0 wage is no
-    // figure, and is reported as null like any other gap.
-    const stored = geoid === null ? null : (layer.values[geoid] ?? null)
-    if (geoid !== null && stored === null && missing?.absent === 'zero') {
-      // The layer reads a county it leaves out as a real 0 — for a county of
-      // its own vintage, which is the map's outlines'. Said as a number, with
-      // the reason beside it: handed a null and a sentence about nulls, the
-      // model called a county with no listed site "a data gap".
-      return DRAWN_COUNTIES.has(geoid)
-        ? { geoid, value: 0, note: missing.note ?? 'Not in the file, which lists only counties with something to count: 0.' }
-        : { geoid, value: null, note: 'This county code is newer than the data, so the layer says nothing about it.' }
-    }
-    if (geoid !== null && missing?.zero === 'not_reported' && Number(stored) === 0) {
-      return { geoid, value: null, note: missing.note ?? 'The source has 0 here, which means no figure was published.' }
-    }
-    const value = stored
-    return {
-      geoid: geoid ?? String(raw),
-      value,
-      ...(geoid === null ? { note: 'not a 5-digit county GEOID' } : {}),
-    }
+    if (geoid === null) return { geoid: String(raw), value: null, note: 'not a 5-digit county GEOID' }
+    return { geoid, ...explainCountyValue(layer.missing, layer.values[geoid], geoid) }
   })
   return {
     layerId: layer.id,
@@ -1636,16 +1625,6 @@ export async function countyValues(args: { layerId: string; geoids: string[] }):
     counties: rows,
     found: rows.filter(r => r.value !== null).length,
   }
-}
-
-/** The counties the map draws (`npm run export:layers`). */
-const DRAWN_COUNTIES: ReadonlySet<string> = new Set(drawnCounties as string[])
-
-/** The registry's `LayerDefinition.missing`, as exported to the server. */
-interface MissingValues {
-  zero?: 'value' | 'not_reported'
-  absent?: 'no_data' | 'zero'
-  note?: string
 }
 
 // --- Saved views ---------------------------------------------------------------------

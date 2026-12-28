@@ -446,8 +446,7 @@ def main():
             "name": f"Unhealthy-or-worse air quality days ({year}, EPA AQS)",
             "description": (
                 f"Days in {year} this county's air quality reached Unhealthy for Sensitive Groups or "
-                f"worse on the EPA Air Quality Index. A county with NO monitor is BLANK, not zero — "
-                f"roughly two thirds of counties have no monitor at all and are unmonitored, not clean."
+                f"worse on the EPA Air Quality Index. Roughly two thirds of counties have no monitor."
             ),
             "source": f"EPA AQS annual pre-generated file, {year}",
             "year": year,
@@ -487,6 +486,16 @@ def main():
             "keyColumn": "GEOID",
         },
     }
+    # What a gap means, on every column that comes from the same monitors.
+    # Evidence: "Blank is not zero" in the docstring. Only a monitored county
+    # gets a row, and its 0s are measured.
+    for block in [meta["layer"], *meta["measures"]]:
+        block["missing"] = {
+            "zero": "value",
+            "absent": "no_data",
+            "note": "A county with no number has no air monitor, which does not mean clean air.",
+        }
+
     json.dump(meta, open(os.path.join(DEST, "meta.json"), "w"), indent=2, ensure_ascii=False)
     print("\nstaged:", DEST)
     print("files written:", csv_name, "meta.json")

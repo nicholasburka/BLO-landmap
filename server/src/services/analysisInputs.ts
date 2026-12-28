@@ -72,7 +72,8 @@ import { createHash } from 'node:crypto'
 import { getCatalogEntry } from './libraryCatalog.js'
 import { getFile } from './libraryBucket.js'
 import { pickTabularFile } from './libraryTabular.js'
-import { splitDerivedLayerSlug } from './internalLayers.js'
+import { missingRuleOf, splitDerivedLayerSlug } from './internalLayers.js'
+import { missingKey } from './missingValues.js'
 
 /** How much of the digest is kept. 16 hex characters is 64 bits: a collision
  *  between two versions of one file is not a thing that happens, and a short
@@ -189,6 +190,29 @@ export function layerKeysOf(meta: Record<string, unknown> | undefined | null): s
 }
 
 /**
+ * `layerKeysOf` for one input, with how its county column reads a blank and a
+ * zero (`missing` in the manifest) when it declares a rule.
+ *
+ * Only an index's term: the rule decides which counties it scores and at what,
+ * and a distance reads no county value. Nothing is added for a layer with no
+ * rule, so no result stored before the field existed changes verdict.
+ */
+export function inputKeysOf(
+  meta: Record<string, unknown> | undefined | null,
+  input: Pick<AnalysisInput, 'slug' | 'role'>,
+): string {
+  const rule = input.role === 'term' ? missingKey(missingRuleOf(meta, input.slug)) : ''
+  return rule ? `${layerKeysOf(meta)}|${rule}` : layerKeysOf(meta)
+}
+
+/** Why two key strings differ, for the sentence a reader gets: the columns, or
+ *  only the reading of them. */
+function keysReason(named: string, was: string, now: string, columns: string): string {
+  const bare = (keys: string): string => keys.replace(/\|(?:zero|absent)=.*$/, '')
+  return bare(was) === bare(now) ? `the way ${named} reads a blank or a 0 has changed since this ran` : columns
+}
+
+/**
  * A bounded memo of file fingerprints.
  *
  * The key carries the version facts it is keyed on, so a changed file is
@@ -300,7 +324,7 @@ export async function captureAnalysisInput(input: {
   // the row whose files, columns and stamp this records.
   const entry = await getCatalogEntry(ownerSlugOf(input.slug))
   if (!entry) return base
-  base.keys = layerKeysOf(entry.meta)
+  base.keys = inputKeysOf(entry.meta, input)
   // The caller names the file it read; when it could not, fall back to the
   // same table `readDataset` would have picked, so the recorded name is the
   // one the check will look for.
@@ -374,8 +398,12 @@ async function checkPublicInput(input: AnalysisInput): Promise<InputCheck> {
   if (!input.content) {
     return said('unknown', `${named} was not recorded when this ran, so it cannot be checked`)
   }
-  if (mod.publicLayerKeys(input.slug) !== input.keys) {
-    return said('stale', `${named} is now read from a different file or column than this index used`)
+  const keys = mod.publicLayerKeys(input.slug)
+  if (keys !== input.keys) {
+    return said(
+      'stale',
+      keysReason(named, input.keys, keys, `${named} is now read from a different file or column than this index used`),
+    )
   }
   const size = await mod.publicLayerBytes(input.slug)
   if (size !== null && size !== input.bytes) {
@@ -480,13 +508,13 @@ async function checkOne(input: AnalysisInput): Promise<InputCheck> {
 
   // Decided without a read, and before the bytes, because this is the change
   // the bytes cannot see: the same file, read with different columns.
-  const keys = layerKeysOf(entry.meta)
+  const keys = inputKeysOf(entry.meta, input)
   if (keys !== input.keys) {
     return {
       slug: input.slug,
       role: input.role,
       verdict: 'stale',
-      reason: `${named} is now read from different columns than this measured`,
+      reason: keysReason(named, input.keys, keys, `${named} is now read from different columns than this measured`),
     }
   }
 

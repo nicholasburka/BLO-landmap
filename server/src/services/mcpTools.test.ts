@@ -1044,3 +1044,44 @@ describe('the reference on a result (P16-26)', () => {
     expect(toolNamed('search_library').description).toContain('[Title](/path)')
   })
 })
+
+describe('a held layer’s own reading of blanks and zeros (MV-4)', () => {
+  const SITES = heldLayer({
+    missing: { absent: 'zero', note: 'No row means no site.', within: ['47', '38'] },
+  }) as Record<string, any>
+  const values = (missing: unknown, stored: Record<string, number>) => {
+    listInternalLayers.mockImplementation(async () => [SITES] as any[])
+    readInternalLayerValues.mockImplementation(
+      async () => ({ id: SITES.id, slug: SITES.slug, geometry: 'county', values: stored, missing }) as any,
+    )
+  }
+
+  it('answers with the number 0 and the reason, and null outside what the dataset covers', async () => {
+    values(SITES.missing, { '47157': 4 })
+    const result = (await countyValues({ layerId: SITES.id, geoids: ['47157', '38043', '13121'] })) as any
+    expect(result.counties[0]).toEqual({ geoid: '47157', value: 4 })
+    expect(result.counties[1]).toEqual({ geoid: '38043', value: 0, note: 'No row means no site.' })
+    expect(result.counties[2]).toMatchObject({ value: null, note: expect.stringContaining('does not cover') })
+    expect(result.found).toBe(2)
+  })
+
+  it('answers null with a note for a stored 0 that is no figure', async () => {
+    values({ zero: 'not_reported' }, { '47157': 0 })
+    const result = (await countyValues({ layerId: SITES.id, geoids: ['47157'] })) as any
+    expect(result.counties[0]).toMatchObject({ value: null, note: expect.stringContaining('no figure') })
+  })
+
+  it('says the rule in get_layer and in list_layers, as text a list result can carry', async () => {
+    values(SITES.missing, {})
+    const said = 'A county not in the file counts as 0, inside the area this dataset covers. No row means no site.'
+    expect(await getLayer({ id: SITES.id })).toMatchObject({ missing: said })
+    const listed = ((await listLayers({})) as any).layers.find((l: any) => l.id === SITES.id)
+    expect(listed.missing).toBe(said)
+  })
+
+  it('leaves a rule that only explains a gap out of the list, which has a length to keep', async () => {
+    listInternalLayers.mockImplementation(async () => [{ ...SITES, missing: { absent: 'no_data', note: 'No air monitor.' } }] as any[])
+    expect(((await listLayers({})) as any).layers.find((l: any) => l.id === SITES.id).missing).toBeUndefined()
+    expect(await getLayer({ id: SITES.id })).toMatchObject({ missing: 'A county not in the file has no data. No air monitor.' })
+  })
+})

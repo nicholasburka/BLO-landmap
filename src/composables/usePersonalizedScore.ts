@@ -64,8 +64,11 @@ function getRawValue(
   dataMaps: DataMaps
 ): number | undefined {
   const known = dataMaps.knownCounties?.value
-  const inCoverage = !!known && known.size > 0 && known.has(geoId)
-  const value = countyValueOf(layerId, storedValue(geoId, layerId, dataKey, dataMaps), inCoverage)
+  // A held layer whose numbers have not landed (or did not load) is not a
+  // layer with nothing in it: no county of it is absent yet.
+  const landed = !layerId.startsWith('internal-') || !!dataMaps.internalLayerValues.value[layerId]
+  const inCoverage = landed && !!known && known.size > 0 && known.has(geoId)
+  const value = countyValueOf(layerId, storedValue(geoId, layerId, dataKey, dataMaps), inCoverage, geoId)
   return typeof value === 'number' ? value : undefined
 }
 

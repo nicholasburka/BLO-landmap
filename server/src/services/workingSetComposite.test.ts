@@ -677,3 +677,76 @@ describe('the set’s own directory', () => {
     expect([...fake.objects.keys()].filter(k => k.startsWith(workingSetPrefix(slug)))).toEqual([`${workingSetPrefix(slug)}meta.json`])
   })
 })
+
+// --- What a blank and a zero mean (MV-1..MV-5) -------------------------------
+
+describe('the index reads each layer’s own rule for blanks and zeros', () => {
+  const SITES = 'GEOID,n\n47157,4\n28033,1\n'
+  const sitesMeta = (extra: Record<string, unknown>, coverage: unknown = { scope: 'national' }) => ({
+    title: 'Listed sites',
+    status: 'published',
+    category: 'equity',
+    coverage,
+    layer: { geometry: 'county', name: 'Listed sites', file: 'n.csv', geoKey: 'GEOID', valueKey: 'n', dataType: 'count', direction: 'lower_better', ...extra },
+  })
+  async function hold(meta: Record<string, unknown>) {
+    fake.seed('library/datasets/listed/meta.json', JSON.stringify(meta))
+    fake.seed('library/datasets/listed/n.csv', SITES)
+    await reindexCatalog()
+  }
+  const over = { datasets: ['votes', 'listed'], layers: ['internal-votes', 'internal-listed', 'contamination'] }
+  const terms = [
+    { layer: 'internal-votes', weight: 5, direction: 'higher_better' },
+    { layer: 'internal-listed', weight: 5, direction: 'lower_better' },
+  ]
+  const valuesOf = async (slug: string) => {
+    const column = readDerivedColumns((await getWorkingSet(slug))!.derived)[0]
+    if (!column.file) return readDerivedValues(column.values)
+    return readDerivedValues(JSON.parse(fake.objects.get(`${workingSetPrefix(slug)}${column.file}`)!.toString('utf8')))
+  }
+
+  it('scores a county the file leaves out as 0, the best mark for "lower is better"', async () => {
+    await hold(sitesMeta({ missing: { absent: 'zero' } }))
+    const slug = await aSet(over)
+    const run = await build({ set: slug, terms })
+    expect(run.scales.find(x => x.layer === 'internal-listed')).toMatchObject({ min: 0, max: 4 })
+    const values = await valuesOf(slug)
+    // 13121 tops the votes and is in no site list: 100, where it used to be 50.
+    expect(values['13121']).toBe(100)
+    // A drawn county in neither file is scored on the 0 it has.
+    expect(values['38043']).toBe(50)
+  })
+
+  it('stops at the coverage the manifest states', async () => {
+    await hold(sitesMeta({ missing: { absent: 'zero' } }, { states: ['TN', 'MS'] }))
+    const slug = await aSet(over)
+    await build({ set: slug, terms })
+    const values = await valuesOf(slug)
+    expect(values['13121']).toBe(50)
+    expect(values['47001']).toBe(50)
+    expect('38043' in values).toBe(false)
+  })
+
+  it('reads a public layer’s rule too: no listed site is 0 sites', async () => {
+    const slug = await aSet(over)
+    await build({ set: slug, terms: [terms[0], { layer: 'contamination', weight: 5, direction: 'lower_better' }] })
+    expect((await valuesOf(slug))['38043']).toBe(50)
+  })
+
+  it('goes stale when the rule changes, and says that is what changed', async () => {
+    await hold(sitesMeta({}))
+    const slug = await aSet(over)
+    await build({ set: slug, terms })
+    const inputs = (readDerivedColumns((await getWorkingSet(slug))!.derived)[0].analysis as any).inputs
+    expect((await checkAnalysisInputs(inputs)).verdict).toBe('fresh')
+
+    // A note cannot move a number.
+    await hold(sitesMeta({ missing: { absent: 'no_data', note: 'Nobody looked.' } }))
+    expect((await checkAnalysisInputs(inputs)).verdict).toBe('fresh')
+
+    await hold(sitesMeta({ missing: { absent: 'zero' } }))
+    const now = await checkAnalysisInputs(inputs)
+    expect(now.verdict).toBe('stale')
+    expect(now.note).toContain('reads a blank or a 0')
+  })
+})

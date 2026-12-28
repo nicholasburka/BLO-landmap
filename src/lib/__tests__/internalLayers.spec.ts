@@ -35,6 +35,9 @@ import {
   sharedManifest,
   type InternalLayerManifestEntry,
 } from '../internalLayers'
+import { countyStatsOf } from '@/composables/useMapState'
+import { countyValueOf, hasCountyValue } from '../noData'
+import { toRowLayer } from '../layerRow'
 import { clearInternalSession } from '@/composables/useAuth'
 
 const mockedFetch = vi.mocked(internalFetch)
@@ -552,5 +555,41 @@ describe('the shared manifest (P5-89)', () => {
 
     await sharedManifest()
     expect(mockedFetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('what a blank and a zero mean in a held layer (MV-1)', () => {
+  const missing = { absent: 'zero' as const, note: 'No row means no site.', within: ['47'] }
+
+  it('puts the entry’s own rule on the registered layer, so the one reading needs no special case', () => {
+    registerInternalLayers([{ ...entry, missing }])
+    expect(LAYER_REGISTRY[entry.id].missing).toEqual(missing)
+    expect(countyValueOf(entry.id, undefined, true, '47157')).toBe(0)
+    expect(hasCountyValue(entry.id, undefined, '38043')).toBe(false)
+    // A caller that does not say which county gets no 0 out of a partial layer.
+    expect(hasCountyValue(entry.id, undefined)).toBe(false)
+  })
+
+  it('gives a measure nothing its own entry does not say', () => {
+    const measure = { ...entry, id: `${entry.id}~wage`, slug: `${entry.slug}~wage`, parent: entry.id }
+    registerInternalLayers([{ ...entry, missing }, measure])
+    expect(LAYER_REGISTRY[measure.id].missing).toBeUndefined()
+  })
+
+  it('shows the note with the layer’s description, on the row every list draws', () => {
+    expect(toRowLayer(toLayerDefinition({ ...entry, missing })).description).toBe('Where to look first. No row means no site.')
+  })
+
+  it('prints a county’s number as the layer means it, with the note beside the source', () => {
+    registerInternalLayers([{ ...entry, missing }])
+    const none = { value: [] }
+    const layersWith = (values: Record<string, unknown>) =>
+      ({ rawValue: () => undefined, internalValues: { value: values }, internalDefinitions: none, pointDefinitions: none, definitions: { contamination: [] } }) as never
+    const statOf = (geoId: string, values: Record<string, unknown> = { [entry.id]: {} }) =>
+      countyStatsOf(layersWith(values), geoId, [entry.id])[0]
+    expect(statOf('47157')).toMatchObject({ value: '0', tooltip: expect.stringContaining('No row means no site.') })
+    expect(statOf('38043').value).toBe('No data')
+    // Not loaded yet is not none.
+    expect(statOf('47157', {}).value).toBe('No data')
   })
 })

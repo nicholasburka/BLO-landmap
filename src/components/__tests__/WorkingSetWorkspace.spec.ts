@@ -1735,6 +1735,28 @@ describe('the Counties tab (P11-5)', () => {
     if (key.exists()) expect(key.text()).toContain('measured-but-missing')
   })
 
+  it('asks for the outlines only when a layer counts an absent county as 0, and then shows the 0', async () => {
+    const plain = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    expect(network.urls).not.toContain(DATASETS.counties)
+    plain.unmount()
+
+    // Opened straight on this tab there is no map to have loaded them, and
+    // the saved index had scored Fulton's 0 where this table said nothing.
+    network = stubCountyDataFetch({
+      'http://localhost:3001/api/layers/internal/sites': {
+        id: 'internal-sites', slug: 'sites', geometry: 'county', values: { '47157': 3 }, count: 1, range: { min: 0, max: 3 },
+      },
+    })
+    mockedManifest.mockResolvedValue([{ ...manifestEntry(), missing: { absent: 'zero' } }])
+    clearInternalLayerCache()
+    const w = await mountAt(mapView(), '/sets/memphis-redevelopment?tab=counties')
+    await flushPromises()
+    expect(network.urls).toContain(DATASETS.counties)
+    const fulton = w.findAll('[data-testid="county-row"]').find(row => /Fulton|13121/.test(row.text()))
+    expect(fulton?.text()).toMatch(/(?:13121|GA|Georgia)\s*0$/)
+  })
+
   /**
    * RU-4: one number everywhere.
    *

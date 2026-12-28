@@ -10,7 +10,7 @@ import { registerLogoutHook } from '@/composables/useAuth'
 import { mapUrlForLayers, mapUrlForLayerBounds, type MapBounds, type MapOrigin } from './mapDeepLinks'
 import { boundsForFeatures } from './internalFeatureLayers'
 import { stateOutlines } from './stateGeometry'
-import { LAYER_REGISTRY, type LayerDefinition, type DataType, type Direction } from '@/config/layerRegistry'
+import { LAYER_REGISTRY, type LayerDefinition, type DataType, type Direction, type MissingValues } from '@/config/layerRegistry'
 import type { DataDates } from './dataDates'
 
 export const INTERNAL_LAYER_ID_PREFIX = 'internal-'
@@ -109,6 +109,10 @@ export interface InternalLayerManifestEntry {
    * field existed is still a manifest this reads.
    */
   topic?: string | null
+  /** What a stored 0 and an absent county mean in this layer, from its own
+   *  manifest entry. Absent means the plain reading. A measure carries its own
+   *  or none: never its dataset's. */
+  missing?: MissingValues
 }
 
 /**
@@ -569,6 +573,7 @@ export function toLayerDefinition(entry: InternalLayerManifestEntry): LayerDefin
     // manifest entries, and the one word that says what a layer is ABOUT
     // must not be the one thing registration drops.
     topic: entry.topic ?? null,
+    ...(entry.missing ? { missing: entry.missing } : {}),
   }
 }
 

@@ -71,7 +71,7 @@ import {
   MARKED_OUTLINE_LAYER,
   selectedWidths,
 } from "@/lib/countyOverlays";
-import { hasCountyValue, noDataPattern, NO_DATA_FILL, NO_DATA_SENTENCE } from "@/lib/noData";
+import { countyValueOf, noDataPattern, NO_DATA_FILL, NO_DATA_SENTENCE } from "@/lib/noData";
 import { recordUrl, rowUrl, type MapFocus } from "@/lib/mapDeepLinks";
 import { focusPointByLabel } from "@/lib/focusPointEntity";
 import type { EntityRef } from "@/lib/entityRail";
@@ -1090,7 +1090,9 @@ const getColorForInternalLayer = (
 ): [number, number, number, number] => {
   const def = LAYER_REGISTRY[layerId];
   if (!def) return [0, 0, 0, 0];
-  return colorForRegistryValue(def, internalLayerValues.value[layerId]?.[geoID]);
+  const values = internalLayerValues.value[layerId];
+  const value = countyValueOf(layerId, values?.[geoID], !!values, geoID);
+  return colorForRegistryValue(def, typeof value === "number" ? value : null);
 };
 
 // ========== the state choropleth (Nick, 2026-12-08) ==========
@@ -1782,9 +1784,9 @@ const addTooltip = () => {
       const getLayerValue = (layerId: string) => {
         const reg = LAYER_REGISTRY[layerId];
         if (!reg) return '?';
-        const raw = getRawLayerValue(layerId);
-        if (!hasCountyValue(layerId, raw)) return NO_DATA_SENTENCE;
-        return reg.formatValue(raw);
+        const landed = !isInternalLayerId(layerId) || !!internalLayerValues.value[layerId];
+        const value = countyValueOf(layerId, getRawLayerValue(layerId), landed, countyId);
+        return value === undefined ? NO_DATA_SENTENCE : reg.formatValue(value);
       };
 
       // Collect all active layers

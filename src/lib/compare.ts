@@ -430,11 +430,41 @@ export async function loadLayerColumn(layer: LayerDefinition): Promise<LayerColu
     for (const [geoId, value] of Object.entries(data.values)) {
       column[geoId] = { value, display: layer.formatValue(value) }
     }
-    return column
+    return readColumn(layer, column)
   }
   const { loadCountyRows } = await import('@/lib/publicLayers')
   for (const row of await loadCountyRows(layer)) {
     column[row.geoId] = { value: row.value, display: row.display }
+  }
+  return readColumn(layer, column)
+}
+
+/**
+ * The column as the LAYER means it (`LayerDefinition.missing`), so a county
+ * cannot be a gap here and a 0 on the map. The definition is read directly and
+ * not by id: a held layer on this page is in no registry.
+ *
+ * Only a layer that counts an absent county as 0 costs anything: which
+ * counties that means is the map's own list, and the outlines are where it is.
+ */
+async function readColumn(layer: LayerDefinition, stored: LayerColumn): Promise<LayerColumn> {
+  const rule = layer.missing
+  if (!rule) return stored
+  const { readCountyValue } = await import('@/lib/missingValues')
+  let drawn: string[] = []
+  if (rule.absent === 'zero') {
+    try {
+      const { fetchCountiesGeoJSON } = await import('@/composables/useMapData')
+      drawn = (await fetchCountiesGeoJSON()).features.map(f => String(f.properties?.GEOID ?? ''))
+    } catch {
+      // Not knowing which counties the map draws, an absent one stays blank.
+    }
+  }
+  const known = new Set(drawn)
+  const column: LayerColumn = {}
+  for (const geoId of new Set([...Object.keys(stored), ...drawn])) {
+    const value = readCountyValue(rule, stored[geoId]?.value, geoId, known.has(geoId))
+    if (value !== undefined) column[geoId] = stored[geoId] ?? { value, display: layer.formatValue(value) }
   }
   return column
 }

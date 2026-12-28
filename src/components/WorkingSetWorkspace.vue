@@ -678,6 +678,26 @@ watch(
   { immediate: true },
 )
 
+/**
+ * Which counties the map draws, for a layer that counts an absent county as 0.
+ *
+ * That reading stops at the drawn counties, and only the Map tab asked for the
+ * outlines: opened straight on Counties, the table said nothing where the
+ * saved index had scored a 0. Asked for only when a layer needs it, and shared
+ * with the map (`fetchCountiesGeoJSON`), so the map costs nothing more after.
+ */
+watch(
+  () => iface.value !== 'map' && analysableLayers.value.some(layer => LAYER_REGISTRY[layer.id]?.missing?.absent === 'zero'),
+  needed => {
+    if (needed && !map.state.data.countiesData.value) {
+      map.state.data.loadCountiesGeoJSON().catch(() => {
+        /* the absent counties stay blank, which is what they were */
+      })
+    }
+  },
+  { immediate: true },
+)
+
 /** One query, scored against the data this map already holds. */
 function scoresOf(query: ScoringQueryLayer[]): Record<string, number> {
   const out: Record<string, number> = {}

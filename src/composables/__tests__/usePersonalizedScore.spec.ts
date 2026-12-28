@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { ref } from 'vue'
-import { usePersonalizedScore, computeScores, type DataMaps } from '../usePersonalizedScore'
+import { usePersonalizedScore, computeScores, rawLayerValues, type DataMaps } from '../usePersonalizedScore'
 import { registerInternalLayers, unregisterInternalLayers, applyLayerRange } from '@/lib/internalLayers'
-import type { ScoringQuery } from '@/types/mapTypes'
-import { LAYER_REGISTRY } from '@/config/layerRegistry'
+import type { ScoringFilter, ScoringQuery } from '@/types/mapTypes'
+import { LAYER_REGISTRY, type MissingValues } from '@/config/layerRegistry'
 
 /** P5-18: an internal layer registered at runtime scores like any public
  *  layer — values come from its own { GEOID → number } map, and its GEOIDs
@@ -142,5 +142,54 @@ describe('scoring reads each layer’s own rule for blanks and zeros', () => {
     )
     expect(scores.get(KIDDER)!.filteredOut).toBeUndefined()
     expect(scores.get(SHELBY)!.filteredOut).toBe(true)
+  })
+})
+
+/** A held layer's rule arrives on its manifest entry and is read the same way. */
+describe('scoring reads a held layer’s own rule (MV-1, MV-5)', () => {
+  const SHELBY = '47157'
+  const TIPTON = '47167'
+  const KIDDER = '38043'
+  const query: ScoringQuery = [{ layerId: 'internal-t', weight: 5, direction: 'lower_better' }]
+
+  function scored(missing: MissingValues | undefined, stored: Record<string, number>, filters: ScoringFilter[] = []) {
+    registerInternalLayers([
+      { id: 'internal-t', slug: 't', geometry: 'county', name: 'T', dataType: 'count', unit: '', direction: 'lower_better', range: { min: 0, max: 10 }, description: 'Listed sites.', source: '', year: '', file: null, color: null, popupFields: [], bbox: null, updatedAt: null, missing },
+    ])
+    const world = { ...maps({ 'internal-t': stored }), knownCounties: { value: new Set([SHELBY, TIPTON, KIDDER]) } }
+    return { scores: computeScores(query, world, filters), values: rawLayerValues('internal-t', world) }
+  }
+
+  it('plain: an absent county is a gap and a 0 is a 0', () => {
+    const { scores } = scored(undefined, { [SHELBY]: 0 })
+    expect(scores.get(SHELBY)!.score).toBe(100)
+    expect(scores.get(KIDDER)).toMatchObject({ score: null, missingLayers: ['internal-t'] })
+  })
+
+  it('absent is 0: scored as the best mark, kept by a filter, and in the table’s numbers', () => {
+    const filter: ScoringFilter = { layerId: 'internal-t', operator: 'less_than', value: 5 }
+    const { scores, values } = scored({ absent: 'zero' }, { [SHELBY]: 8 }, [filter])
+    expect(scores.get(KIDDER)!.score).toBe(100)
+    expect(scores.get(SHELBY)!.filteredOut).toBe(true)
+    expect(values).toEqual({ [SHELBY]: 8, [TIPTON]: 0, [KIDDER]: 0 })
+  })
+
+  it('absent is 0 only inside what the dataset covers', () => {
+    const { scores, values } = scored({ absent: 'zero', within: ['47'] }, { [SHELBY]: 8 })
+    expect(scores.get(TIPTON)!.score).toBe(100)
+    expect(scores.get(KIDDER)!.score).toBeNull()
+    expect(values).toEqual({ [SHELBY]: 8, [TIPTON]: 0 })
+  })
+
+  it('is not a 0 while the layer’s numbers have not arrived, or never do', () => {
+    scored({ absent: 'zero' }, {})
+    const waiting = { ...maps({}), knownCounties: { value: new Set([SHELBY]) } }
+    expect(computeScores(query, waiting).get(SHELBY)!.score).toBeNull()
+  })
+
+  it('0 is no figure: a gap, not the lowest value', () => {
+    const { scores } = scored({ zero: 'not_reported' }, { [SHELBY]: 0, [TIPTON]: 5 })
+    expect(scores.get(SHELBY)).toMatchObject({ score: null, missingLayers: ['internal-t'] })
+    expect(scores.get(TIPTON)!.score).toBe(50)
   })
 })

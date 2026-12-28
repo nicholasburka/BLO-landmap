@@ -39,3 +39,10 @@ A browser-like User-Agent naming a contact, a pause between requests, a
 cache on disk, exponential backoff, and blank-is-not-zero: a suppressed or
 unmeasured cell is written blank, a counted zero is written `0`. See
 `docs/DATA-AND-DEPLOY.md` §5 before writing a new one.
+
+Say what a gap means in the manifest too, where one reason covers the column:
+`missing: { zero, absent, note }` on the layer block and on each measure. Use
+`absent: "zero"` only for a file that lists the counties with something to
+count and looked at all the others, and state the `coverage` it looked at. The
+evidence goes in a comment beside it. What each script does today is in
+`specs/missing-values-import-scripts-2026-12-28.md`.
