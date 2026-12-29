@@ -1,3 +1,4 @@
+import { readPublicFile } from './publicFile.js'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -206,7 +207,7 @@ export function countyOfPoint(
 
 /** The map's own county geometry — the file `placeFetch.ts` reads for its
  *  centroids, read once and reduced to shapes. */
-const COUNTY_GEOMETRY_FILE = '../../../public/datasets/geographic/counties.geojson'
+const COUNTY_GEOMETRY_FILE = 'datasets/geographic/counties.geojson'
 
 /**
  * Where a county population comes from, and the only place it does.
@@ -217,7 +218,7 @@ const COUNTY_GEOMETRY_FILE = '../../../public/datasets/geographic/counties.geojs
  * every `per_10k` measure's description, because a denominator nobody can see
  * is a number nobody can check.
  */
-const COUNTY_POPULATION_FILE = '../../../public/datasets/demographics/county_pctBlack_diversity_index_with_stats.csv'
+const COUNTY_POPULATION_FILE = 'datasets/demographics/county_pctBlack_diversity_index_with_stats.csv'
 
 /** The population column in that file, and the vintage DATA_SOURCES.md
  *  records for it. */
@@ -243,7 +244,7 @@ export function useCountyDataForTests(data: { index?: CountyIndex; populations?:
 }
 
 async function readRepoFile(relative: string): Promise<string> {
-  return fs.readFile(fileURLToPath(new URL(relative, import.meta.url)), 'utf8')
+  return readPublicFile(relative)
 }
 
 /**

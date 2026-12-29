@@ -40,6 +40,7 @@
  *    formula is not in the file is a number nobody can check.
  */
 
+import { readPublicFile } from './publicFile.js'
 import Papa from 'papaparse'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -170,8 +171,7 @@ async function countyNames(): Promise<Map<string, { name: string; state: string 
   if (!counties) {
     counties = new Map()
     try {
-      const path = fileURLToPath(new URL('../../../public/datasets/geographic/county-lookup.json', import.meta.url))
-      const rows = JSON.parse(await readFile(path, 'utf8')) as {
+      const rows = JSON.parse(await readPublicFile('datasets/geographic/county-lookup.json')) as {
         geoId: string
         name: string
         stateAbbr: string
