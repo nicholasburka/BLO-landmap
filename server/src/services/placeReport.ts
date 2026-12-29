@@ -1,3 +1,4 @@
+import { readPublicFile } from './publicFile.js'
 import { promises as fs } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { getFile, isBucketEnabled, isSafeKey, putFile } from './libraryBucket.js'
@@ -381,8 +382,7 @@ let countyIndex: Map<string, { name: string; state: string }> | null = null
 export async function countyInfo(geoid: string): Promise<{ name: string; state: string } | null> {
   if (!countyIndex) {
     try {
-      const path = fileURLToPath(new URL('../../../public/datasets/geographic/county-lookup.json', import.meta.url))
-      const rows = JSON.parse(await fs.readFile(path, 'utf8')) as { geoId: string; name: string; stateName: string }[]
+      const rows = JSON.parse(await readPublicFile('datasets/geographic/county-lookup.json')) as { geoId: string; name: string; stateName: string }[]
       countyIndex = new Map(rows.map(r => [r.geoId, { name: r.name, state: r.stateName }]))
     } catch {
       countyIndex = new Map()

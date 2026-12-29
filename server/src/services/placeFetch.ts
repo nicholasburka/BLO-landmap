@@ -1,3 +1,4 @@
+import { readPublicFile } from './publicFile.js'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -110,8 +111,7 @@ let countyNames: Map<string, string> | null = null
 async function countyNameIndex(): Promise<Map<string, string>> {
   if (!countyNames) {
     try {
-      const path = fileURLToPath(new URL('../../../public/datasets/geographic/county-lookup.json', import.meta.url))
-      const entries = JSON.parse(await fs.readFile(path, 'utf8')) as { geoId: string; name: string; stateAbbr: string }[]
+      const entries = JSON.parse(await readPublicFile('datasets/geographic/county-lookup.json')) as { geoId: string; name: string; stateAbbr: string }[]
       countyNames = new Map(entries.map(e => [e.geoId, `${e.name}, ${e.stateAbbr}`]))
     } catch {
       countyNames = new Map()
@@ -154,8 +154,7 @@ async function countyCentroidIndex(): Promise<{ geoId: string; lng: number; lat:
   if (!countyCentroids) {
     countyCentroids = []
     try {
-      const path = fileURLToPath(new URL('../../../public/datasets/geographic/counties.geojson', import.meta.url))
-      const collection = JSON.parse(await fs.readFile(path, 'utf8')) as {
+      const collection = JSON.parse(await readPublicFile('datasets/geographic/counties.geojson')) as {
         features?: { properties?: { GEOID?: unknown }; geometry?: { type?: string; coordinates?: unknown } }[]
       }
       for (const feature of collection.features ?? []) {
